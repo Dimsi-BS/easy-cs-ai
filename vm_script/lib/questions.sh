@@ -9,6 +9,7 @@ declare -A SEL=()    # type -> selected component name
 declare -A OPTV=()   # component -> JSON object of the options given
 declare -A DESC=()   # component -> describe JSON
 SESSION_MODELS=()
+# shellcheck disable=SC2153 # TYPES is the list of the types of lib/common.sh, not a misspelling of types
 PASS_TYPES=("${TYPES[@]}")   # the types the session asks in this pass (all of them, or those of one VM)
 PASS_REQUIRED=""           # the type that defines the VM of this pass, which `none` cannot refuse
 VM_MODE=""                 # "", or the VM of the pass when the stack is split: engine or web
