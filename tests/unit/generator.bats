@@ -143,13 +143,14 @@ ask_script() {
     GEN_ARGS=(); OUTFILE=cfg.json
     ask none "" chat y 9999 "m1, m2" y
     [ "$status" -eq 0 ]
+    err="$stderr"
     run jq -c '.vms[0].components | map(.component)' cfg.json
     [ "$output" = '["proxy/prox","engine/eng","chat-interface/chat"]' ]
     [ "$(jq -r '.vms[0].components[1].options.port' cfg.json)" = "9999" ]
     [ "$(jq -r '.vms[0].components[1].options["api-key"] // "none"' cfg.json)" = "none" ]
     [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["m1","m2"]' ]
-    [[ "$stderr" == *"api-key is a secret, it is generated at run time"* ]]
-    [[ "$stderr" == *"chat requires proxy: add proxy prox?"* ]]
+    [[ "$err" == *"api-key is a secret, it is generated at run time"* ]]
+    [[ "$err" == *"chat requires proxy: add proxy prox?"* ]]
 }
 
 @test "options left at their default are not written" {

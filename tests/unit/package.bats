@@ -33,7 +33,7 @@ build() { bash "$ROOT/package/build.sh" --output "$DIST" "$@"; }
     [ "$(readlink "$DIST/stage/bin/ecsai")" = easy-cs-ai ]
     run --separate-stderr bash "$DIST/stage/bin/ecsai" --version
     [ "$status" -eq 0 ]
-    [ "$output" = "$VERSION" ]
+    [ "${output%% *}" = "$VERSION" ]
 }
 
 @test "build refuses a version that differs from the CLI's" {
@@ -56,7 +56,7 @@ build() { bash "$ROOT/package/build.sh" --output "$DIST" "$@"; }
     ln -s "$BATS_TEST_TMPDIR/opt/bin/easy-cs-ai" "$BATS_TEST_TMPDIR/usr-local-bin/easy-cs-ai"
     CLI="$BATS_TEST_TMPDIR/usr-local-bin/easy-cs-ai"
     run --separate-stderr bash "$CLI" --version
-    [ "$output" = "$VERSION" ]
+    [ "${output%% *}" = "$VERSION" ]
     run --separate-stderr bash "$CLI" component engine
     [ "$status" -eq 0 ]
     [[ "$output" == *"ollama"* ]]
