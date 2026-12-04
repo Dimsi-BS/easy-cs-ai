@@ -223,6 +223,7 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
     install_chat
     REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
     [ "$status" -eq 0 ]
+    [[ "$stderr" == *"link files removed"* ]]
     grep -q "^chat add-endpoint web-eng-m1 https://gpu.example.org/eng-m1/v1 --model m1 --api-key-file .* --ca-file " "$CALLS"
     grep -q "^key=secret-key-0123456789$" "$CALLS"
     grep -q "^keymode=600$" "$CALLS"
@@ -232,7 +233,6 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
     [[ "$output$stderr" != *"secret-key-0123456789"* ]]
     # the copy of the link file is removed at the end of a run that succeeded
     [ ! -e "$LINKFILE" ]
-    [[ "$stderr" == *"link files removed"* ]]
 }
 
 @test "link picks the first name of the certificate that answers, and --host overrides it" {
