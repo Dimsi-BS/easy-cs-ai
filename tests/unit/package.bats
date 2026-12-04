@@ -75,7 +75,7 @@ build() { bash "$ROOT/package/build.sh" --output "$DIST" "$@"; }
     run --separate-stderr bash "$BATS_TEST_TMPDIR/opt/bin/easy-cs-ai" script cfg.json \
         --package-sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --output .
     [ "$status" -eq 0 ]
-    vm=$(ls easy-cs-ai-*/easy-cs-ai-1-install-*.sh | head -1)
+    vm=$(ls easy-cs-ai-*/easy-cs-ai-1-install*.sh | head -1)
     grep -q "^PACKAGE_VERSION='$VERSION'" "$vm"
     grep -q '^# component: engine ollama' "$vm"
 }
