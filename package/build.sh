@@ -47,6 +47,10 @@ cp -a "$root/install_scripts/." "$stage/lib/easy-cs-ai/"
 mkdir -p "$stage/lib/easy-cs-ai/vm_script"
 cp -a "$root/vm_script/." "$stage/lib/easy-cs-ai/vm_script/"
 find "$stage" -name 'README.md' -delete
+# Same modes whatever the checkout (a Windows or WSL one makes everything 0775): 0755 directories,
+# 0644 files, then the executables below.
+find "$stage/lib" -type d -exec chmod 0755 {} +
+find "$stage/lib" -type f -exec chmod 0644 {} +
 # The entry scripts are run standalone too: executable whatever the checkout (Windows, archive) made of them.
 chmod 0755 "$stage"/lib/easy-cs-ai/{engine,proxy,chat-interface,provisioning}/*.sh "$stage/lib/easy-cs-ai/vm_script/config.sh" "$stage/lib/easy-cs-ai/vm_script/script.sh"
 
