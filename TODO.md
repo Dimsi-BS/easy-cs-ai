@@ -23,7 +23,6 @@ The format of version 2 is implemented. The format allows more than the validati
 
 Written and unit-tested with fake components, **never run on VMs** ([spec: several VMs](docs/spec-multi-vm.md#follow-up-scripts), [decision](docs/decision-vm-generator.md)): `proxy nginx export-link`, `run-phase install|link`, a folder per generation (`easy-cs-ai-<date-time>/`) holding `easy-cs-ai-1-install-<vm>.sh` for every VM and `easy-cs-ai-2-link-<vm>.sh` for each VM that shows a model of another VM. What is left:
 
-- [ ] **`guide.txt`**: the new step 7 (scripts in a folder, the `next_steps` to hand to the user, never read a link file) and the `export-link` in step 9, to put in the shipped file with the next steps ([wording](docs/spec-multi-vm.md#for-a-program)); `tests/unit/cli_ai.bats` follows.
 - [ ] **The integration scenario `multi-vm.sh` runs the follow-up scripts** instead of the commands (it only uses the install scripts of the new folder today), and a bats test that a link script and a link file give the endpoint the commands gave.
 - [ ] **Open questions** to settle with the first real use: how the link file travels between VMs, which address the URL uses, the path and lifetime of the file, the size of the user-data ([spec: several VMs](docs/spec-multi-vm.md#open-questions)).
 

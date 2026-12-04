@@ -574,12 +574,13 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
     [ "$(jq -c '[.warnings[] | select(.code == "models_not_checked") | .vm_ref]' <<<"$output")" = '["engine"]' ]
 }
 
-@test "the guide names the commands of the next steps" {
+@test "the guide tells the agent to hand the next steps to the user, never to read a link file, and names no command of a link" {
     run bash "$CLI" guide
     [ "$status" -eq 0 ]
-    for w in "proxy NAME show-key" "proxy NAME list-upstreams" "proxy NAME status" "add-endpoint" "install proxy NAME" "--server-name" "next_steps"; do
+    for w in "ONE NEW FOLDER" "next_steps" "link script" "never read or copy a link file" "export-link"; do
         [[ "$output" == *"$w"* ]] || { echo "the guide does not name: $w"; false; }
     done
+    [[ "$output" != *"add-endpoint"* && "$output" != *"list-upstreams"* ]]
 }
 
 # --- with the shipped scripts ---------------------------------------------------------------

@@ -145,7 +145,7 @@ The same file, written in one go: a program (or an agent working for a person) w
 
 The documents of `script --json` and `config validate --json` for several VMs (`scripts`, the resolved engine of each model in `plan.vms[].models[]` and the resolved `plan.links`, `next_steps`, the warnings, what a validation of one slice gives) are defined in [spec: capabilities](spec-capabilities.md#commands) and [`config validate`](spec-capabilities.md#config-validate); the content of `next_steps` is [below](#next-steps).
 
-The journey text of [`guide.txt`](../install_scripts/guide.txt) tells an agent to ask the user which VMs the stack is made of, to give each VM its components, to say for each model its engine and the chat interface that shows it, and to edit a file by validating it again; a test checks that it names the same commands as the next steps. **Proposed:** the step of `guide.txt` that produces the scripts becomes the text below, which is put in the shipped file **with the implementation**, not before, so that `guide` never tells an agent about scripts the package does not write; the other rules of the guide, and its limit of 80 lines, do not change:
+The journey text of [`guide.txt`](../install_scripts/guide.txt) tells an agent to ask the user which VMs the stack is made of, to give each VM its components, to say for each model its engine and the chat interface that shows it, and to edit a file by validating it again; a test checks that it hands the `next_steps` to the user and names no command of a link. **Implemented:** the step of `guide.txt` that produces the scripts is the text below (shipped with the scripts, so that `guide` never tells an agent about scripts the package does not write); the other rules of the guide, and its limit of 80 lines, do not change:
 
 ```text
  7. Produce, as the user chose:
@@ -162,7 +162,7 @@ The journey text of [`guide.txt`](../install_scripts/guide.txt) tells an agent t
         agreement: sudo easy-cs-ai apply FILE --json
 ```
 
-and the line 9 of the guide adds `component proxy nginx export-link` to what an agent never runs on its own initiative.
+and the line 9 of the guide adds `export-link` to what an agent never runs on its own initiative.
 
 ## Follow-up scripts
 
