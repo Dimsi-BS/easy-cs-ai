@@ -414,7 +414,7 @@ Generates the layer 3 scripts from a [configuration](spec-config.md): **one per 
 
 - Without `<file>`, `script` is a usage error (exit 2) whose message points to `easy-cs-ai config edit`, which creates the file.
 - The scripts are written together, all or nothing, and the next steps are printed (step 1 always, the steps of a link when one goes to a chat interface of another VM; see [spec: several VMs](spec-multi-vm.md#next-steps)).
-- **Proposed:** for such a link `script` also writes a phase 2 link script per chat-interface VM (`<stem>-2-link-<vm>.<extension>`, the install scripts becoming `<stem>-1-install-<vm>.<extension>`, see [the names](decision-no-manual-commands.md#names)), and none for a VM with nothing that depends on phase 1, so that no `easy-cs-ai` command has to be typed on a VM ([decision](decision-no-manual-commands.md)); `--json` would list it in its own entry, to specify with the implementation.
+- **Proposed:** for such a link `script` also writes a phase 2 link script per chat-interface VM (`<stem>-2-link-<vm>.<extension>`, the install scripts becoming `<stem>-1-install-<vm>.<extension>`, see [the names](spec-multi-vm.md#names)), and none for a VM with nothing that depends on phase 1, so that no `easy-cs-ai` command has to be typed on a VM ([follow-up scripts](spec-multi-vm.md#follow-up-scripts)); `--json` would list it in its own entry, to specify with the implementation.
 - `--json` prints the document of `config validate --target fresh --json` extended with the `script` entry (`scripts`, one entry per VM, and `next_steps`), see [spec: capabilities](spec-capabilities.md#commands).
 
 ## The former `generate`
