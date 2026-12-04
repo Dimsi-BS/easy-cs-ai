@@ -9,7 +9,7 @@ set -euo pipefail
 readonly CLI_VERSION=0.1.0-rc3
 # Short commit hash, stamped by package/build.sh; empty in a checkout, where git answers.
 readonly CLI_COMMIT=
-readonly CHANGING_ACTIONS=" install uninstall add-model remove-model add-upstream remove-upstream add-site remove-site add-endpoint remove-endpoint "
+readonly CHANGING_ACTIONS=" install uninstall add-model remove-model add-upstream remove-upstream add-site remove-site add-endpoint remove-endpoint export-link "
 
 # --- Locating the tree ----------------------------------------------------------
 
@@ -39,6 +39,8 @@ find_home() {
     exit 1
 }
 
+CLI_SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+readonly CLI_SELF
 HOME_DIR="$(find_home)"
 readonly HOME_DIR
 export EASY_CS_AI_LIB="$HOME_DIR/lib"
@@ -52,6 +54,8 @@ source "$EASY_CS_AI_LIB/cli-models.sh"
 source "$EASY_CS_AI_LIB/cli-apply.sh"
 # shellcheck source=../../install_scripts/lib/cli-ai.sh
 source "$EASY_CS_AI_LIB/cli-ai.sh"
+# shellcheck source=../../install_scripts/lib/cli-phase.sh
+source "$EASY_CS_AI_LIB/cli-phase.sh"
 
 DRY=0
 GFLAGS=()
@@ -117,6 +121,7 @@ print_tree() {
     tree_row 1 "$V" "$T" 'validate <file|-> [--target] [--vm <n>]' 'check a file, show its plan'
     tree_row 1 "$V" "$L" 'schema' 'the format, as a JSON Schema'
     tree_row 0 '' "$T" 'script <file> [--output <path>] [package options]' 'VM post-install scripts from a file'
+    tree_row 0 '' "$T" 'run-phase <install|link> <bundle> [link-file...]' 'used by the generated scripts'
     tree_row 0 '' "$T" 'component' 'the types and their components'
     last_type="${TYPES[${#TYPES[@]} - 1]}"
     for t in "${TYPES[@]}"; do
@@ -670,7 +675,7 @@ main() {
     local command="$1" a rest=()
     shift
     case "$command" in
-    status | add | remove | apply | config | script | catalog | host | guide)
+    status | add | remove | apply | config | script | catalog | host | guide | run-phase)
         # the general options are also accepted after these commands
         for a in "$@"; do
             case "$a" in
@@ -709,6 +714,7 @@ main() {
         if ((DRY)); then cmd_apply "$@"; else changing apply cmd_apply "$@"; fi
         ;;
     exec) cmd_exec "$@" ;;
+    run-phase) changing run-phase cmd_run_phase "$@" ;;
     script) hand_over script.sh "$@" ;;
     catalog) cmd_catalog "$@" ;;
     host) cmd_host "$@" ;;
