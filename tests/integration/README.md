@@ -77,6 +77,42 @@ With assertions (`ok` / `FAIL`, exit 1 if anything fails):
 
 It leaves all three machines empty, unless `--keep` or a failure. It takes about an hour the first time (three images, Docker, Ollama, the model and, twice, the three images of LibreChat) and 20 minutes when everything is cached.
 
+## The scenario of the certificates: `certificates.sh`
+
+```text
+tests/integration/certificates.sh [--keep] [provided|letsencrypt|all]
+```
+
+> **Status: written, not run yet.** Nobody has run it on a VM; until it has, the `provided` and Let's Encrypt strategies are proved by the [unit tests](../unit/nginx.bats) only. Expect to fix details (quoting over SSH, the Pebble download) on the first run.
+
+Only the proxy is installed (no engine, no chat interface) on the VM of `vm.sh`: the health path of nginx answers 401 without the API key and 200 with it. With assertions (`ok` / `FAIL`, exit 1 if anything fails):
+
+**`provided`**: a test CA and a certificate for `provided.test` signed by it are made on the VM (the VM does not trust that CA, as with a customer's internal CA).
+
+1. a generated script installs it with `tls-cert` and `tls-key` (`{ "file": … }`): the certificate is copied as given, the key too (mode 600), the state says `provided` and holds no key; nginx serves that very certificate (SHA-256 fingerprint); 401 without the API key and 200 with it, the certificate verified against the test CA; a client without that CA refuses it;
+2. the same script again changes nothing; `install --tls provided` without files keeps the installed certificate;
+3. the refusals, exit 2 and nothing changed: an expired certificate, a key that is not the certificate's, an encrypted key, a key readable by everyone, a certificate without its key, a certificate option with another strategy;
+4. a new pair replaces the first (the key on stdin), then a pair with the key in the environment;
+5. `--tls self-signed` replaces the certificate; `uninstall --all --purge` leaves nothing.
+
+**`letsencrypt`**: needs a public domain name that points to the VM, which a test does not have, so the **mechanics** are run against [Pebble](https://github.com/letsencrypt/pebble), the ACME test server of Let's Encrypt, started on the VM (the binary is downloaded from its GitHub releases, `ECSAI_PEBBLE_URL` to change it; no checksum is published). The name `le.test` resolves to the loopback through `/etc/hosts`, and `/etc/letsencrypt/cli.ini` points certbot to Pebble. The real `certbot` and the real HTTP-01 challenge on port 80 are used.
+
+1. the usage errors (no explicit name, an address, the terms not accepted) are exit 2 with nothing written;
+2. a generated script installs the proxy: certbot gets a certificate through the challenge server, nginx serves certbot's own files, 301 on port 80, 401/200 on HTTPS verified by the system trust store (Pebble's root is added to it), the renewal is configured (deploy hook) and `certbot renew --dry-run` succeeds;
+3. the same script again does not ask for a second certificate;
+4. with Pebble stopped the install fails with exit 5 and no certificate and no state are left: **no silent downgrade** to a self-signed certificate;
+5. `uninstall` keeps the certificate and removes the challenge server, a new install reuses it, `uninstall --all --purge` removes everything.
+
+### What the Let's Encrypt part does not prove
+
+Pebble is not Let's Encrypt. What is **not** tested, and has not been run by anyone:
+
+- that the staging or production ACME server issues a certificate for a real domain (DNS, port 80 reachable from the Internet, rate limits);
+- a renewal on a real expiry date by certbot's timer (only `renew --dry-run` runs, against Pebble);
+- a domain with an AAAA record only (the challenge server listens on IPv4, see the [open questions](../../docs/decision-nginx-certificates.md#open-questions)).
+
+The script has no option to choose the ACME server. To try the **staging** server of Let's Encrypt (its certificates are not trusted, but its rate limits are generous) on a VM that has a real name and port 80 open, put `server = https://acme-staging-v02.api.letsencrypt.org/directory` in `/etc/letsencrypt/cli.ini` before the install, then `sudo easy-cs-ai install proxy nginx --tls letsencrypt --server-name <name> --tls-accept-terms`. Only the first check of the health probe is expected to fail (the staging root is not in the trust store): that is the point of the exercise, to see certbot, the challenge and the reload work. Delete the staging certificate (`certbot delete --cert-name <name>`) before a real request. This manual procedure has not been run either.
+
 ## What it does not cover
 
-Debian, the `provided` and `letsencrypt` certificates, a GPU, vLLM, an install killed by a signal in the middle of a phase, and a chat in a browser (the browser of a developer machine refuses the self-signed certificate; the API-level chat is checked instead), and, in the several-VM scenario, a conversation sent through LibreChat itself (the call of its api container to the engine is checked, not its chat route), an address of the engine VM that changes after the install, and a name of the engine VM that a DNS resolves (the test uses the address of the VM, which its certificate covers).
+Debian, the `provided` and `letsencrypt` certificates (the [certificates scenario](#the-scenario-of-the-certificates-certificatessh) is written but has not run), a GPU, vLLM, an install killed by a signal in the middle of a phase, and a chat in a browser (the browser of a developer machine refuses the self-signed certificate; the API-level chat is checked instead), and, in the several-VM scenario, a conversation sent through LibreChat itself (the call of its api container to the engine is checked, not its chat route), an address of the engine VM that changes after the install, and a name of the engine VM that a DNS resolves (the test uses the address of the VM, which its certificate covers).

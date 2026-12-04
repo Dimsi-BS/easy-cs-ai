@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted, the three strategies are implemented (unit-tested, not yet run on a VM)
+**Status:** accepted, the three strategies are implemented (unit-tested; `provided` and `letsencrypt` have an [integration scenario](../tests/integration/README.md#the-scenario-of-the-certificates-certificatessh) that has not run yet)
 
 ## Context
 
