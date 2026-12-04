@@ -34,7 +34,7 @@ Kept for later, and stated as such in the README:
 - AnythingLLM: not started, and not necessarily relevant, so it is not a planned item of rc4 or of what follows.
 - Debian 12 and 13 (scenario written, never run) and Let's Encrypt against the real service: they are stated as untested, not blocking.
 - The Apache CloudStack integration ([spec](spec-cloudstack.md)) and the publication of the status document by the proxy (the timer, `/easy-cs-ai/status.json`, the monitoring key): #22 only brings the generator of the document.
-- A command that finishes the link between VMs from one VM to the other (an [open question](spec-multi-vm.md#open-questions)).
+- A command that finishes the link between VMs from one VM to the other (an [open question](spec-multi-vm.md#open-questions)), and any transfer of files between VMs: the administrator moves the link file.
 
 ## Work
 
@@ -51,7 +51,7 @@ Written and unit-tested, never run on real VMs (see [TODO.md](../TODO.md)). Noth
 
 The first real run decides them, and the specs are updated with the answer ([spec: several VMs](spec-multi-vm.md#open-questions)):
 
-- [ ] How the link file travels from the engine VM to a web VM (and that it holds the key, so its mode and lifetime: `0600`, removed by `uninstall` and by `--remove-link-files`).
+- [ ] The link file holds the API key, so its mode and lifetime are settled and tested: `0600`, removed by `uninstall` and by `--remove-link-files`. **Transferring it from the engine VM to a web VM is not the job of easy-cs-ai**: the administrator does it with the means of their choice, and the documentation only says that the file is a secret to protect while it travels (the scenario uses the means of the test).
 - [ ] Which address the URL uses when no DNS knows the engine VM (the `engine_address_unknown` warning), tested on the network of the scenario.
 - [ ] The list of models fetched by an endpoint without `--model` (a network dependency at start), settled and documented.
 
