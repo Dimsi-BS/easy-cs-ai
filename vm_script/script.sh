@@ -10,14 +10,14 @@ usage() {
     cat <<'EOF'
 Usage: script <file> [options]
 
-Writes the VM post-install script (default ./easy-cs-ai-vm.sh) from a
-configuration file, with no prompt at all. The file must be complete: create or
-fix it with `easy-cs-ai config edit <file>`. When the file names several VMs, it writes
-one script per VM, the VM inserted before the extension of the name
-(easy-cs-ai-vm-engine.sh, easy-cs-ai-vm-web.sh), then prints what is left to do
-once the VMs are up.
+Writes the scripts of a configuration, with no prompt at all, in a NEW folder
+easy-cs-ai-<date-time> (the generation): easy-cs-ai-1-install-<vm>.sh for every VM
+(phase 1), and easy-cs-ai-2-link-<vm>.sh for each VM that shows a model of another
+VM (phase 2). The file must be complete: create or fix it with
+`easy-cs-ai config edit <file>`. Then it prints what is left to do once the VMs
+are up.
 
-  --output <path>          where to write the script (for several VMs: the name the VM is inserted in)
+  --output <dir>           the existing folder the generation is written in (default .)
   --package-url <url>      where the VM downloads the package (a mirror, for instance)
   --package-version <v>    pinned version (default: the version of the installed CLI)
   --package-format <f>     deb (default), rpm or tarball
@@ -25,7 +25,7 @@ once the VMs are up.
   --package-file <path>    compute the checksum from a local copy of the package
   --dry-run                run everything, print the result on stderr, write nothing
   --json                   print one JSON document on stdout (validation, warnings, plan,
-                           script written, or scripts and next steps for several VMs)
+                           the generation, its folder, the scripts and the next steps)
                            instead of the human output
   --help --version --verbose
 
@@ -71,24 +71,13 @@ parse_args() {
 main() {
     parse_args "$@"
     _require_jq
-    local out
     load_config
     resolve_package_source
-    if apply_named "$SESSION_CONFIG"; then
-        emit_vm_scripts "$SESSION_CONFIG"
-        ((DRY)) || list_stale_scripts "$SESSION_CONFIG"
-        if ((_OPT_JSON)); then
-            json_result "$REPORT_DOC" null "$SCRIPTS_JSON"
-        else
-            print_vm_scripts_report "$SESSION_CONFIG"
-        fi
-        return 0
-    fi
-    out="${OUTPUT:-./easy-cs-ai-vm.sh}"
-    emit_script "$SESSION_CONFIG" "$out"
+    emit_generation "$SESSION_CONFIG"
     if ((_OPT_JSON)); then
-        json_result "$REPORT_DOC" "$(jq -nc --arg p "$out" --argjson b "$SCRIPT_BYTES" --argjson w "$((DRY ? 0 : 1))" --arg v "$PACKAGE_VERSION" --arg f "$PACKAGE_FORMAT" \
-            '{path: $p, bytes: $b, written: ($w == 1), package_version: $v, package_format: $f}')"
+        json_result "$REPORT_DOC" null "$SCRIPTS_JSON"
+    else
+        print_scripts_report "$SESSION_CONFIG"
     fi
 }
 

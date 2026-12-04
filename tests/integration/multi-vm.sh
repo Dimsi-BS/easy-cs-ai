@@ -239,7 +239,7 @@ check "the web2 VM: nginx and LibreChat are healthy" healthy W2 2
 expect "the model is on the engine VM" "$MODEL" "$(out E 'sudo easy-cs-ai component engine ollama list-models' | jq -r '.[0].name')"
 expect "nothing of a web VM is on the engine VM (no Docker container)" 0 "$(out E 'sudo docker ps -q 2>/dev/null | wc -l')"
 expect "each VM has the header of its script" "VM: engine (1 of 3)|VM: web (2 of 3)|VM: web2 (3 of 3)" \
-    "$(grep -h '^# VM:' "$WORK/vm-install-engine.sh" "$WORK/vm-install-web.sh" "$WORK/vm-install-web2.sh" | sed 's/^# //' | paste -sd'|')"
+    "$(grep -h '^# VM:' "$WORK/last-generation/easy-cs-ai-1-install-engine.sh" "$WORK/last-generation/easy-cs-ai-1-install-web.sh" "$WORK/last-generation/easy-cs-ai-1-install-web2.sh" | sed 's/^# //' | paste -sd'|')"
 for i in 0 1; do
     side="${WEB_SIDES[$i]}" label="${WEB_LABELS[$i]}"
     expect "nothing of the engine VM is on the $label VM (no Ollama)" 0 "$(out "$side" 'command -v ollama | wc -l')"

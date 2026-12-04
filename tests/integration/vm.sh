@@ -235,11 +235,12 @@ cmd_destroy() {
 
 # --- run -----------------------------------------------------------------------------------
 
-# cmd_run <config.json> [--vm <name>]: the package of this working tree, the script generated from the
-# configuration, run as root in the VM. A configuration that names several VMs gives one script per
-# VM: --vm picks the one of this VM. Returns the exit code of the script.
+# cmd_run <config.json> [--vm <name>]: the package of this working tree, the install script (phase 1)
+# generated from the configuration, run as root in the VM; the generation is kept in
+# $WORK/last-generation. A configuration that names several VMs gives one script per VM: --vm picks the
+# one of this VM. Returns the exit code of the script.
 cmd_run() {
-    local config="${1:-}" which="" name version dist script gw http_pid="" rc=0 end
+    local config="${1:-}" which="" name version dist script gen folder gw http_pid="" rc=0 end
     [[ "${2:-}" != --vm ]] || which="${3:-}"
     [[ -r "$config" ]] || die "usage: $0 run <config.json> [--vm <name>]"
     need_libvirt
@@ -247,25 +248,32 @@ cmd_run() {
     vm_running || cmd_start
     version="$(sed -n 's/^readonly CLI_VERSION=//p' "$ROOT/package/bin/easy-cs-ai")"
     dist="$WORK/dist"
-    script="$WORK/vm-install.sh"
-    mkdir -p "$dist"
+    gen="$WORK/generation"
+    rm -rf "$gen"
+    mkdir -p "$dist" "$gen"
     bash "$ROOT/package/build.sh" --output "$dist" >/dev/null
     gw="$(gateway)"
     EASY_CS_AI_CLI_VERSION="$version" bash "$ROOT/vm_script/script.sh" "$config" --package-format tarball \
         --package-url "http://$gw:$HTTP_PORT/easy-cs-ai-$version.tar.gz" --package-file "$dist/easy-cs-ai-$version.tar.gz" \
-        --package-version "$version" --output "$script" >&2
+        --package-version "$version" --output "$gen" >&2
+    # one new folder per generation: the install script of each VM is phase 1 (easy-cs-ai-1-install-<vm>.sh)
+    folder="$(find "$gen" -maxdepth 1 -name 'easy-cs-ai-*' | sort | tail -1)"
+    rm -rf "$WORK/last-generation"
+    mv "$folder" "$WORK/last-generation"
+    folder="$WORK/last-generation"
     if jq -e '(.vms | length) > 1' "$config" >/dev/null; then
         [[ -n "$which" ]] || die "$config names several VMs: say which one this VM is with --vm <name>"
-        script="${script%.sh}-$which.sh"
+        script="$folder/easy-cs-ai-1-install-$which.sh"
         [[ -f "$script" ]] || die "$config has no VM named $which"
     elif jq -e '.vms[0] | has("name")' "$config" >/dev/null; then
         # a file of one VM that names it: one script, named after the VM, and no --vm needed
         name="$(jq -r '.vms[0].name' "$config")"
         [[ -z "$which" || "$which" == "$name" ]] || die "--vm $which: $config names the VM $name only"
-        script="${script%.sh}-$name.sh"
+        script="$folder/easy-cs-ai-1-install-$name.sh"
         [[ -f "$script" ]] || die "$config gave no script $script"
     else
         [[ -z "$which" ]] || die "--vm $which: $config names no VM"
+        script="$folder/easy-cs-ai-1-install.sh"
     fi
 
     # the generated script skips the download when this version is installed: remove the

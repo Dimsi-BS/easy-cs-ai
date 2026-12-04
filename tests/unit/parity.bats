@@ -16,6 +16,7 @@ SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
 setup() {
     export EASY_CS_AI_CHARSET=ascii
+    export EASY_CS_AI_GENERATION_TIME=20261204-103000
     GEN="${BATS_TEST_DIRNAME}/../../vm_script/config.sh"
     SCRIPT="${BATS_TEST_DIRNAME}/../../vm_script/script.sh"
     LIBGEN="${BATS_TEST_DIRNAME}/../../vm_script/lib/generator.sh"
@@ -31,6 +32,7 @@ setup() {
     PKG=(--package-version 0.1.0 --package-sha256 "$SHA")
     use_fake
     cd "$BATS_TEST_TMPDIR"
+    mkdir -p c so oo
 }
 
 # --- catalogs --------------------------------------------------------------------------------
@@ -91,13 +93,16 @@ canonical() {
 }
 
 # embedded <script>: the configuration the script carries.
-embedded() { sed -n "/<<'EASY_CS_AI_CONFIG'/,/^EASY_CS_AI_CONFIG\$/p" "$1" | sed '1d;$d'; }
+embedded() { sed -n "/<<'EASY_CS_AI_BUNDLE'/,/^EASY_CS_AI_BUNDLE\$/p" "$1" | sed '1d;$d' | jq .slice; }
+
+# gen_script <folder> <name>: a script of the generation written in a folder.
+gen_script() { printf '%s/easy-cs-ai-20261204-103000/%s' "$1" "$2"; }
 
 # bare <script>: the script without the date of its header, the only thing that changes between
 # two runs, and without the configuration it embeds.
 bare() {
     sed -E -e 's/ on [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/ on DATE/' \
-        -e "/<<'EASY_CS_AI_CONFIG'/,/^EASY_CS_AI_CONFIG\$/d" "$1"
+        -e "/<<'EASY_CS_AI_BUNDLE'/,/^EASY_CS_AI_BUNDLE\$/d" "$1"
 }
 
 # What the last summary of a session shows, from its stderr.
@@ -146,21 +151,21 @@ parity() {
     while IFS= read -r msg; do [[ "$session_err" == *"$msg"* ]]; done < <(jq -r '.warnings[] | select(.code != null and .vm_ref == null) | .message' <<<"$plan")
 
     # same plan: the document of the generator on the oracle is the document of `config validate`
-    run --separate-stderr bash "$SCRIPT" "$oracle" --json "${PKG[@]}" --output c.sh
+    run --separate-stderr bash "$SCRIPT" "$oracle" --json "${PKG[@]}" --output c
     [ "$status" -eq 0 ]
-    diff -u <(jq -S . <<<"$plan") <(jq -S 'del(.script, .scripts)' <<<"$output")
+    diff -u <(jq -S . <<<"$plan") <(jq -S 'del(.script, .scripts, .generation, .directory)' <<<"$output")
 
     # same script: all of it but the date, and the configuration it embeds, which is compared
     # as a configuration (the order of the keys and the spelling of an option are not decisions)
     session_cfg session.json
     [ "$status" -eq 0 ]
-    run --separate-stderr bash "$SCRIPT" session.json "${PKG[@]}" --output session.sh
+    run --separate-stderr bash "$SCRIPT" session.json "${PKG[@]}" --output so
     [ "$status" -eq 0 ]
-    run --separate-stderr bash "$SCRIPT" "$oracle" "${PKG[@]}" --output oracle.sh </dev/null
+    run --separate-stderr bash "$SCRIPT" "$oracle" "${PKG[@]}" --output oo </dev/null
     [ "$status" -eq 0 ]
-    diff -u <(bare oracle-vm-1.sh) <(bare session-vm-1.sh)
-    embedded oracle-vm-1.sh >oracle-embedded.json
-    embedded session-vm-1.sh >session-embedded.json
+    diff -u <(bare "$(gen_script oo easy-cs-ai-1-install-vm-1.sh)") <(bare "$(gen_script so easy-cs-ai-1-install-vm-1.sh)")
+    embedded "$(gen_script oo easy-cs-ai-1-install-vm-1.sh)" >oracle-embedded.json
+    embedded "$(gen_script so easy-cs-ai-1-install-vm-1.sh)" >session-embedded.json
     diff -u <(canonical oracle-embedded.json) <(canonical session-embedded.json)
 }
 
@@ -188,22 +193,28 @@ parity_vms() {
     [ "$(sed -n 's/^  models: //p' <<<"$session_err" | head -n 1)" = "$(jq -r '[.plan.vms[0].models[].model] | if length == 0 then "none" else join(", ") end' <<<"$plan")" ]
 
     # same plan
-    run --separate-stderr bash "$SCRIPT" "$oracle" --json "${PKG[@]}" --output c.sh
+    run --separate-stderr bash "$SCRIPT" "$oracle" --json "${PKG[@]}" --output c
     [ "$status" -eq 0 ]
-    diff -u <(jq -S . <<<"$plan") <(jq -S 'del(.script, .scripts)' <<<"$output")
+    diff -u <(jq -S . <<<"$plan") <(jq -S 'del(.script, .scripts, .generation, .directory)' <<<"$output")
 
     # same scripts, one per VM
     session_cfg session.json
     [ "$status" -eq 0 ]
-    run --separate-stderr bash "$SCRIPT" session.json "${PKG[@]}" --output session.sh
+    run --separate-stderr bash "$SCRIPT" session.json "${PKG[@]}" --output so
     [ "$status" -eq 0 ]
-    run --separate-stderr bash "$SCRIPT" "$oracle" "${PKG[@]}" --output oracle.sh </dev/null
+    run --separate-stderr bash "$SCRIPT" "$oracle" "${PKG[@]}" --output oo </dev/null
     [ "$status" -eq 0 ]
     for vm in $(jq -r '.plan.vms[].name' <<<"$plan"); do
-        diff -u <(bare "oracle-$vm.sh") <(bare "session-$vm.sh")
-        embedded "oracle-$vm.sh" >oracle-embedded.json
-        embedded "session-$vm.sh" >session-embedded.json
+        diff -u <(bare "$(gen_script oo "easy-cs-ai-1-install-$vm.sh")") <(bare "$(gen_script so "easy-cs-ai-1-install-$vm.sh")")
+        embedded "$(gen_script oo "easy-cs-ai-1-install-$vm.sh")" >oracle-embedded.json
+        embedded "$(gen_script so "easy-cs-ai-1-install-$vm.sh")" >session-embedded.json
         diff -u <(canonical oracle-embedded.json) <(canonical session-embedded.json)
+    done
+    # the same generation: the same files, the link scripts too
+    [ "$(ls "$(gen_script oo "")")" = "$(ls "$(gen_script so "")")" ]
+    for f in "$(gen_script oo "")"/*-2-link-*.sh; do
+        [ -e "$f" ] || continue
+        diff -u <(bare "$f") <(bare "$(gen_script so "$(basename "$f")")")
     done
 }
 

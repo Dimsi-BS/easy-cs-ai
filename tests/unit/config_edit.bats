@@ -170,7 +170,7 @@ JSON
     GEN_ARGS=()
     edit f.json y
     [ "$status" -eq 0 ]
-    [ -z "$(ls f-*.sh easy-cs-ai-vm*.sh 2>/dev/null)" ]
+    [ -z "$(ls -d easy-cs-ai-2* 2>/dev/null)" ]
     [ "$(jq -S . f.json)" = "$(two_vm_file /dev/stdout | jq -S .)" ]
     [[ "$stderr" == *"File to write (overwritten, or created if it does not exist) [f.json]:"* ]]
     [[ "$stderr" == *"configuration written to f.json"* ]]
@@ -288,19 +288,24 @@ JSON
     [[ "$stderr" == *"the last VM cannot be removed"* ]]
 }
 
-@test "saving regenerates nothing: the scripts of an older configuration stay, and script lists the stale ones" {
+@test "saving regenerates nothing: the scripts of an older generation stay untouched, script writes a new folder" {
     two_vm_file f.json
-    gen f.json --output out.sh "${PKG[@]}"
+    mkdir out
+    EASY_CS_AI_GENERATION_TIME=20261204-100000 gen f.json --output out "${PKG[@]}"
     [ "$status" -eq 0 ]
-    [ -f out-engine.sh ] && [ -f out-web.sh ]
+    first=out/easy-cs-ai-20261204-100000
+    [ -f $first/easy-cs-ai-1-install-engine.sh ] && [ -f $first/easy-cs-ai-1-install-web.sh ]
+    sum="$(cat $first/*.sh | md5sum)"
     GEN_ARGS=()
     edit f.json "n web" site y
     [ "$status" -eq 0 ]
-    [ -f out-web.sh ]
-    gen f.json --output out.sh "${PKG[@]}"
+    [ "$(ls out)" = "easy-cs-ai-20261204-100000" ]
+    [ "$(cat $first/*.sh | md5sum)" = "$sum" ]
+    EASY_CS_AI_GENERATION_TIME=20261204-100100 gen f.json --output out "${PKG[@]}"
     [ "$status" -eq 0 ]
-    [[ "$stderr" == *"no longer produced by any VM"*"out-web.sh"* ]]
-    [ -f out-web.sh ]
+    [ -f out/easy-cs-ai-20261204-100100/easy-cs-ai-1-install-site.sh ]
+    [ ! -e out/easy-cs-ai-20261204-100100/easy-cs-ai-1-install-web.sh ]
+    [ "$(cat $first/*.sh | md5sum)" = "$sum" ]
 }
 
 # --- where the models are shown -------------------------------------------------------------------
