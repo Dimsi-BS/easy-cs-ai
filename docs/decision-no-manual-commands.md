@@ -1,4 +1,4 @@
-# Decision: no `easy-cs-ai` command typed on a VM
+# Decision: installing a stack needs no `easy-cs-ai` command typed on a VM
 
 [← Back to docs](README.md)
 
@@ -14,7 +14,9 @@ The generator produces one post-install script per VM, so the installation of a 
 
 ## Decision
 
-**A person never types an `easy-cs-ai` command on a VM.** What they do on a VM is run a script that the generator wrote, or nothing at all when the cloud runs it (user-data). The `easy-cs-ai` command stays the tool of the scripts and of the experts (`apply`, `component`, `exec`, `status` are all still there); it is no longer part of the path that the documentation, the generator and the pages show.
+**Installing a stack, on one VM or several, never requires typing an `easy-cs-ai` command on a VM.** What a person does to install is run a script that the generator wrote, or nothing at all when the cloud runs it (user-data). The installation is the whole path, up to the link between VMs, and the documentation, the generator and the pages show it as scripts.
+
+**Scope: the installation, not the use.** The `easy-cs-ai` commands are **not removed, hidden or discouraged**: a human can always type them on a VM, and they stay documented ([CLI commands](cli-commands.md)) for what comes after the installation (`status`, `add`, `remove`, `component …`, `uninstall`, `exec`) and for anyone who prefers to install by hand (`install`, `apply`, `config edit`). The scripts themselves are made of these commands and actions of the contract, so what a script does can be read, replayed or done step by step with the CLI, and a person who typed the commands of the former [next steps](spec-multi-vm.md#next-steps) reaches the same result. The decision changes what the *default path* asks of a person, not what the tool offers.
 
 To make that true, `script` writes, next to the post-install script of each VM, the scripts of **the steps that follow**, when the configuration has any:
 
@@ -65,7 +67,7 @@ The steps that were commands of the administrator are now:
 - `script` writes more files for a configuration with a steps link: one phase 2 link script per chat-interface VM, and nothing more when there is none. They are written together with the post-install scripts, **all or nothing**, and the stale ones are listed like the others ([generator](spec-vm-generator.md#follow-up-scripts)).
 - The [next steps](spec-multi-vm.md#next-steps) become short instructions that name the **scripts and the link file**, not commands. They are still computed by the validation; the file names are printed by `script`, which knows them, as the heading already is.
 - The post-install script of an engine VM has one more output (the link file) and `show-key` and `list-upstreams` get a caller that is not a person; they stay actions of the contract, and `show-key` stays the only action that prints a secret.
-- A program or an agent never types the commands either: `guide` tells it to hand the scripts and the instructions to the user ([rule 3 of the journey](spec-journey.md#rules)); the commands it may not run on its own ([`show-key` included](spec-journey.md#what-a-program-never-does-on-its-own)) are in the scripts, run by the user.
+- A program or an agent works the same way for an installation: `guide` tells it to hand the scripts and the instructions to the user ([rule 3 of the journey](spec-journey.md#rules)); the commands it may not run on its own ([`show-key` included](spec-journey.md#what-a-program-never-does-on-its-own)) are in the scripts, run by the user.
 - Testing changes: the integration scenario [`multi-vm.sh`](../tests/integration/README.md) runs the follow-up scripts instead of the commands of the next steps, and a bats test checks that a link script and a link file give the endpoint that the commands gave.
 
 ## Alternatives considered
