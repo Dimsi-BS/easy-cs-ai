@@ -117,7 +117,7 @@ One file, small, self-contained apart from the package it downloads:
 1. **header** (see below);
 2. **download** the package from the pinned URL, verify the sha256 (mismatch → exit 5, nothing installed), install it (`apt-get install` of the local file, `dnf`, or unpack the tarball);
 3. the **configuration** (the [slice](spec-config.md#slices) of its VM, see [spec: several VMs](spec-multi-vm.md)), embedded as a quoted heredoc (`<<'EOF'`, so nothing is expanded; the delimiter is chosen so that it does not occur in the content), written to a temporary file readable by root only;
-4. `easy-cs-ai apply` on that file, which is removed afterwards.
+4. `easy-cs-ai apply` on that file, which is removed afterwards. **Proposed:** the file is the **bundle** of the [follow-up scripts](#follow-up-scripts) (the slice, the links that leave the VM, the VM name and the generation) and the command is [`easy-cs-ai run-phase install`](spec-cli.md#run-phase), which runs `apply` and then what the other VMs need; the script stays minimal and the logic is in the package.
 
 There is no list of `install` / `add` commands to generate: the orchestration, order, wiring and rollback are the CLI's (see [apply](spec-config.md#apply)). The package version is pinned, so the configuration always meets the CLI version it was generated for.
 
@@ -131,7 +131,7 @@ There is no list of `install` / `add` commands to generate: the orchestration, o
 **Proposed, not implemented** ([spec: several VMs](spec-multi-vm.md#follow-up-scripts)). The principle: installing needs no `easy-cs-ai` command typed on a VM (the commands stay available to a human, for the use of the stack and for an installation by hand), so the generator writes, besides the post-install script, **the scripts of the steps that follow** when the configuration has any. For a link between two VMs (a model shown in the chat interface of another VM) that is a **link script** per chat-interface VM (phase 2, `<stem>-2-link-<vm>.<extension>`; the post-install scripts being phase 1, `<stem>-1-install-<vm>.<extension>`, see [the names](spec-multi-vm.md#names)), written **only when something depends on phase 1**, fed by a **link file** that the install script of every engine VM writes at the end, at run time, through the `proxy nginx export-link` action (the URL of each model, the API key and the certificate: never generated, see [secrets](#open-questions)). The generator embeds in the install script of an engine VM, apart from its slice, the links that leave it, and writes all the scripts on the administrator's machine: nothing is generated on a VM. The details are in [spec: several VMs](spec-multi-vm.md#follow-up-scripts).
 
 - They are written with the post-install scripts, all or nothing, with the same header (`VM:` line), and listed as stale like them.
-- They contain no logic of their own: they call the actions of the contract (`list-upstreams`, `show-key`, `add-endpoint`), like the post-install script calls `apply`.
+- They contain no logic of their own: they end on one call of [`run-phase`](spec-cli.md#run-phase) with a bundle, which runs `apply` and the actions of the contract (`export-link`, `add-endpoint`).
 - A configuration with no link between two VMs gives none: the post-install scripts are all there is.
 
 ## Exit codes

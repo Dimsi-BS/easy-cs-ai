@@ -420,6 +420,22 @@ Generates the layer 3 scripts from a [configuration](spec-config.md): **one per 
 - **Proposed:** for such a link `script` also writes a phase 2 link script per chat-interface VM (`<stem>-2-link-<vm>.<extension>`, the install scripts becoming `<stem>-1-install-<vm>.<extension>`, see [the names](spec-multi-vm.md#names)), and none for a VM with nothing that depends on phase 1, so that no `easy-cs-ai` command has to be typed on a VM ([follow-up scripts](spec-multi-vm.md#follow-up-scripts)); `--json` would list it in its own entry, to specify with the implementation.
 - `--json` prints the document of `config validate --target fresh --json` extended with the `script` entry (`scripts`, one entry per VM, and `next_steps`), see [spec: capabilities](spec-capabilities.md#commands).
 
+## `run-phase`
+
+**Proposed, not implemented.** A command for the **generated scripts**, not for daily use by a person or an agent: it runs one phase of the scripts of a VM as a sequence of the other commands, so that the generated script stays minimal (the user-data limit, [spec: VM script generator](spec-vm-generator.md#generated-script)) and the logic is in the package, tested, instead of in generated bash. It is not atomic like `install` or `add`, and it is not a shortcut to type: a human has the commands it runs.
+
+```text
+easy-cs-ai run-phase install <bundle> [--dry-run] [--json]
+easy-cs-ai run-phase link <bundle> [--host <engine-vm>=<host>]... [--prune] [--remove-link-files] [--dry-run] [--json] <link-file>...
+```
+
+- **The name** is the phase of the scripts (`easy-cs-ai-1-install-<vm>.sh` calls `run-phase install`, `easy-cs-ai-2-link-<vm>.sh` calls `run-phase link`, see [the names](spec-multi-vm.md#names)).
+- **The bundle** is a JSON file that the generated script writes from its embedded block (a quoted heredoc, mode `0600`, owner root, removed when the command ends): `schema_version`, `generation`, `vm` (the name, `null` for a lone VM with no name) and, for `install`, the `slice` of the VM and the `links` that leave it; for `link`, the `links` that arrive on it (the engine VM, the engine and the model, the chat-interface component and the endpoint name). It holds no secret and no address.
+- **`run-phase install`** runs `apply` on the slice and, once it has succeeded, if a link leaves the VM, [`component proxy nginx export-link`](spec-multi-vm.md#proxy-nginx-export-link) with `--vm`, `--generation` and the links. If `apply` fails, no link file is written and the exit code is that of the failing step, as for `apply`.
+- **`run-phase link`** is the [link script](spec-multi-vm.md#the-link-script) as a command: the prerequisites, the generation check, the choice of the host, `add-endpoint` for each model, `--prune`, `--remove-link-files`, with the same exit codes (0, 1, 2, 4).
+- Needs root. It is journaled like the commands it runs (the steps of `apply`, `export-link`, `add-endpoint`), prints no secret, and `--json` gives the [result document](spec-capabilities.md#result-of-the-changing-commands) of the changing commands.
+- It appears in the help and in the tree of commands apart from the others, marked **used by the generated scripts**; an unknown phase is a usage error (exit 2).
+
 ## The former `generate`
 
 `generate` is no longer a command. It did two jobs, a session that produces a configuration and the generation of scripts from it, and they have different users (a person, then a program or the same person later) and different rules (one prompts, the other must not). Each is a command now, and `generate` is an unknown command (exit 2) whose hint says `config` and `script`, like the hint for a type used as a command. The old options map as follows:
