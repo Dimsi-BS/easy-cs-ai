@@ -118,6 +118,19 @@ fake_host() {
     printf 'MemTotal:        8192000 kB\nMemFree: 1 kB\n' >"$EASY_CS_AI_ROOT/proc/meminfo"
 }
 
+@test "host --json on Debian 12 reports an ID with no ID_LIKE" {
+    fake_host
+    printf 'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+VERSION_ID="12"
+VERSION_CODENAME=bookworm
+ID=debian
+' >"$EASY_CS_AI_ROOT/etc/os-release"
+    cli host --json
+    [ "$status" -eq 0 ]
+    run jq -c '[.platform.id, .platform.id_like, .platform.version]' <<<"$output"
+    [ "$output" = '["debian",null,"12"]' ]
+}
+
 @test "host --json reports the facts it can read" {
     fake_host
     cli host --json
@@ -891,7 +904,7 @@ JSON
     export EASY_CS_AI_HOME="$REAL"
     cli config schema
     [ "$status" -eq 0 ]
-    [ "$(jq -c '.properties.vms.items.properties.components.items.oneOf | map(.properties.component.const)' <<<"$output")" = '["provisioning/llmfit","proxy/nginx","engine/ollama","chat-interface/librechat"]' ]
+    [ "$(jq -c '.properties.vms.items.properties.components.items.oneOf | map(.properties.component.const)' <<<"$output")" = '["provisioning/llmfit","proxy/nginx","engine/ollama","engine/vllm","chat-interface/librechat"]' ]
     [ "$(jq -c '.properties.vms.items.properties.components.items.oneOf[] | select(.properties.component.const == "proxy/nginx") | .properties.options.properties.tls.enum' <<<"$output")" = '["self-signed","provided","letsencrypt"]' ]
 }
 

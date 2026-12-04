@@ -4,7 +4,7 @@
 #
 #   vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] | destroy [--all | --net]
 #
-# create    downloads the Ubuntu cloud image (checked against Ubuntu's SHA256SUMS), makes a NAT
+# create    downloads the cloud image of ECSAI_VM_DISTRO (checked against the published sums), makes a NAT
 #           network of its own and the VM, and waits until it answers over SSH
 # run       builds the package from this working tree, generates the VM script from a
 #           configuration (easy-cs-ai script), runs it as root in the VM, prints its log;
@@ -26,8 +26,46 @@ NET="${ECSAI_VM_NETWORK:-$NAME}"
 MEMORY_MB="${ECSAI_VM_MEMORY:-6144}"
 VCPUS="${ECSAI_VM_VCPUS:-4}"
 DISK_GB="${ECSAI_VM_DISK:-40}"
-IMAGE_BASE="${ECSAI_VM_IMAGE_BASE:-https://cloud-images.ubuntu.com/releases/noble/release}"
-IMAGE_FILE="${ECSAI_VM_IMAGE_FILE:-ubuntu-24.04-server-cloudimg-amd64.img}"
+# The distribution of the VM: ubuntu-24.04 (the one the scenarios were run on), debian-12 or debian-13
+# (written, not run yet, see tests/integration/README.md). ECSAI_VM_IMAGE_BASE, _FILE and _SUMS replace
+# the image of the preset.
+DISTRO="${ECSAI_VM_DISTRO:-ubuntu-24.04}"
+case "$DISTRO" in
+ubuntu-24.04)
+    _base=https://cloud-images.ubuntu.com/releases/noble/release
+    _file=ubuntu-24.04-server-cloudimg-amd64.img
+    _sums=SHA256SUMS
+    ;;
+debian-12)
+    _base=https://cloud.debian.org/images/cloud/bookworm/latest
+    _file=debian-12-genericcloud-amd64.qcow2
+    _sums=SHA512SUMS
+    ;;
+debian-13)
+    _base=https://cloud.debian.org/images/cloud/trixie/latest
+    _file=debian-13-genericcloud-amd64.qcow2
+    _sums=SHA512SUMS
+    ;;
+*)
+    printf '[vm] ERROR: unknown ECSAI_VM_DISTRO %s (ubuntu-24.04, debian-12 or debian-13)
+' "$DISTRO" >&2
+    exit 1
+    ;;
+esac
+IMAGE_BASE="${ECSAI_VM_IMAGE_BASE:-$_base}"
+IMAGE_FILE="${ECSAI_VM_IMAGE_FILE:-$_file}"
+IMAGE_SUMS="${ECSAI_VM_IMAGE_SUMS:-$_sums}"
+# A GPU for the VM (tests/integration/vllm-gpu.sh): the PCI addresses of the host's GPU and of its other
+# functions, comma-separated (`lspci -nn | grep -i nvidia`, e.g. 0000:01:00.0,0000:01:00.1), handed to the
+# VM by VFIO passthrough. The host needs the IOMMU on and the GPU bound to vfio-pci, free of the host.
+GPU_PCI="${ECSAI_VM_GPU:-}"
+# Another machine instead of a VM of ours (a workstation or a cloud VM with a GPU): ECSAI_VM_REMOTE=user@host,
+# the user having passwordless sudo and the machine being a fresh Ubuntu 24.04 (or Debian). Then `ssh`, `run` and
+# `status` work on it, and nothing creates, stops or destroys it. ECSAI_VM_REMOTE_PORT and ECSAI_VM_REMOTE_KEY
+# are the SSH port and key (the agent or the default key otherwise).
+REMOTE="${ECSAI_VM_REMOTE:-}"
+REMOTE_PORT="${ECSAI_VM_REMOTE_PORT:-22}"
+REMOTE_KEY="${ECSAI_VM_REMOTE_KEY:-}"
 HTTP_PORT="${ECSAI_VM_HTTP_PORT:-8099}"
 RUN_TIMEOUT="${ECSAI_VM_RUN_TIMEOUT:-2400}"
 FIRST_SUBNET=151
@@ -102,33 +140,64 @@ gateway() { printf '192.168.%s.1\n' "$(net_number)"; }
 
 # --- the VM --------------------------------------------------------------------------------
 
-vm_exists() { virsh dominfo "$NAME" >/dev/null 2>&1; }
-vm_running() { [[ "$(virsh domstate "$NAME" 2>/dev/null)" == running ]]; }
-vm_ip() { virsh domifaddr "$NAME" 2>/dev/null | awk '/ipv4/ { split($4, a, "/"); print a[1]; exit }'; }
+vm_exists() { [[ -n "$REMOTE" ]] || virsh dominfo "$NAME" >/dev/null 2>&1; }
+vm_running() { [[ -n "$REMOTE" ]] || [[ "$(virsh domstate "$NAME" 2>/dev/null)" == running ]]; }
+vm_ip() {
+    if [[ -n "$REMOTE" ]]; then
+        printf '%s\n' "${REMOTE#*@}"
+    else
+        virsh domifaddr "$NAME" 2>/dev/null | awk '/ipv4/ { split($4, a, "/"); print a[1]; exit }'
+    fi
+}
+
+# the SSH options and the target: the VM of ours as `tester`, or the remote machine
+ssh_opts() {
+    if [[ -n "$REMOTE" ]]; then
+        SSH_OPTS=(-p "$REMOTE_PORT" -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR)
+        [[ -z "$REMOTE_KEY" ]] || SSH_OPTS+=(-i "$REMOTE_KEY")
+    else
+        SSH_OPTS=(-i "$WORK/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
+    fi
+}
+ssh_target() { if [[ -n "$REMOTE" ]]; then printf '%s\n' "$REMOTE"; else printf 'tester@%s\n' "$(vm_ip)"; fi; }
 
 ssh_base() {
-    ssh -i "$WORK/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
-        -o ConnectTimeout=5 -o BatchMode=yes "$@"
+    ssh_opts
+    ssh "${SSH_OPTS[@]}" -o ConnectTimeout=5 -o BatchMode=yes "$@"
+}
+
+# copy_to_vm <file> <destination>
+copy_to_vm() {
+    local opts
+    if [[ -n "$REMOTE" ]]; then
+        opts=(-P "$REMOTE_PORT" -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR)
+        [[ -z "$REMOTE_KEY" ]] || opts+=(-i "$REMOTE_KEY")
+    else
+        opts=(-i "$WORK/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
+    fi
+    scp -q "${opts[@]}" "$1" "$(ssh_target):$2"
 }
 
 # vm_ssh [args…]: a command on the VM; without arguments, the commands on stdin.
 vm_ssh() {
-    local ip
+    local ip target
     ip="$(vm_ip)"
     [[ -n "$ip" ]] || die "the VM has no address: is it running? ($0 start)"
+    target="$(ssh_target)"
     if [[ $# -gt 0 ]]; then
-        ssh_base -n "tester@$ip" "$@"
+        ssh_base -n "$target" "$@"
     else
-        ssh_base "tester@$ip" 'bash -s'
+        ssh_base "$target" 'bash -s'
     fi
 }
 
 wait_ssh() { # [timeout]
-    local deadline=$((SECONDS + ${1:-300})) ip=""
+    local deadline=$((SECONDS + ${1:-300})) ip="" target
     while ((SECONDS < deadline)); do
         ip="$(vm_ip)"
-        if [[ -n "$ip" ]] && ssh_base "tester@$ip" true 2>/dev/null; then
-            ssh_base "tester@$ip" 'cloud-init status --wait >/dev/null 2>&1 || true'
+        target="$(ssh_target)"
+        if [[ -n "$ip" ]] && ssh_base "$target" true 2>/dev/null; then
+            ssh_base "$target" 'cloud-init status --wait >/dev/null 2>&1 || true'
             log "the VM answers on $ip"
             return 0
         fi
@@ -137,20 +206,37 @@ wait_ssh() { # [timeout]
     die "the VM does not answer over SSH after ${1:-300}s"
 }
 
+# not_remote <command>: a VM of ours is created, stopped and destroyed here, a remote machine never
+not_remote() { [[ -z "$REMOTE" ]] || die "$1 is for the VMs of this script: $REMOTE is a machine you manage (ECSAI_VM_REMOTE)"; }
+
+# image_sum <file> <published sum>: the sum of the file, in the algorithm the published one is in
+# (64 hex digits: SHA-256 as Ubuntu publishes, 128: SHA-512 as Debian does).
+image_sum() {
+    case "${#2}" in
+    64) sha256sum "$1" | awk '{print $1}' ;;
+    128) sha512sum "$1" | awk '{print $1}' ;;
+    *) die "unexpected checksum length for $IMAGE_FILE: ${#2}" ;;
+    esac
+}
+
 fetch_image() {
-    local sum
+    local sum image
     mkdir -p "$WORK"
-    sum="$(curl -fsSL "$IMAGE_BASE/SHA256SUMS" | awk -v f="$IMAGE_FILE" '$2 == "*" f || $2 == f { print $1 }')"
-    [[ -n "$sum" ]] || die "no checksum published for $IMAGE_FILE at $IMAGE_BASE"
-    if [[ ! -f "$WORK/base.img" || "$(sha256sum "$WORK/base.img" | awk '{print $1}')" != "$sum" ]]; then
+    # one cached file per image, so that two distributions do not overwrite each other
+    image="$WORK/base-$IMAGE_FILE"
+    sum="$(curl -fsSL "$IMAGE_BASE/$IMAGE_SUMS" | awk -v f="$IMAGE_FILE" '$2 == "*" f || $2 == f { print $1 }')"
+    [[ -n "$sum" ]] || die "no checksum published for $IMAGE_FILE at $IMAGE_BASE/$IMAGE_SUMS"
+    if [[ ! -f "$image" || "$(image_sum "$image" "$sum")" != "$sum" ]]; then
         log "downloading $IMAGE_FILE"
-        curl -fL -sS --retry 3 -o "$WORK/base.img.part" "$IMAGE_BASE/$IMAGE_FILE"
-        mv "$WORK/base.img.part" "$WORK/base.img"
+        curl -fL -sS --retry 3 -o "$image.part" "$IMAGE_BASE/$IMAGE_FILE"
+        mv "$image.part" "$image"
     fi
-    [[ "$(sha256sum "$WORK/base.img" | awk '{print $1}')" == "$sum" ]] || die "checksum mismatch for the cloud image"
+    [[ "$(image_sum "$image" "$sum")" == "$sum" ]] || die "checksum mismatch for the cloud image"
+    BASE_IMAGE="$image"
 }
 
 cmd_create() {
+    not_remote create
     need_libvirt
     vm_exists && die "the VM $NAME already exists: '$0 destroy' first, or '$0 start'"
     mkdir -p "$WORK"
@@ -173,7 +259,7 @@ EOF
     printf 'instance-id: %s-%s\nlocal-hostname: %s\n' "$NAME" "$(date +%s)" "$NAME" >"$WORK/meta-data"
     rm -f "$WORK/seed.iso"
     (cd "$WORK" && xorriso -as mkisofs -o seed.iso -V cidata -J -r user-data meta-data >/dev/null 2>&1)
-    cp "$WORK/base.img" "$WORK/disk.qcow2"
+    cp "$BASE_IMAGE" "$WORK/disk.qcow2"
     qemu-img resize -q "$WORK/disk.qcow2" "${DISK_GB}G"
 
     # the disk goes through the libvirt pool: the user's own directories are out of reach of qemu
@@ -185,14 +271,29 @@ EOF
     virsh vol-upload "$NAME-seed.iso" "$WORK/seed.iso" --pool default
     rm -f "$WORK/disk.qcow2"
 
+    # a GPU by VFIO passthrough: one --host-device per PCI function (0000:01:00.0 is pci_0000_01_00_0 for libvirt)
+    local gpu_args=() addr
+    if [[ -n "$GPU_PCI" ]]; then
+        for addr in ${GPU_PCI//,/ }; do
+            [[ "$addr" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]$ ]] || die "ECSAI_VM_GPU: '$addr' is not a PCI address (0000:01:00.0)"
+            gpu_args+=(--host-device "pci_${addr//[:.]/_}")
+        done
+        # memory is pinned for a passthrough device, so it must be the VM's own
+        log "the GPU $GPU_PCI goes to the VM $NAME (VFIO passthrough)"
+    fi
     log "creating the VM $NAME ($VCPUS vCPU, $MEMORY_MB MB, ${DISK_GB} GB)"
     virt-install --name "$NAME" --memory "$MEMORY_MB" --vcpus "$VCPUS" --cpu host-passthrough \
         --import --disk "vol=default/$NAME.qcow2,bus=virtio" --disk "vol=default/$NAME-seed.iso,device=cdrom" \
-        --network "network=$NET" --osinfo detect=off,require=off --graphics none --noautoconsole >/dev/null
+        --network "network=$NET" --osinfo detect=off,require=off --graphics none --noautoconsole \
+        ${gpu_args[@]+"${gpu_args[@]}"} >/dev/null
     wait_ssh 300
 }
 
 cmd_start() {
+    if [[ -n "$REMOTE" ]]; then
+        wait_ssh 60
+        return 0
+    fi
     need_libvirt
     vm_exists || die "no VM $NAME: '$0 create' first"
     ensure_network
@@ -201,6 +302,7 @@ cmd_start() {
 }
 
 cmd_stop() {
+    not_remote stop
     need_libvirt
     vm_exists || return 0
     vm_running || return 0
@@ -210,12 +312,18 @@ cmd_stop() {
 }
 
 cmd_status() {
+    if [[ -n "$REMOTE" ]]; then
+        printf '%s: remote machine, %s
+' "$REMOTE" "$(ssh_base "$REMOTE" true 2>/dev/null && echo reachable || echo unreachable)"
+        return 0
+    fi
     need_libvirt
     if ! vm_exists; then echo "no VM $NAME"; return 0; fi
     printf '%s: %s, address %s, network 192.168.%s.0/24\n' "$NAME" "$(virsh domstate "$NAME")" "$(vm_ip || true)" "$(net_number)"
 }
 
 cmd_destroy() {
+    not_remote destroy
     need_libvirt
     if vm_running; then virsh destroy "$NAME" >/dev/null 2>&1 || true; fi
     if vm_exists; then virsh undefine "$NAME" --nvram >/dev/null 2>&1 || true; fi
@@ -243,8 +351,13 @@ cmd_run() {
     local config="${1:-}" which="" name version dist script gen folder gw http_pid="" rc=0 end
     [[ "${2:-}" != --vm ]] || which="${3:-}"
     [[ -r "$config" ]] || die "usage: $0 run <config.json> [--vm <name>]"
-    need_libvirt
-    need python3 sha256sum
+    local package_url
+    if [[ -n "$REMOTE" ]]; then
+        need python3 sha256sum ssh scp jq
+    else
+        need_libvirt
+        need python3 sha256sum
+    fi
     vm_running || cmd_start
     version="$(sed -n 's/^readonly CLI_VERSION=//p' "$ROOT/package/bin/easy-cs-ai")"
     dist="$WORK/dist"
@@ -252,9 +365,15 @@ cmd_run() {
     rm -rf "$gen"
     mkdir -p "$dist" "$gen"
     bash "$ROOT/package/build.sh" --output "$dist" >/dev/null
-    gw="$(gateway)"
+    if [[ -n "$REMOTE" ]]; then
+        # a machine that cannot reach this one over HTTP: the package is copied to it and read from a file
+        package_url="file:///tmp/ecsai-package/easy-cs-ai-$version.tar.gz"
+    else
+        gw="$(gateway)"
+        package_url="http://$gw:$HTTP_PORT/easy-cs-ai-$version.tar.gz"
+    fi
     EASY_CS_AI_CLI_VERSION="$version" bash "$ROOT/vm_script/script.sh" "$config" --package-format tarball \
-        --package-url "http://$gw:$HTTP_PORT/easy-cs-ai-$version.tar.gz" --package-file "$dist/easy-cs-ai-$version.tar.gz" \
+        --package-url "$package_url" --package-file "$dist/easy-cs-ai-$version.tar.gz" \
         --package-version "$version" --output "$gen" >&2
     # one new folder per generation: the install script of each VM is phase 1 (easy-cs-ai-1-install-<vm>.sh)
     folder="$(find "$gen" -maxdepth 1 -name 'easy-cs-ai-*' | sort | tail -1)"
@@ -279,14 +398,17 @@ cmd_run() {
     # the generated script skips the download when this version is installed: remove the
     # package so that it is the code of this working tree that runs (the components stay)
     vm_ssh 'sudo rm -rf /opt/easy-cs-ai /usr/local/bin/easy-cs-ai'
-    (cd "$dist" && exec python3 -m http.server "$HTTP_PORT" --bind "$gw" >/dev/null 2>&1) &
-    http_pid=$!
-    # shellcheck disable=SC2064
-    trap "kill $http_pid 2>/dev/null || true" EXIT
-    sleep 1
-    local ip
-    ip="$(vm_ip)"
-    scp -q -i "$WORK/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "$script" "tester@$ip:/tmp/vm-install.sh"
+    if [[ -n "$REMOTE" ]]; then
+        vm_ssh 'rm -rf /tmp/ecsai-package && mkdir -p /tmp/ecsai-package'
+        copy_to_vm "$dist/easy-cs-ai-$version.tar.gz" "/tmp/ecsai-package/easy-cs-ai-$version.tar.gz"
+    else
+        (cd "$dist" && exec python3 -m http.server "$HTTP_PORT" --bind "$gw" >/dev/null 2>&1) &
+        http_pid=$!
+        # shellcheck disable=SC2064
+        trap "kill $http_pid 2>/dev/null || true" EXIT
+        sleep 1
+    fi
+    copy_to_vm "$script" /tmp/vm-install.sh
     vm_ssh 'sudo rm -f /var/log/ecsai-install.log; sudo nohup bash -c "bash /tmp/vm-install.sh > /var/log/ecsai-install.log 2>&1; echo EXIT=\$? >> /var/log/ecsai-install.log" >/dev/null 2>&1 &'
 
     end=$((SECONDS + RUN_TIMEOUT))

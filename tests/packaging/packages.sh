@@ -102,6 +102,8 @@ mkdir "$WORK/x" && tar xzf "$DIST/$TARBALL" -C "$WORK/x"
 TREE="$WORK/x/easy-cs-ai-$VERSION"
 check "the tarball holds the CLI and the scripts tree" test -x "$TREE/bin/easy-cs-ai" -a -f "$TREE/lib/easy-cs-ai/vm_script/script.sh" -a -f "$TREE/lib/easy-cs-ai/vm_script/config.sh" -a -f "$TREE/lib/easy-cs-ai/ranks.conf"
 check "no documentation is shipped" bash -c "! find '$TREE' -name '*.md' | grep -q ."
+check "no file or directory writable by group or others" bash -c "! find '$TREE' ! -type l -perm /022 | grep -q ."
+check "the entry scripts are executable and the sourced libraries are not" bash -c "test -x '$TREE/lib/easy-cs-ai/engine/ollama.sh' -a -x '$TREE/lib/easy-cs-ai/vm_script/script.sh' -a ! -x '$TREE/lib/easy-cs-ai/lib/common.sh' -a ! -x '$TREE/lib/easy-cs-ai/ranks.conf'"
 check "no CRLF in the shipped files" bash -c "! grep -rlI \$'\\r' '$TREE' | grep -q ."
 expect "the extracted CLI reports the version" "$VERSION" "$("$TREE/bin/easy-cs-ai" --version 2>/dev/null | sed 's/ ([0-9a-f]*)$//')"
 check "the short name ecsai is a link to the CLI" test "$(readlink "$TREE/bin/ecsai")" = easy-cs-ai
@@ -131,6 +133,7 @@ if command -v dpkg-deb >/dev/null 2>&1; then
     expect "deb: same files as the tarball" "$want" "$got"
     check "deb: the CLI is executable" bash -c "dpkg-deb -c '$DIST/$DEB' | grep -E '^-rwxr-xr-x .* \./usr/bin/easy-cs-ai\$'"
     check "deb: ecsai is a link to easy-cs-ai" bash -c "dpkg-deb -c '$DIST/$DEB' | grep -E '^l.* \./usr/bin/ecsai -> easy-cs-ai\$'"
+    check "deb: nothing writable by group or others" bash -c "! dpkg-deb -c '$DIST/$DEB' | awk '\$1 !~ /^l/ {print \$1}' | grep -Eq '^.{5}w|^.{8}w'"
     check "deb: no maintainer script" bash -c "! dpkg-deb -I '$DIST/$DEB' | grep -Eq '(postinst|preinst|prerm|postrm)'"
 else
     skip "deb inspection (no dpkg-deb)"
