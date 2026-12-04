@@ -652,6 +652,6 @@ JSON
     export EASY_CS_AI_HOME="$REAL"
     cli config schema
     [ "$status" -eq 0 ]
-    [ "$(jq -c '.properties.components.items.oneOf | map(.properties.name.const)' <<<"$output")" = '["llmfit","nginx","ollama","librechat"]' ]
+    [ "$(jq -c '.properties.components.items.oneOf | map(.properties.name.const)' <<<"$output")" = '["llmfit","nginx","ollama","vllm","librechat"]' ]
     [ "$(jq -c '.properties.components.items.oneOf[] | select(.properties.name.const == "nginx") | .properties.options.properties.tls.enum' <<<"$output")" = '["self-signed","provided","letsencrypt"]' ]
 }
