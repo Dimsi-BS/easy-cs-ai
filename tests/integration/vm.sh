@@ -2,7 +2,7 @@
 # A throw-away Ubuntu VM under libvirt/KVM to run the install scripts for real, see
 # tests/integration/README.md.
 #
-#   vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] [--reuse] | link <config.json> --vm <name> <link-file>... | destroy [--all | --net]
+#   vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] [--reuse] | link <config.json> --vm <name> [--host <vm>=<host>]... <link-file>... | destroy [--all | --net]
 #
 # create    downloads the cloud image of ECSAI_VM_DISTRO (checked against the published sums), makes a NAT
 #           network of its own and the VM, and waits until it answers over SSH
@@ -448,24 +448,30 @@ cmd_run() {
 # --remove-link-files). Returns the exit code of the script. The package is already installed by the
 # install script (phase 1) of this VM.
 cmd_link() {
-    local config="${1:-}" which="" script f i=0 rc=0 remote=()
+    local config="${1:-}" which="" script f i=0 rc=0 remote=() opts=() files=()
     shift || true
     [[ "${1:-}" == --vm ]] || die "usage: $0 link <config.json> --vm <name> <link-file>..."
     which="${2:-}"
     shift 2 || true
-    [[ -r "$config" && -n "$which" && $# -gt 0 ]] || die "usage: $0 link <config.json> --vm <name> <link-file>..."
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+        --host) [[ "${2:-}" == ?*=?* ]] || die "--host needs <engine-vm>=<host>"; opts+=("--host" "$2"); shift 2 ;;
+        *) files+=("$1"); shift ;;
+        esac
+    done
+    [[ -r "$config" && -n "$which" && ${#files[@]} -gt 0 ]] || die "usage: $0 link <config.json> --vm <name> [--host <engine-vm>=<host>]... <link-file>..."
     script="$WORK/last-generation/easy-cs-ai-2-link-$which.sh"
     [[ -f "$script" ]] || die "no link script for $which in $WORK/last-generation (run the install scripts first)"
     vm_running || cmd_start
     copy_to_vm "$script" /tmp/vm-link.sh
-    for f in "$@"; do
+    for f in "${files[@]}"; do
         i=$((i + 1))
         [[ -r "$f" ]] || die "link file not readable: $f"
         copy_to_vm "$f" "/tmp/ecsai-link-$i.json"
         vm_ssh "chmod 600 /tmp/ecsai-link-$i.json"
         remote+=("/tmp/ecsai-link-$i.json")
     done
-    vm_ssh "sudo bash /tmp/vm-link.sh --remove-link-files ${remote[*]}" || rc=$?
+    vm_ssh "sudo bash /tmp/vm-link.sh --remove-link-files ${opts[*]} ${remote[*]}" || rc=$?
     vm_ssh "rm -f /tmp/vm-link.sh ${remote[*]}" || true
     return "$rc"
 }

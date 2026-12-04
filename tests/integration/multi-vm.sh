@@ -156,7 +156,7 @@ EOF
 # certificate of the link file of the engine VM (read by this machine, never printed). `script` runs the
 # link script of the generation with that file; `hand` makes the same link with the commands of the component.
 link_one() {
-    local side="$1" label="$2" mode="$3" secret_env res_without_bundle listed ep rc eps_json
+    local side="$1" label="$2" mode="$3" secret_env res_without_bundle listed ep rc eps_json linkout
     local host_args=()
     ep="$(ep_of "$side")"
 
@@ -179,8 +179,10 @@ EOF
         "$side" ssh 'rm -f /tmp/engine.key /tmp/engine.crt' >/dev/null 2>&1
         # a host that does not resolve here is the address the certificate covers: given to the script
         [[ -z "$LINK_HOST" ]] || host_args=(--host "engine=$LINK_HOST")
-        "$side" link "$CONFIG" --vm web "${host_args[@]}" "$LINKFILE" >/dev/null 2>&1
+        linkout="$("$side" link "$CONFIG" --vm web "${host_args[@]}" "$LINKFILE" 2>&1)"
         rc=$?
+        # what the script says (it never prints the key) is shown when it fails
+        ((rc == 0)) || printf '%s\n' "$linkout" | tail -30 | sed 's/^/    | /'
         expect "$label: the link script exits 0" 0 "$rc"
     else
         step "link the model on the $label VM: by hand, with the commands of the component"
