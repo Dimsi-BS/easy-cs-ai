@@ -4,7 +4,7 @@
 #
 #   vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] | destroy [--all | --net]
 #
-# create    downloads the Ubuntu cloud image (checked against Ubuntu's SHA256SUMS), makes a NAT
+# create    downloads the cloud image of ECSAI_VM_DISTRO (checked against the published sums), makes a NAT
 #           network of its own and the VM, and waits until it answers over SSH
 # run       builds the package from this working tree, generates the VM script from a
 #           configuration (easy-cs-ai script), runs it as root in the VM, prints its log;
@@ -26,8 +26,35 @@ NET="${ECSAI_VM_NETWORK:-$NAME}"
 MEMORY_MB="${ECSAI_VM_MEMORY:-6144}"
 VCPUS="${ECSAI_VM_VCPUS:-4}"
 DISK_GB="${ECSAI_VM_DISK:-40}"
-IMAGE_BASE="${ECSAI_VM_IMAGE_BASE:-https://cloud-images.ubuntu.com/releases/noble/release}"
-IMAGE_FILE="${ECSAI_VM_IMAGE_FILE:-ubuntu-24.04-server-cloudimg-amd64.img}"
+# The distribution of the VM: ubuntu-24.04 (the one the scenarios were run on), debian-12 or debian-13
+# (written, not run yet, see tests/integration/README.md). ECSAI_VM_IMAGE_BASE, _FILE and _SUMS replace
+# the image of the preset.
+DISTRO="${ECSAI_VM_DISTRO:-ubuntu-24.04}"
+case "$DISTRO" in
+ubuntu-24.04)
+    _base=https://cloud-images.ubuntu.com/releases/noble/release
+    _file=ubuntu-24.04-server-cloudimg-amd64.img
+    _sums=SHA256SUMS
+    ;;
+debian-12)
+    _base=https://cloud.debian.org/images/cloud/bookworm/latest
+    _file=debian-12-genericcloud-amd64.qcow2
+    _sums=SHA512SUMS
+    ;;
+debian-13)
+    _base=https://cloud.debian.org/images/cloud/trixie/latest
+    _file=debian-13-genericcloud-amd64.qcow2
+    _sums=SHA512SUMS
+    ;;
+*)
+    printf '[vm] ERROR: unknown ECSAI_VM_DISTRO %s (ubuntu-24.04, debian-12 or debian-13)
+' "$DISTRO" >&2
+    exit 1
+    ;;
+esac
+IMAGE_BASE="${ECSAI_VM_IMAGE_BASE:-$_base}"
+IMAGE_FILE="${ECSAI_VM_IMAGE_FILE:-$_file}"
+IMAGE_SUMS="${ECSAI_VM_IMAGE_SUMS:-$_sums}"
 HTTP_PORT="${ECSAI_VM_HTTP_PORT:-8099}"
 RUN_TIMEOUT="${ECSAI_VM_RUN_TIMEOUT:-2400}"
 FIRST_SUBNET=151
@@ -137,17 +164,30 @@ wait_ssh() { # [timeout]
     die "the VM does not answer over SSH after ${1:-300}s"
 }
 
+# image_sum <file> <published sum>: the sum of the file, in the algorithm the published one is in
+# (64 hex digits: SHA-256 as Ubuntu publishes, 128: SHA-512 as Debian does).
+image_sum() {
+    case "${#2}" in
+    64) sha256sum "$1" | awk '{print $1}' ;;
+    128) sha512sum "$1" | awk '{print $1}' ;;
+    *) die "unexpected checksum length for $IMAGE_FILE: ${#2}" ;;
+    esac
+}
+
 fetch_image() {
-    local sum
+    local sum image
     mkdir -p "$WORK"
-    sum="$(curl -fsSL "$IMAGE_BASE/SHA256SUMS" | awk -v f="$IMAGE_FILE" '$2 == "*" f || $2 == f { print $1 }')"
-    [[ -n "$sum" ]] || die "no checksum published for $IMAGE_FILE at $IMAGE_BASE"
-    if [[ ! -f "$WORK/base.img" || "$(sha256sum "$WORK/base.img" | awk '{print $1}')" != "$sum" ]]; then
+    # one cached file per image, so that two distributions do not overwrite each other
+    image="$WORK/base-$IMAGE_FILE"
+    sum="$(curl -fsSL "$IMAGE_BASE/$IMAGE_SUMS" | awk -v f="$IMAGE_FILE" '$2 == "*" f || $2 == f { print $1 }')"
+    [[ -n "$sum" ]] || die "no checksum published for $IMAGE_FILE at $IMAGE_BASE/$IMAGE_SUMS"
+    if [[ ! -f "$image" || "$(image_sum "$image" "$sum")" != "$sum" ]]; then
         log "downloading $IMAGE_FILE"
-        curl -fL -sS --retry 3 -o "$WORK/base.img.part" "$IMAGE_BASE/$IMAGE_FILE"
-        mv "$WORK/base.img.part" "$WORK/base.img"
+        curl -fL -sS --retry 3 -o "$image.part" "$IMAGE_BASE/$IMAGE_FILE"
+        mv "$image.part" "$image"
     fi
-    [[ "$(sha256sum "$WORK/base.img" | awk '{print $1}')" == "$sum" ]] || die "checksum mismatch for the cloud image"
+    [[ "$(image_sum "$image" "$sum")" == "$sum" ]] || die "checksum mismatch for the cloud image"
+    BASE_IMAGE="$image"
 }
 
 cmd_create() {
@@ -173,7 +213,7 @@ EOF
     printf 'instance-id: %s-%s\nlocal-hostname: %s\n' "$NAME" "$(date +%s)" "$NAME" >"$WORK/meta-data"
     rm -f "$WORK/seed.iso"
     (cd "$WORK" && xorriso -as mkisofs -o seed.iso -V cidata -J -r user-data meta-data >/dev/null 2>&1)
-    cp "$WORK/base.img" "$WORK/disk.qcow2"
+    cp "$BASE_IMAGE" "$WORK/disk.qcow2"
     qemu-img resize -q "$WORK/disk.qcow2" "${DISK_GB}G"
 
     # the disk goes through the libvirt pool: the user's own directories are out of reach of qemu
@@ -239,7 +279,7 @@ cmd_destroy() {
 # configuration, run as root in the VM. A configuration that names several VMs gives one script per
 # VM: --vm picks the one of this VM. Returns the exit code of the script.
 cmd_run() {
-    local config="${1:-}" which="" version dist script gw http_pid="" rc=0 end
+    local config="${1:-}" which="" name version dist script gw http_pid="" rc=0 end
     [[ "${2:-}" != --vm ]] || which="${3:-}"
     [[ -r "$config" ]] || die "usage: $0 run <config.json> [--vm <name>]"
     need_libvirt
@@ -254,10 +294,16 @@ cmd_run() {
     EASY_CS_AI_CLI_VERSION="$version" bash "$ROOT/vm_script/script.sh" "$config" --package-format tarball \
         --package-url "http://$gw:$HTTP_PORT/easy-cs-ai-$version.tar.gz" --package-file "$dist/easy-cs-ai-$version.tar.gz" \
         --package-version "$version" --output "$script" >&2
-    if jq -e 'any(.components[]?; has("vm"))' "$config" >/dev/null; then
+    if jq -e '(.vms | length) > 1' "$config" >/dev/null; then
         [[ -n "$which" ]] || die "$config names several VMs: say which one this VM is with --vm <name>"
         script="${script%.sh}-$which.sh"
         [[ -f "$script" ]] || die "$config has no VM named $which"
+    elif jq -e '.vms[0] | has("name")' "$config" >/dev/null; then
+        # a file of one VM that names it: one script, named after the VM, and no --vm needed
+        name="$(jq -r '.vms[0].name' "$config")"
+        [[ -z "$which" || "$which" == "$name" ]] || die "--vm $which: $config names the VM $name only"
+        script="${script%.sh}-$name.sh"
+        [[ -f "$script" ]] || die "$config gave no script $script"
     else
         [[ -z "$which" ]] || die "--vm $which: $config names no VM"
     fi

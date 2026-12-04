@@ -113,6 +113,14 @@ Pebble is not Let's Encrypt. What is **not** tested, and has not been run by any
 
 The script has no option to choose the ACME server. To try the **staging** server of Let's Encrypt (its certificates are not trusted, but its rate limits are generous) on a VM that has a real name and port 80 open, put `server = https://acme-staging-v02.api.letsencrypt.org/directory` in `/etc/letsencrypt/cli.ini` before the install, then `sudo easy-cs-ai install proxy nginx --tls letsencrypt --server-name <name> --tls-accept-terms`. Only the first check of the health probe is expected to fail (the staging root is not in the trust store): that is the point of the exercise, to see certbot, the challenge and the reload work. Delete the staging certificate (`certbot delete --cert-name <name>`) before a real request. This manual procedure has not been run either.
 
+## The same scenario on Debian: `debian.sh` (written, not run)
+
+```text
+tests/integration/debian.sh [12|13] [--keep]
+```
+
+`lifecycle.sh` on a VM made from the Debian 12 (default) or 13 cloud image (`ECSAI_VM_DISTRO=debian-12|debian-13`, which `vm.sh` reads; the VM is named `ecsai-debian-<release>`). Debian publishes SHA512SUMS, `vm.sh` checks whichever sum the distribution publishes (`ECSAI_VM_IMAGE_BASE`, `_FILE` and `_SUMS` replace the image of the preset). The assertions are those of `lifecycle.sh`, which also checks that the VM is the distribution asked for and that Docker's apt source points to its repository. **It has never been run**: expect to correct it the first time (image URLs, a missing package in the cloud image, a timing).
+
 ## What it does not cover
 
-Debian, Let's Encrypt itself (staging or production) (the [certificates scenario](#the-scenario-of-the-certificates-certificatessh) ran for `provided` and, against Pebble only, for `letsencrypt`), a GPU, vLLM, an install killed by a signal in the middle of a phase, and a chat in a browser (the browser of a developer machine refuses the self-signed certificate; the API-level chat is checked instead), and, in the several-VM scenario, a conversation sent through LibreChat itself (the call of its api container to the engine is checked, not its chat route), an address of the engine VM that changes after the install, and a name of the engine VM that a DNS resolves (the test uses the address of the VM, which its certificate covers).
+Debian (written, not run, see above), Let's Encrypt itself (staging or production; the [certificates scenario](#the-scenario-of-the-certificates-certificatessh) ran `provided` and, against Pebble only, `letsencrypt`), a GPU, vLLM, an install killed by a signal in the middle of a phase, and a chat in a browser (the browser of a developer machine refuses the self-signed certificate; the API-level chat is checked instead), and, in the several-VM scenario, a conversation sent through LibreChat itself (the call of its api container to the engine is checked, not its chat route), an address of the engine VM that changes after the install, and a name of the engine VM that a DNS resolves (the test uses the address of the VM, which its certificate covers).
