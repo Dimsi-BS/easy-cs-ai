@@ -46,6 +46,7 @@ easy-cs-ai [global options] <command> [arguments…]
 | `config new` | The interactive session that **creates** a configuration and writes the configuration file. It writes no script |
 | `config edit <file>` | The interactive session that **edits** a configuration and writes the configuration file. It writes no script |
 | `script <file> [--output <path>] [package options…]` | Generate the parameterless VM post-install script from a configuration, one per VM when it names several. It never prompts |
+| `run-phase <install\|link> <bundle> …` | **Proposed, for the generated scripts, not for daily use**: run one phase of the scripts of a VM as a sequence of the other commands, see [`run-phase`](#run-phase) |
 | `catalog`, `host`, `config validate`, `config schema`, `guide` | Read-only discovery and validation for a person as well as for a program or an AI agent, see [spec: capabilities](spec-capabilities.md) |
 | `exec <type> <name> <command> [arguments…]` | Run the component's own program (`ollama`, `nginx`…) aimed at the instance installed by easy-cs-ai (its address, its Compose file), the tool's arguments untouched, see [Native tool commands](#native-tool-commands) |
 | `component [<type>]` | List the component types and their components, or the components of one type, see [Dispatch](#dispatch) |
@@ -417,7 +418,7 @@ Generates the layer 3 scripts from a [configuration](spec-config.md): **one per 
 - Without `<file>`, `script` is a usage error (exit 2) whose message points to `easy-cs-ai config new`, which creates the file.
 - **Proposed:** `--output <dir>` is the parent folder (default `.`); each run writes a new folder `easy-cs-ai-<date-time>` with all the scripts (`easy-cs-ai-1-install-<vm>.sh`, `easy-cs-ai-2-link-<vm>.sh`), never overwriting an earlier generation ([the names](spec-multi-vm.md#names)).
 - The scripts are written together, all or nothing, and the next steps are printed (step 1 always, the steps of a link when one goes to a chat interface of another VM; see [spec: several VMs](spec-multi-vm.md#next-steps)).
-- **Proposed:** for such a link `script` also writes a phase 2 link script per chat-interface VM (`<stem>-2-link-<vm>.<extension>`, the install scripts becoming `<stem>-1-install-<vm>.<extension>`, see [the names](spec-multi-vm.md#names)), and none for a VM with nothing that depends on phase 1, so that no `easy-cs-ai` command has to be typed on a VM ([follow-up scripts](spec-multi-vm.md#follow-up-scripts)); `--json` would list it in its own entry, to specify with the implementation.
+- **Proposed:** for such a link `script` also writes a phase 2 link script per chat-interface VM (`easy-cs-ai-2-link-<vm>.sh`, the install scripts becoming `easy-cs-ai-1-install-<vm>.sh`, in a new folder per generation, see [the names](spec-multi-vm.md#names)), and none for a VM with nothing that depends on phase 1, so that no `easy-cs-ai` command has to be typed on a VM ([follow-up scripts](spec-multi-vm.md#follow-up-scripts)); `--json` would list it in its own entry, to specify with the implementation.
 - `--json` prints the document of `config validate --target fresh --json` extended with the `script` entry (`scripts`, one entry per VM, and `next_steps`), see [spec: capabilities](spec-capabilities.md#commands).
 
 ## `run-phase`
