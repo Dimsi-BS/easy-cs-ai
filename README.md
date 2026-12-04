@@ -2,7 +2,7 @@
 
 This project is a toolbox that wraps the best open-source AI tools available out there.
 
-> **Status: early development.** Ollama, llmfit, nginx (self-signed certificate) and LibreChat install, run and uninstall on an Ubuntu 24.04 VM (see [tests](tests/README.md#integration-tests-on-a-vm)), through the CLI (`status`, `install`, `uninstall`, `add`, `remove`, `apply`, `config edit`, `script`) and the VM script generator. The vLLM script is written and unit-tested but has never run on a GPU, AnythingLLM is not integrated yet, Debian, a GPU, and the `provided` and Let's Encrypt certificates are untested, and the `.deb`/`.rpm` release workflow has not been run yet. See [Roadmap](#roadmap) for what's built vs. planned.
+> **Status: early development.** Ollama, llmfit, nginx (self-signed certificate) and LibreChat install, run and uninstall on an Ubuntu 24.04 VM (see [tests](tests/README.md#integration-tests-on-a-vm)), through the CLI (`status`, `install`, `uninstall`, `add`, `remove`, `apply`, `config new`, `config edit`, `script`) and the VM script generator. The vLLM script is written and unit-tested but has never run on a GPU, AnythingLLM is not integrated yet, Debian, a GPU, and the `provided` and Let's Encrypt certificates are untested, and the `.deb`/`.rpm` packages are built and installed in clean Ubuntu 24.04 and Fedora containers (`tests/packaging`), and the GitHub release workflow has published the pre-releases `v0.1.0-rc1` to `v0.1.0-rc3`. See [Roadmap](#roadmap) for what's built vs. planned.
 
 Built on [Ollama](https://ollama.com), [LibreChat](https://www.librechat.ai), [llmfit](https://github.com/AlexsJones/llmfit) and [nginx](https://nginx.org), with [FerretDB](https://www.ferretdb.com) on [PostgreSQL](https://www.postgresql.org) for LibreChat's data, run by [Docker](https://www.docker.com). [jq](https://jqlang.org) is a dependency of the CLI; it is packaged with [nfpm](https://nfpm.goreleaser.com) and tested with [bats](https://github.com/bats-core/bats-core) and [ShellCheck](https://www.shellcheck.net). This project only wraps existing open-source tools, each installed from its own source and kept under its own licence; more are credited here as they are integrated.
 
@@ -55,7 +55,7 @@ curl -k -H "Authorization: Bearer $KEY" "https://$(hostname)/ollama-llama3.2-3b/
 
 **4. Remove everything**: `sudo easy-cs-ai uninstall --all` (add `--purge` to delete the data too: models, databases, accounts).
 
-For a fleet of VMs, `easy-cs-ai config edit` asks a few questions and writes the [configuration file](docs/spec-config.md), and `easy-cs-ai script <file>` turns it into a post-install script that installs the package and the chosen stack on a new VM. All commands are in [docs/cli-commands](docs/cli-commands.md).
+For a fleet of VMs, `easy-cs-ai config new` asks a few questions and writes the [configuration file](docs/spec-config.md), and `easy-cs-ai script <file>` turns it into a post-install script that installs the package and the chosen stack on a new VM. All commands are in [docs/cli-commands](docs/cli-commands.md).
 
 An AI agent with a shell can drive all of this for you: `easy-cs-ai guide` tells it how, `easy-cs-ai catalog --json`, `host --json` and `config validate <file> --json` give it what it needs, and `--json` always means one JSON document on stdout for programs, the human output otherwise (see [the journey](docs/spec-journey.md) and [renderings](docs/spec-rendering.md)).
 
@@ -74,7 +74,7 @@ graph TD
     end
     subgraph L2["Layer 2: Package / CLI"]
         PKG["easy-cs-ai CLI\n(tarball / deb / rpm)"] --> IS
-        PKG --> Extra["Extra commands:\nstatus / install / add model / apply / config edit / script"]
+        PKG --> Extra["Extra commands:\nstatus / install / add model / apply / config new / config edit / script"]
         Extra -.script.-> VM
     end
     subgraph L1["Layer 1: Install Scripts"]
@@ -149,7 +149,7 @@ Extra commands :
 - `exec`, the component's own program (`ollama`, `nginx`, `docker compose`…) run against the instance easy-cs-ai installed, with the variables and the Compose file of the installation (`exec engine ollama ps`): an expert command, outside the state and the journal
 - `add`, adding a new model in an inference engine, wrapping it with the reverse proxy if needed and adding it to the chat interface website
 - `apply`, interpreting a [configuration file](docs/spec-config.md) (components, options, models) to make the machine match it
-- `config edit`, the interactive session that creates or edits the configuration file; `script <file>`, which generates the layer 3 (VM post-install) scripts from it, with no prompt
+- `config new` and `config edit <file>`, the interactive sessions that create and edit the configuration file; `script <file>`, which generates the layer 3 (VM post-install) scripts from it, with no prompt
 - `catalog`, `host`, `config schema`, `config validate` and `guide`, read-only commands that let an AI agent (or any program) discover what can be installed, what the machine is, what a configuration must look like and whether one is valid; with `--json`, one JSON document on stdout
 
 See [docs/cli-commands](docs/cli-commands.md) for the full command reference and [docs/decision-packaging](docs/decision-packaging.md) for the packaging choices.
@@ -157,6 +157,8 @@ See [docs/cli-commands](docs/cli-commands.md) for the full command reference and
 ### Post-install script for VMs
 
 A generator, run interactively by an administrator, produces the VM post-install script (one per VM when the stack is spread over several VMs; the generator also creates and edits the configuration, see [docs/spec-multi-vm](docs/spec-multi-vm.md)). The generated script is small and self-contained: it downloads the package from a pinned source (version and checksum fixed in the script, a mirror URL for restricted networks), embeds the configuration and hands it to `easy-cs-ai apply`. The package is downloaded rather than embedded because VM user-data is size-limited, see [docs/decision-vm-generator](docs/decision-vm-generator.md).
+
+**Principle (proposed, not implemented): installing needs no `easy-cs-ai` command typed on a VM.** To install, a person runs a script the generator wrote, or nothing when the cloud runs it as user-data. The commands stay available to a human, for the use of the stack and for an installation by hand. Besides the post-install script, the generator writes the scripts of the steps that follow when there are any, for instance the *link script* of a web VM that shows the models of an engine VM, fed by a file that the engine VM writes (its URL, API key and certificate: nothing secret is ever generated). See [docs/spec-multi-vm](docs/spec-multi-vm.md#follow-up-scripts).
 
 ### Apache CloudStack integration
 
@@ -179,15 +181,16 @@ Planned work, in dependency order:
 | Install scripts | llmfit install script            | Written, unit-tested, run on an Ubuntu 24.04 VM (see [tests](tests/integration/README.md)) (CPU-only) |
 | Install scripts | Reverse proxy (HTTPS + API key)  | nginx written and unit-tested (self-signed, provided or Let's Encrypt certificate); the self-signed case run on an Ubuntu 24.04 VM (see [tests](tests/integration/README.md)), the other two not |
 | Install scripts | LibreChat install script         | Written, unit-tested, run on an Ubuntu 24.04 VM (see [tests](tests/integration/README.md)): Docker installed from its repository, install, re-run, reboot, uninstall (kept and purged data), real chat through Ollama |
-| Package / CLI   | CLI dispatcher + tarball/deb/rpm | Dispatcher and tarball written and unit-tested; `.deb`/`.rpm` definition and release workflow written, not run yet |
+| Package / CLI   | CLI dispatcher + tarball/deb/rpm | Dispatcher and tarball written and unit-tested; `.deb`/`.rpm` built with nfpm and checked (contents, modes, dependencies, `ecsai` link, install and removal on `ubuntu:24.04` and `fedora:latest`, pre-release naming); release workflow run for the pre-releases `v0.1.0-rc1` to `v0.1.0-rc3` (the packages checked here include the file-mode fix, not yet released) |
 | Package / CLI   | `status` command                 | Written, unit-tested |
 | Package / CLI   | `install` command                | Written, unit-tested |
 | Package / CLI   | `add` / `remove` model commands  | Written, unit-tested with fake components |
 | Package / CLI   | `apply` command                  | Written, unit-tested with fake components |
-| Package / CLI   | `config edit` and `script` commands | Written (hand over to the generator) |
+| Package / CLI   | `config new`, `config edit` and `script` commands | Written (hand over to the generator) |
 | Package / CLI   | `component` and `exec` commands  | Written, unit-tested with fake components (`component` replaces the types as commands of the root) |
 | VM post-install | Engine and web interfaces on several VMs | Written, unit-tested (one script per VM, the next steps, the certificate and the endpoint link); the [several-VM scenario](tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh) is written |
 | VM post-install | Post-install script              | Written (emitted by the generator), unit-tested |
-| VM post-install | Script generator (`config edit`, `script`) | Written, unit-tested |
+| VM post-install | Script generator (`config new`, `config edit`, `script`) | Written, unit-tested |
+| VM post-install | Follow-up scripts (no `easy-cs-ai` command typed on a VM) | Specified ([docs/spec-multi-vm](docs/spec-multi-vm.md#follow-up-scripts)), not started: a link file written by the engine VM and a link script per web VM |
 | CloudStack      | Topology page (define, create, monitor) | Specified ([docs/spec-cloudstack](docs/spec-cloudstack.md)), not started; depends on the models of the format of version 2 (a model names its engine and its chat interface) and the editor of [several VMs](docs/spec-multi-vm.md) (proposed) |
 | CloudStack      | Status document of the proxy (use of the models) | Specified, not started |
