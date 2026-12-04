@@ -44,7 +44,7 @@ action="\$1"; shift
 echo "$2 \$action \$*" >>"\$CALLS"
 [[ " \${FAKE_FAIL:-} " == *" $2-\$action "* ]] && exit 5
 case "\$action" in
-describe) jq -n '{name: "$2", type: "$1", requires: [], options: [], actions: ["install", "uninstall", "status", "describe", "add-endpoint", "export-link"]}' ;;
+describe) jq -n '{name: "$2", type: "$1", requires: [], options: [], actions: ["install", "uninstall", "status", "describe", "add-endpoint", "remove-endpoint", "list-endpoints", "export-link"]}' ;;
 install)
     state_write $2 '{"name":"$2","type":"$1","version":"1","requires":[],"endpoint":{"url":"http://127.0.0.1:1","openai_base_url":"http://127.0.0.1:1/v1","protected":false},"models":[]}' ;;
 status) state_read $2 >/dev/null 2>&1 || exit 4 ;;
@@ -53,13 +53,22 @@ add-model)
     state_write $2 "\$(state_read $2 | jq --arg m "\$1" '{name, type, models: ((.models // []) + [{name: \$m, exposed_via: null, linked_to: []}])}')" ;;
 add-upstream) jq -n --arg u "https://host/\$1" '{url: \$u}' ;;
 add-endpoint)
+    ep="\$1"; by=""
     while [[ \$# -gt 0 ]]; do
         case "\$1" in
+        --created-by) by="\$2"; shift ;;
         --api-key-file) echo "key=\$(cat "\$2")" >>"\$CALLS"; echo "keymode=\$(stat -c %a "\$2")" >>"\$CALLS"; shift ;;
         --ca-file) echo "ca=\$(cat "\$2")" >>"\$CALLS"; shift ;;
         esac
         shift
-    done ;;
+    done
+    grep -v "^\$ep " "\$CALLS.eps" >"\$CALLS.eps.t" 2>/dev/null; mv -f "\$CALLS.eps.t" "\$CALLS.eps" 2>/dev/null
+    echo "\$ep \$by" >>"\$CALLS.eps" ;;
+remove-endpoint)
+    grep -v "^\$1 " "\$CALLS.eps" >"\$CALLS.eps.t"; mv -f "\$CALLS.eps.t" "\$CALLS.eps" ;;
+list-endpoints)
+    jq -Rsc 'split("
+") | map(select(length > 0) | split(" ")) | map({name: .[0], url: "https://x", model: null, created_by: (if .[1] == "" or .[1] == null then null else .[1] end)})' "\$CALLS.eps" 2>/dev/null || echo '[]' ;;
 export-link)
     echo "stdin=\$(cat)" >>"\$CALLS" ;;
 esac
@@ -342,14 +351,44 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
     [ "$status" -eq 0 ]
 }
 
-@test "link --prune is refused for now, --dry-run prints the plan without any key" {
+@test "link marks the endpoints it creates, and a stale one is listed, then removed by --prune, an endpoint added by hand never" {
     link_bundle
     link_file
     install_chat
+    printf 'web-eng-old link-script
+hand-made 
+' >"$CALLS.eps"
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
+    [ "$status" -eq 0 ]
+    grep -q "add-endpoint web-eng-m1 .* --created-by link-script" "$CALLS"
+    [[ "$stderr" == *"web-eng-old was created by a link script"*"--prune"* ]]
+    [[ "$stderr" != *"hand-made"* && "$stderr" != *"web-eng-m1 was created"* ]]
+    run ! grep -q "remove-endpoint" "$CALLS"
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" --prune "$LINKFILE"
+    [ "$status" -eq 0 ]
+    grep -q "^chat remove-endpoint web-eng-old$" "$CALLS"
+    run ! grep -q "remove-endpoint hand-made\|remove-endpoint web-eng-m1" "$CALLS"
+    [[ "$stderr" == *"endpoint web-eng-old removed"* ]]
+}
+
+@test "link --prune removes nothing when something is left to link" {
+    link_bundle
+    link_file
+    install_chat
+    printf 'web-eng-old link-script
+' >"$CALLS.eps"
     cli run-phase link "$BUNDLE" --prune "$LINKFILE"
-    [ "$status" -eq 2 ]
+    [ "$status" -eq 4 ]
+    run ! grep -q "remove-endpoint" "$CALLS"
+}
+
+@test "link --dry-run prints the plan without any key" {
+    link_bundle
+    link_file
+    install_chat
     cli --dry-run run-phase link "$BUNDLE" "$LINKFILE"
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"plan: link m1 of eng"* && "$stderr" != *"secret-key"* ]]
     run ! grep -q add-endpoint "$CALLS"
 }
+

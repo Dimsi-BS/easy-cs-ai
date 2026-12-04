@@ -423,7 +423,7 @@ Generates the layer 3 scripts from a [configuration](spec-config.md): **one per 
 
 ## `run-phase`
 
-**Implemented** (`install_scripts/lib/cli-phase.sh`, tests in `tests/unit/cli_phase.bats`), except `--prune` of `link`, which is refused with exit 2 until the endpoints of a link script are marked. A command for the **generated scripts**, not for daily use by a person or an agent: it runs one phase of the scripts of a VM as a sequence of the other commands, so that the generated script stays minimal (the user-data limit, [spec: VM script generator](spec-vm-generator.md#generated-script)) and the logic is in the package, tested, instead of in generated bash. It is not atomic like `install` or `add`, and it is not a shortcut to type: a human has the commands it runs.
+**Implemented** (`install_scripts/lib/cli-phase.sh`, tests in `tests/unit/cli_phase.bats`). A command for the **generated scripts**, not for daily use by a person or an agent: it runs one phase of the scripts of a VM as a sequence of the other commands, so that the generated script stays minimal (the user-data limit, [spec: VM script generator](spec-vm-generator.md#generated-script)) and the logic is in the package, tested, instead of in generated bash. It is not atomic like `install` or `add`, and it is not a shortcut to type: a human has the commands it runs.
 
 ```text
 easy-cs-ai run-phase install <bundle> [--dry-run] [--json]

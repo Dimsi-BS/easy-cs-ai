@@ -108,8 +108,36 @@ phase_pick_host() {
     return 1
 }
 
+# phase_prune <bundle-doc> <prune>: the endpoints that a link script created on a chat interface of
+# this VM (marked `link-script`) and that the bundle no longer lists. Without <prune> they are only
+# listed; with it they are removed. An endpoint added by hand carries no mark and is never touched.
+phase_prune() {
+    local doc="$1" prune="$2" impl list stale name rc=0
+    while IFS= read -r impl; do
+        [[ -n "$impl" ]] || continue
+        list="$(phase_cli component chat-interface "$impl" list-endpoints 2>/dev/null)" || continue
+        stale="$(jq -r --arg i "$impl" --argjson doc "$doc" '
+            ($doc.links | map(select(.chat_interface.implementation == $i) | .endpoint)) as $keep
+            | .[] | select(.created_by == "link-script" and ([.name] | inside($keep) | not)) | .name' <<<"$list")"
+        while IFS= read -r name; do
+            [[ -n "$name" ]] || continue
+            if ((prune)); then
+                rc=0
+                phase_cli component chat-interface "$impl" remove-endpoint "$name" >/dev/null || rc=$?
+                record_step "remove-endpoint $name" "$rc"
+                if ((rc == 0)); then log_info "endpoint $name removed: no link of the configuration lists it any more"; else
+                    log_error "remove-endpoint failed for $name (exit $rc)"
+                    return "$EXIT_ERROR"
+                fi
+            else
+                log_warn "endpoint $name was created by a link script and no link lists it any more: --prune removes it"
+            fi
+        done <<<"$stale"
+    done < <(jq -r '.links[].chat_interface.implementation' <<<"$doc" | sort -u)
+}
+
 phase_link() {
-    local bundle_path="" arg doc vm gen remove=0 files=() hosts=() f json mode
+    local bundle_path="" arg doc vm gen remove=0 prune=0 files=() hosts=() f json mode
     while [[ $# -gt 0 ]]; do
         arg="$1"
         shift
@@ -120,7 +148,7 @@ phase_link() {
             shift
             ;;
         --remove-link-files) remove=1 ;;
-        --prune) fail "$EXIT_USAGE" "--prune is not implemented yet" "the endpoints of a link script are not marked yet (docs/spec-multi-vm.md#the-link-script)" ;;
+        --prune) prune=1 ;;
         -*) fail "$EXIT_USAGE" "unknown option: $arg" ;;
         *)
             if [[ -z "$bundle_path" ]]; then bundle_path="$arg"; else files+=("$arg"); fi
@@ -233,7 +261,7 @@ phase_link() {
         (umask 077; jq -r '.api_key' <<<"$json" >"$keyfile")
         rc=0
         phase_cli component chat-interface "$impl" add-endpoint "$endpoint" "$url" --model "$model" \
-            --api-key-file "$keyfile" --ca-file "${certfile[$k]}" >/dev/null || rc=$?
+            --api-key-file "$keyfile" --ca-file "${certfile[$k]}" --created-by link-script >/dev/null || rc=$?
         rm -f "$keyfile"
         record_step "add-endpoint $endpoint" "$rc"
         if ((rc == 0)); then linked=$((linked + 1)); else
@@ -247,6 +275,7 @@ phase_link() {
         fail "$EXIT_PRECONDITION" "not everything is linked: $missing model(s) left, see the messages above"
     fi
     ((failed == 0)) || fail "$EXIT_ERROR" "$failed endpoint(s) could not be created"
+    phase_prune "$doc" "$prune" || return $?
     if ((remove)); then
         for f in "${files[@]}"; do rm -f "$f"; done
         log_info "the link files are removed"
