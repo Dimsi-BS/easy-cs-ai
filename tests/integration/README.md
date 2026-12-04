@@ -33,7 +33,7 @@ tests/integration/vm.sh create | start | stop | status | ssh [command] | run <co
 
 `run` removes the installed package in the VM first: the generated script skips the download when the pinned version is installed, and the code that runs must be the one you just edited. The components installed by an earlier run stay, so a second `run` is also a test of the re-run.
 
-Settings, by environment variable: `ECSAI_VM_DIR` (work directory, default `~/.cache/easy-cs-ai-vm`), `ECSAI_VM_NAME`, `ECSAI_VM_NETWORK` (the libvirt network, the VM's own by default, one shared with other VMs when set), `ECSAI_VM_MEMORY` (MB), `ECSAI_VM_VCPUS`, `ECSAI_VM_DISK` (GB), `ECSAI_VM_IMAGE_BASE` and `ECSAI_VM_IMAGE_FILE` (another image), `ECSAI_VM_HTTP_PORT`, `ECSAI_VM_RUN_TIMEOUT` (seconds, default 2400).
+Settings, by environment variable: `ECSAI_VM_DIR` (work directory, default `~/.cache/easy-cs-ai-vm`), `ECSAI_VM_NAME`, `ECSAI_VM_NETWORK` (the libvirt network, the VM's own by default, one shared with other VMs when set), `ECSAI_VM_MEMORY` (MB), `ECSAI_VM_VCPUS`, `ECSAI_VM_DISK` (GB), `ECSAI_VM_IMAGE_BASE` and `ECSAI_VM_IMAGE_FILE` (another image), `ECSAI_VM_HTTP_PORT`, `ECSAI_VM_RUN_TIMEOUT` (seconds, default 2400), `ECSAI_VM_GPU` (PCI addresses handed to the VM) and `ECSAI_VM_REMOTE` (a machine you manage instead of a VM, with `ECSAI_VM_REMOTE_PORT` and `ECSAI_VM_REMOTE_KEY`), see [vLLM on a GPU](#vllm-on-a-gpu-vllm-gpush-written-not-run).
 
 The network is separate from libvirt's `default` one and numbered (`192.168.151.0/24`, then 152…): a bridge that survives a restart of `libvirtd` makes libvirt refuse the same address, and `vm.sh` then moves to the next number by itself.
 
@@ -121,6 +121,39 @@ tests/integration/debian.sh [12|13] [--keep]
 
 `lifecycle.sh` on a VM made from the Debian 12 (default) or 13 cloud image (`ECSAI_VM_DISTRO=debian-12|debian-13`, which `vm.sh` reads; the VM is named `ecsai-debian-<release>`). Debian publishes SHA512SUMS, `vm.sh` checks whichever sum the distribution publishes (`ECSAI_VM_IMAGE_BASE`, `_FILE` and `_SUMS` replace the image of the preset). The assertions are those of `lifecycle.sh`, which also checks that the VM is the distribution asked for and that Docker's apt source points to its repository. **It has never been run**: expect to correct it the first time (image URLs, a missing package in the cloud image, a timing).
 
+## vLLM on a GPU: `vllm-gpu.sh` (written, not run)
+
+```text
+ECSAI_VM_GPU=0000:01:00.0,0000:01:00.1 tests/integration/vllm-gpu.sh [--keep]   # a VM of ours gets the GPU
+ECSAI_VM_REMOTE=user@host              tests/integration/vllm-gpu.sh [--keep]   # a machine that has one
+```
+
+The vLLM script has only been unit-tested (`tests/unit/vllm.bats`, a fake GPU): this scenario is what runs it for real, and it answers the open questions of [decision: vLLM install](../../docs/decision-vllm-install.md#open-questions) with measures. **It has never been run** (no GPU was available when it was written): expect to correct it the first time (a timing, a message, a package), then fix this section, the header of the script, the decision and [TODO.md](../../TODO.md).
+
+**The machine** needs an NVIDIA GPU with at least 8 GB (the models are 0.5 B and 135 M parameters, but two instances share the GPU) and a fresh Ubuntu 24.04 with systemd, 16 GB of RAM, 80 GB of disk (the Python environment with PyTorch and CUDA is several GB, LibreChat's images 12 GB). Two ways to get one:
+
+- **A cloud or physical machine you already have** (`ECSAI_VM_REMOTE=user@host`, with `ECSAI_VM_REMOTE_PORT` and `ECSAI_VM_REMOTE_KEY` if needed): the simplest, and the way to go on a cloud GPU instance, which is rented for the duration of the run (about an hour the first time). The user needs passwordless `sudo`. `vm.sh ssh`, `run` and `status` work on it, and nothing creates, stops or destroys it, so **use a throw-away machine**: the scenario ends with `uninstall --all --purge`, but it also reboots the machine and may install the NVIDIA driver.
+- **A VM of ours with the GPU of this host** (`ECSAI_VM_GPU`, PCI passthrough by VFIO): the host needs the IOMMU on (`intel_iommu=on` or `amd_iommu=on`), the GPU and its audio function (`lspci -nn | grep -i nvidia`) bound to `vfio-pci` and not used by the host's display, and libvirt with enough locked memory. A GPU that the host uses for its screen cannot be handed over. `vm.sh create` adds one `--host-device` per address, and the VM is sized at 16 GB, 8 vCPU and 80 GB (`ECSAI_VM_MEMORY`, `ECSAI_VM_VCPUS`, `ECSAI_VM_DISK`).
+
+The NVIDIA **driver** is a prerequisite of vLLM that the project does not install: when `nvidia-smi` does not answer, the scenario installs the server driver with `ubuntu-drivers install --gpgpu` and reboots, as a step of the test, not of the product. If it cannot, it stops (exit 2) and says so.
+
+The models are small and not gated, so no token is needed: `ECSAI_VLLM_MODEL` (default `Qwen/Qwen2.5-0.5B-Instruct`) and `ECSAI_VLLM_MODEL2` (`HuggingFaceTB/SmolLM2-135M-Instruct`).
+
+With assertions (`ok` / `FAIL`, exit 1 if anything fails):
+
+0. the GPU is there and answers `nvidia-smi` (its name, memory, driver and the OS are recorded);
+1. one generated script installs llmfit, nginx, vLLM, LibreChat and one model: the four components are healthy, the instance `vllm@<model>.service` runs as the `vllm` user, holds a process on the GPU, answers `/health`, lists the model under its own name and **answers a chat**, sent to it, through the proxy (401 without the key, 200 with it) and listed by LibreChat; the state holds the port, the wiring and no component-level endpoint;
+2. a second model is refused (exit 4) while the first holds 90 % of the GPU, and nothing is left of the attempt;
+3. the same script again changes nothing and does not restart the instance;
+4. a reboot: the driver and the instance come back by themselves and answer;
+5. a model that cannot be loaded makes `add-model` fail with exit 6 after `--health-timeout`, with no state, instance file or unit left, the first model untouched;
+6. **two models on one GPU**: the first model removed, then both added with `--gpu-memory-percent 40`, both healthy on the ports 8001 and 8002, both answering, two processes on the GPU; the second removed, its port closed;
+7. `uninstall --all --purge` leaves nothing of the project (state, files, units, environment, user, nginx, containers, GPU processes, ports); the driver stays.
+
+It also **prints measures** to put in the decision: the version of vLLM and the Python of the environment, the size of `/opt/vllm` (the disk preflight asks 12 GB free), the size of the model files, the groups of the `vllm` user and the permissions of `/dev/nvidia*` (does it need `video` or `render`?), the GPU memory used by one and by two instances, and the seconds from the start to `/health` (the timeout is 600). They are also written to `$ECSAI_VM_DIR/vllm-gpu-report.txt`.
+
+Gaps found while writing it, not covered by the scenario: the **options of a model in a configuration** (`options` of a `models` entry, such as `gpu-memory-percent`) are validated but not yet passed by `apply` to `add-model`, so a configuration always gets the default 90 %; the scenario therefore sets the share on the command line (step 6). Gated models (a Hugging Face token) are not supported by the script.
+
 ## What it does not cover
 
-Debian (written, not run, see above), Let's Encrypt itself (staging or production; the [certificates scenario](#the-scenario-of-the-certificates-certificatessh) ran `provided` and, against Pebble only, `letsencrypt`), a GPU, vLLM, an install killed by a signal in the middle of a phase, and a chat in a browser (the browser of a developer machine refuses the self-signed certificate; the API-level chat is checked instead), and, in the several-VM scenario, a conversation sent through LibreChat itself (the call of its api container to the engine is checked, not its chat route), an address of the engine VM that changes after the install, and a name of the engine VM that a DNS resolves (the test uses the address of the VM, which its certificate covers).
+Debian (written, not run, see above), Let's Encrypt itself (staging or production; the [certificates scenario](#the-scenario-of-the-certificates-certificatessh) ran `provided` and, against Pebble only, `letsencrypt`), a GPU and vLLM (written, not run, see above), an install killed by a signal in the middle of a phase, and a chat in a browser (the browser of a developer machine refuses the self-signed certificate; the API-level chat is checked instead), and, in the several-VM scenario, a conversation sent through LibreChat itself (the call of its api container to the engine is checked, not its chat route), an address of the engine VM that changes after the install, and a name of the engine VM that a DNS resolves (the test uses the address of the VM, which its certificate covers).

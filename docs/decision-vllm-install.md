@@ -43,6 +43,17 @@ Proposed:
 - The first release of the script can be tested without a GPU for everything but the real start: argument parsing, templating, state, preflight failure (exit 3), as with Ollama in `EASY_CS_AI_ROOT` mode.
 - The lock file has to be regenerated when `DEFAULT_VERSION` changes; that step goes in the script's maintenance notes.
 
+## Implementation notes
+
+`install_scripts/engine/vllm.sh` implements points 1 to 7 and is unit-tested without a GPU (`tests/unit/vllm.bats`); it has not been run on a machine with a GPU, so the questions below are still open.
+
+- **Pinned version**: 0.11.0, with Python 3.9 to 3.12 accepted (`PYTHON_MIN_MINOR`, `PYTHON_MAX_MINOR`), to check against the release and the system Python of each target. Debian 13 ships Python 3.13, which the script refuses with exit 3.
+- **Lock file**: the script installs with `--require-hashes` from `templates/vllm/requirements-<version>.txt` when that file exists, and otherwise unlocked with a `WARN`. **No lock file is shipped yet**: it has to be generated on a machine with the matching Python, and again at each change of `DEFAULT_VERSION`.
+- **Instances**: `vllm@<slug>.service`, the slug being the lower-case model name with each run of other characters turned into `-`; the model, host, port and options of an instance are in `/etc/easy-cs-ai/vllm/<slug>.env`, which `remove-model` and `uninstall` remove. The model is served under its own name (`--served-model-name`). Two models giving the same slug are refused (exit 4).
+- **GPU memory** (the question left open by the contract): each instance has `--gpu-memory-percent` (default 90), and `add-model` refuses (exit 4) an instance that would bring the total above 95. With the default, a second model is therefore refused until the first is removed and both are given a smaller share.
+- **Health**: the instance is polled on `GET /health` for 600 s (`--health-timeout`), the download of the model included. A gated model (Hugging Face token) is not supported yet.
+- The instances listen on `--bind` (127.0.0.1 by default): the CLI reaches them on the local address and the reverse proxy fronts them, as for Ollama.
+
 ## Open questions
 
 - Which Python versions the pinned wheel supports, against the system Python of the Debian and Ubuntu LTS releases targeted. If a target ships an unsupported version, choose between `uv` (downloads its own interpreter) and the Docker method for that target.

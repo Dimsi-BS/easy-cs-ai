@@ -901,7 +901,7 @@ JSON
     export EASY_CS_AI_HOME="$REAL"
     cli config schema
     [ "$status" -eq 0 ]
-    [ "$(jq -c '.properties.vms.items.properties.components.items.oneOf | map(.properties.component.const)' <<<"$output")" = '["provisioning/llmfit","proxy/nginx","engine/ollama","chat-interface/librechat"]' ]
+    [ "$(jq -c '.properties.vms.items.properties.components.items.oneOf | map(.properties.component.const)' <<<"$output")" = '["provisioning/llmfit","proxy/nginx","engine/ollama","engine/vllm","chat-interface/librechat"]' ]
     [ "$(jq -c '.properties.vms.items.properties.components.items.oneOf[] | select(.properties.component.const == "proxy/nginx") | .properties.options.properties.tls.enum' <<<"$output")" = '["self-signed","provided","letsencrypt"]' ]
 }
 
