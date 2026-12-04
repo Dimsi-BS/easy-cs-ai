@@ -444,8 +444,8 @@ cmd_run() {
 }
 
 # cmd_link <config.json> --vm <name> <link-file>...: the link script (phase 2) of the VM, from the last
-# generation, run as root in this VM with the link files copied to it (the script removes them with
-# --remove-link-files). Returns the exit code of the script. The package is already installed by the
+# generation, run as root in this VM with the link files copied to it (the script removes them
+# at the end of a successful run). Returns the exit code of the script. The package is already installed by the
 # install script (phase 1) of this VM.
 cmd_link() {
     local config="${1:-}" which="" script f i=0 rc=0 remote=() opts=() files=()
@@ -471,7 +471,7 @@ cmd_link() {
         vm_ssh "chmod 600 /tmp/ecsai-link-$i.json"
         remote+=("/tmp/ecsai-link-$i.json")
     done
-    vm_ssh "sudo bash /tmp/vm-link.sh --remove-link-files ${opts[*]} ${remote[*]}" || rc=$?
+    vm_ssh "sudo bash /tmp/vm-link.sh ${opts[*]} ${remote[*]}" || rc=$?
     vm_ssh "rm -f /tmp/vm-link.sh ${remote[*]}" || true
     return "$rc"
 }

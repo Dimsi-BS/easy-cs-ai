@@ -556,6 +556,8 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
     run --separate-stderr bash "$CLI" config validate f.json --target fresh --json
     [ "$(jq -c '[.warnings[] | select(.code == "engine_address_unknown") | .vm_ref]' <<<"$output")" = '["engine"]' ]
     [ "$status" -eq 0 ]
+    # the warning points to the address the administrator gives the link script when no DNS knows the engine VM
+    [[ "$(jq -r '[.warnings[] | select(.code == "engine_address_unknown")][0].message' <<<"$output")" == *"--host <engine-vm>=<address>"* ]]
     jq '(.vms[0].components[0].options) = {"server-name": "llm.example.org"}' f.json >w1.json
     jq '(.vms[0].components[0].options) = {"tls": "letsencrypt"}' f.json >w2.json
     for f in w1 w2; do

@@ -27,9 +27,8 @@ Unit-tested with fake components, and run for real by `tests/integration/multi-v
 
 ## Release candidate 4
 
-The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). Two specifications to write and get approved before any code:
+The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). One specification to write and get approved before any code:
 
-- [ ] **The copy of the link file removed by the link script** at the end of a run that succeeded, unless `--keep-link-files` (replaces `--remove-link-files`); kept by a failed run. Specified in [the link script](docs/spec-multi-vm.md#the-link-script) (waiting for approval), with the tests, `--host` without DNS and `add-endpoint` without `--model` documented.
 - [ ] **The update of a package on a running stack**: scripts or `apply` run again, models, accounts and data kept ([rc4](docs/rc4.md#specifications-to-write-first)).
 
 ## Components

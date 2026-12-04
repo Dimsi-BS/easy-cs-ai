@@ -230,7 +230,9 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
     # the key is never on a command line, in the output or left in a file
     run ! grep -q "add-endpoint.*secret-key" "$CALLS"
     [[ "$output$stderr" != *"secret-key-0123456789"* ]]
-    [ -f "$LINKFILE" ]
+    # the copy of the link file is removed at the end of a run that succeeded
+    [ ! -e "$LINKFILE" ]
+    [[ "$stderr" == *"link files removed"* ]]
 }
 
 @test "link picks the first name of the certificate that answers, and --host overrides it" {
@@ -241,7 +243,9 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
     [ "$status" -eq 0 ]
     grep -q "add-endpoint web-eng-m1 https://10.0.0.5/eng-m1/v1" "$CALLS"
     : >"$CALLS"
-    cli run-phase link "$BUNDLE" --host gpu=gpu.example.org "$LINKFILE"
+    link_file
+    # no host answers (no DNS, nothing reachable): --host gives the address and is not probed
+    REACH="" cli run-phase link "$BUNDLE" --host gpu=gpu.example.org --keep-link-files "$LINKFILE"
     [ "$status" -eq 0 ]
     grep -q "add-endpoint web-eng-m1 https://gpu.example.org/eng-m1/v1" "$CALLS"
 }
@@ -331,15 +335,87 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
     [ "$status" -eq 1 ]
 }
 
-@test "link --remove-link-files deletes the files once everything is linked, and only then" {
+@test "link removes the copies of the link files at the end of a run of exit 0 only" {
     link_bundle
     link_file
     install_chat
-    FAKE_FAIL="chat-add-endpoint" REACH="gpu.example.org" cli run-phase link "$BUNDLE" --remove-link-files "$LINKFILE"
+    FAKE_FAIL="chat-add-endpoint" REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
+    [ "$status" -eq 1 ]
     [ -f "$LINKFILE" ]
-    REACH="gpu.example.org" cli run-phase link "$BUNDLE" --remove-link-files "$LINKFILE"
+    [[ "$stderr" == *"link files kept: run the script again"* ]]
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
     [ "$status" -eq 0 ]
     [ ! -e "$LINKFILE" ]
+}
+
+@test "link --keep-link-files keeps the copies and says they hold the key" {
+    link_bundle
+    link_file
+    install_chat
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" --keep-link-files "$LINKFILE"
+    [ "$status" -eq 0 ]
+    [ -f "$LINKFILE" ]
+    [ "$(stat -c %a "$LINKFILE")" = 600 ]
+    [[ "$stderr" == *"link files kept: they hold the API key"* ]]
+    [[ "$output$stderr" != *"secret-key-0123456789"* ]]
+}
+
+@test "link keeps the copies when a precondition is not met, a host is missing or --dry-run" {
+    link_bundle
+    link_file
+    install_chat
+    REACH="" cli run-phase link "$BUNDLE" "$LINKFILE"
+    [ "$status" -eq 4 ]
+    [ -f "$LINKFILE" ]
+    link_file other-generation
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
+    [ "$status" -eq 4 ]
+    [ -f "$LINKFILE" ]
+    link_file
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" --dry-run "$LINKFILE"
+    [ "$status" -eq 0 ]
+    [ -f "$LINKFILE" ]
+}
+
+@test "link keeps the copies when --prune fails" {
+    link_bundle
+    link_file
+    install_chat
+    printf 'web-eng-old link-script\n' >"$CALLS.eps"
+    FAKE_FAIL="chat-remove-endpoint" REACH="gpu.example.org" cli run-phase link "$BUNDLE" --prune "$LINKFILE"
+    [ "$status" -eq 1 ]
+    [ -f "$LINKFILE" ]
+}
+
+@test "link: a copy that cannot be removed is a warning and the run stays exit 0" {
+    [ "$(id -u)" -ne 0 ] || skip "root can remove files of a read-only folder"
+    link_bundle
+    link_file
+    install_chat
+    dir="$BATS_TEST_TMPDIR/ro"
+    mkdir "$dir"
+    cp "$LINKFILE" "$dir/link.json"
+    chmod 600 "$dir/link.json"
+    chmod 500 "$dir"
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$dir/link.json"
+    chmod 700 "$dir"
+    [ "$status" -eq 0 ]
+    [ -f "$dir/link.json" ]
+    [[ "$stderr" == *"could not remove the link file"* ]]
+}
+
+@test "link: --remove-link-files of the first scripts is an unknown option, and a too open file is exit 2 (nothing removed)" {
+    link_bundle
+    link_file
+    install_chat
+    cli run-phase link "$BUNDLE" --remove-link-files "$LINKFILE"
+    [ "$status" -eq 2 ]
+    [ -f "$LINKFILE" ]
+    chmod 644 "$LINKFILE"
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"chmod 600"* ]]
+    [ -f "$LINKFILE" ]
 }
 
 @test "link of a lone engine VM with no name finds its file" {
@@ -365,6 +441,7 @@ hand-made
     [[ "$stderr" == *"web-eng-old was created by a link script"*"--prune"* ]]
     [[ "$stderr" != *"hand-made"* && "$stderr" != *"web-eng-m1 was created"* ]]
     run ! grep -q "remove-endpoint" "$CALLS"
+    link_file
     REACH="gpu.example.org" cli run-phase link "$BUNDLE" --prune "$LINKFILE"
     [ "$status" -eq 0 ]
     grep -q "^chat remove-endpoint web-eng-old$" "$CALLS"

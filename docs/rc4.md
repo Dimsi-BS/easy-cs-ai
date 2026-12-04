@@ -54,7 +54,7 @@ Kept for later, and stated as such in the README:
 
 Two decisions of the review change or add behaviour, so each needs a specification, approved, before any code ([AGENTS.md](../AGENTS.md)):
 
-- [ ] **The copy of the link file removed by the link script.** The copy on the web VM is removed when the link script ends, unless the administrator asks to keep it. This changes the behaviour of #17, which keeps the copy and removes it only with `--remove-link-files` ([spec: several VMs](spec-multi-vm.md#the-link-script)): the option to keep it, the case of a failed run (the copy stays, so that the run can be repeated), the message, and the tests.
+- [x] **The copy of the link file removed by the link script.** The copy on the web VM is removed when the link script ends, unless the administrator asks to keep it. This changes the behaviour of #17, which keeps the copy and removes it only with `--remove-link-files` ([spec: several VMs](spec-multi-vm.md#the-link-script)): the option to keep it, the case of a failed run (the copy stays, so that the run can be repeated), the message, and the tests.
 - [ ] **The update of a package on a running stack.** What the administrator runs after installing the new package (the scripts or `apply`), what is kept (models, accounts, data), what changes (the pinned package version of a script already generated, the components), and the case of a run with no change. A spec of its own, for example `docs/spec-update.md`.
 
 ## Work
@@ -69,10 +69,10 @@ Written and unit-tested, never run on real VMs (see [TODO.md](../TODO.md)). Noth
 
 ### 2. The link between VMs
 
-- [ ] The address given by the administrator is tested without DNS (`--host`), and the `engine_address_unknown` warning points to it.
-- [ ] The copy of the link file is removed at the end of the link script (a new behaviour of #17, to specify and test), with an option to keep it; the modes and the removal by `uninstall` are tested.
-- [ ] The behaviour of `add-endpoint` without `--model` is documented.
-- [ ] The specification of #17 is updated: its questions on how the file travels and on the size of the user-data are closed as out of scope (the administrator moves the file; the platforms are not rc4).
+- [x] The address given by the administrator is tested without DNS (`--host`), and the `engine_address_unknown` warning points to it.
+- [x] The copy of the link file is removed at the end of the link script (a new behaviour of #17, to specify and test), with an option to keep it; the modes and the removal by `uninstall` are tested.
+- [x] The behaviour of `add-endpoint` without `--model` is documented.
+- [x] The specification of #17 is updated: its questions on how the file travels and on the size of the user-data are closed as out of scope (the administrator moves the file; the platforms are not rc4).
 
 ### 3. First install, made easy
 
