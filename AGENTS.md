@@ -1,5 +1,33 @@
 # Instructions for AI agents
 
+These instructions are for every AI agent and every contributor, whatever the tool. Keep them tool-neutral: plain `git` and shell commands, no tool-specific paths or features.
+
+## Context
+
 - **Read [README.md](README.md) first**, then [docs/README.md](docs/README.md) for the specs and decisions.
 - **[TODO.md](TODO.md) lists the gap between what is specified and what is implemented.** Specs often describe more than the code does: before assuming a feature exists because a spec describes it, check the `Status` of the spec and [TODO.md](TODO.md).
 - **Keep [TODO.md](TODO.md) up to date in the same change**: add a line when you specify something you do not implement, remove it when you implement it (and update the spec's `Status` and the [roadmap](README.md#roadmap)).
+
+## Specification before implementation
+
+Unless the task is a well-defined TODO, do not start implementing right away: settle the specification with the developer (a `docs/spec-*.md`, or a `docs/decision-*.md` for a design choice) and wait for an explicit approval before writing code.
+
+## Branches and pull requests
+
+- Start from up-to-date remote refs: run `git fetch --all --prune` and base the work on `origin/main`, never on a stale local branch.
+- One branch and one pull request per task. Work on a branch, never directly on `main`.
+- Open the pull request on the first push, as a draft while the work is not ready. The developer decides when it is merged.
+- Do not stack unrelated changes on a branch: a fix that does not need the current context gets its own branch and pull request, or a line in [TODO.md](TODO.md).
+- A branch checked out in a worktree must live outside the tracked files: use `.worktrees/<name>` (ignored by `.gitignore`).
+
+## After a merge
+
+Merges are squash merges, so a merged branch is not an ancestor of `main` and `git branch --merged` or `git cherry` cannot tell whether it is merged. Before deleting a branch:
+
+1. `git fetch --all --prune`
+2. `git diff origin/main <branch>` must be empty. If not, keep the branch and report what is missing.
+3. Only then remove the worktree (`git worktree remove .worktrees/<name>`) and delete the remote branch (`git push origin --delete <branch>`).
+
+## Reporting
+
+When you apply a rule above, cite it in a few words (for example "worktree under `.worktrees/`") instead of explaining it again.
