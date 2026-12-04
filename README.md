@@ -177,7 +177,7 @@ Planned work, in dependency order:
 | Install scripts | Ollama install script            | Written, unit-tested, run on an Ubuntu 24.04 VM (see [tests](tests/integration/README.md)): install, re-run, reboot, uninstall |
 | Install scripts | vLLM install script              | Not started |
 | Install scripts | llmfit install script            | Written, unit-tested, run on an Ubuntu 24.04 VM (see [tests](tests/integration/README.md)) (CPU-only) |
-| Install scripts | Reverse proxy (HTTPS + API key)  | nginx written and unit-tested (self-signed, provided or Let's Encrypt certificate); the self-signed case run on an Ubuntu 24.04 VM (see [tests](tests/integration/README.md)); an integration scenario for the other two (Let's Encrypt against Pebble) is written but has not run yet |
+| Install scripts | Reverse proxy (HTTPS + API key)  | nginx written and unit-tested (self-signed, provided or Let's Encrypt certificate); the self-signed and `provided` cases run on an Ubuntu 24.04 VM, and the Let's Encrypt case run there against Pebble, a test ACME server (see [tests](tests/integration/README.md)); Let's Encrypt itself (staging or production, a real domain) not tested |
 | Install scripts | LibreChat install script         | Written, unit-tested, run on an Ubuntu 24.04 VM (see [tests](tests/integration/README.md)): Docker installed from its repository, install, re-run, reboot, uninstall (kept and purged data), real chat through Ollama |
 | Package / CLI   | CLI dispatcher + tarball/deb/rpm | Dispatcher and tarball written and unit-tested; `.deb`/`.rpm` definition and release workflow written, not run yet |
 | Package / CLI   | `status` command                 | Written, unit-tested |

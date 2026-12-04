@@ -83,7 +83,7 @@ It leaves all three machines empty, unless `--keep` or a failure. It takes about
 tests/integration/certificates.sh [--keep] [provided|letsencrypt|all]
 ```
 
-> **Status: written, not run yet.** Nobody has run it on a VM; until it has, the `provided` and Let's Encrypt strategies are proved by the [unit tests](../unit/nginx.bats) only. Expect to fix details (quoting over SSH, the Pebble download) on the first run.
+> **Status: run once on an Ubuntu 24.04 VM (libvirt under WSL2), 65 checks, 0 failed** (4 December 2026, after fixing the scenario itself in earlier runs: the Pebble download, the Pebble restart and the stale certbot account). That is one run on one machine, not a release gate yet. The Let's Encrypt part ran against Pebble only, see below.
 
 Only the proxy is installed (no engine, no chat interface) on the VM of `vm.sh`: the health path of nginx answers 401 without the API key and 200 with it. With assertions (`ok` / `FAIL`, exit 1 if anything fails):
 
@@ -115,4 +115,4 @@ The script has no option to choose the ACME server. To try the **staging** serve
 
 ## What it does not cover
 
-Debian, the `provided` and `letsencrypt` certificates (the [certificates scenario](#the-scenario-of-the-certificates-certificatessh) is written but has not run), a GPU, vLLM, an install killed by a signal in the middle of a phase, and a chat in a browser (the browser of a developer machine refuses the self-signed certificate; the API-level chat is checked instead), and, in the several-VM scenario, a conversation sent through LibreChat itself (the call of its api container to the engine is checked, not its chat route), an address of the engine VM that changes after the install, and a name of the engine VM that a DNS resolves (the test uses the address of the VM, which its certificate covers).
+Debian, Let's Encrypt itself (staging or production) (the [certificates scenario](#the-scenario-of-the-certificates-certificatessh) ran for `provided` and, against Pebble only, for `letsencrypt`), a GPU, vLLM, an install killed by a signal in the middle of a phase, and a chat in a browser (the browser of a developer machine refuses the self-signed certificate; the API-level chat is checked instead), and, in the several-VM scenario, a conversation sent through LibreChat itself (the call of its api container to the engine is checked, not its chat route), an address of the engine VM that changes after the install, and a name of the engine VM that a DNS resolves (the test uses the address of the VM, which its certificate covers).
