@@ -24,7 +24,7 @@ It builds on the [CLI spec](spec-cli.md), the [script contract](spec-script-cont
 | `config validate <file\|-> [--target this\|fresh] [--vm <name>] [--json]` | Validate a configuration and show its plan, without side effect. The file is validated one VM at a time, see [spec: several VMs](spec-multi-vm.md) | no |
 | `guide` | The procedure of the [journey](spec-journey.md) as text, for a reader that is a model, see [rendering](spec-rendering.md#guide) | no |
 | `apply <file\|-> --dry-run --json` | The same document as `config validate --target this` | no |
-| `script <file> [--dry-run] --json` | Validation (target `fresh`), then the script: the document of `config validate` with a `script` and a `scripts` entry. `script` is the entry (`path`, `bytes`, `written`, `package_version`, `package_format`) of a file with **one** VM that has no name, and `null` otherwise (a file that is not valid, or one that names its VMs); `scripts` lists one such entry per VM, each with its `vm_ref` (one entry for a file of one named VM, `[]` for an invalid file); `next_steps` gives the [instructions](spec-multi-vm.md#next-steps) as an array of strings, `[]` for an invalid file. `config` has no `--json` (a session is interactive, exit 2) | no |
+| `script <file> [--dry-run] --json` | Validation (target `fresh`), then the script: the document of `config validate` with a `script` and a `scripts` entry. `script` is the entry (`path`, `bytes`, `written`, `package_version`, `package_format`) of a file with **one** VM that has no name, and `null` otherwise (a file that is not valid, or one that names its VMs); `scripts` lists one such entry per VM, each with its `vm_ref` (one entry for a file of one named VM, `[]` for an invalid file); `next_steps` gives the [instructions](spec-multi-vm.md#next-steps) as an array of strings, `[]` for an invalid file. **Proposed, not implemented:** objects instead of strings, and `phase`, `kind` and `file` for each script, see [the follow-up scripts in the documents](#proposed-follow-up-scripts-in-the-documents). `config` has no `--json` (a session is interactive, exit 2) | no |
 
 `catalog`, `host`, `config` and `guide` join the reserved words of [spec: CLI](spec-cli.md#command-line).
 
@@ -145,6 +145,24 @@ Without `--json`, the problems and the plan in human form (the lines `apply --dr
   },
   "next_steps": [ "Run each script as root on its VM, the engine VMs first.", "…" ]
 }
+```
+
+- <a id="proposed-follow-up-scripts-in-the-documents"></a>**Proposed, not implemented: the follow-up scripts in the documents** ([spec: several VMs](spec-multi-vm.md#follow-up-scripts)). The documents described above are those of the code today; what follows is what they become with the phase 1 and phase 2 scripts, and it changes the shape of an existing field (`next_steps`), so `schema_version` goes up when it is implemented.
+  - **`next_steps`** is an array of objects, not of strings, in the document of `config validate` and in that of `script --json`: `{ "id", "vm_ref", "script", "link", "text" }`, with `id` one of `run-install`, `allow-network`, `copy-link-file`, `run-link`; `vm_ref` the VM where the step is done (`null` for a step on every VM); `script` `{ "phase", "kind" }` when the step runs a script, else `null`; `link` `{ "from", "to" }` (the `vm_ref` of the engine VM and of the chat-interface VM) when the step is about one link, else `null`; `text` what a person reads. They are computed by the validation **with no file name**: `config validate` writes nothing and does not know the folder. A valid file with no steps link has `run-install` alone, an invalid file `[]`. The list, its order and the texts are in [spec: several VMs](spec-multi-vm.md#the-next-steps-as-objects).
+  - **`scripts`** (in `script --json` only) lists the scripts of the generation, each entry gaining `phase` (1 or 2), `kind` (`install` or `link`) and `file` (the name of the file in the folder), next to its `vm_ref` and its other fields; a file with no steps link has phase 1 entries only. The document gains `generation` (the identifier, the name of the folder, `easy-cs-ai-<YYYYMMDD-HHMMSS>`) and `directory` (the folder written, `null` with `--dry-run` or for an invalid file). `script` is the entry of a file with one VM that has no name, as today, with the same additions.
+  - An example, for a model of the VM `engine` shown in the VM `web`:
+
+```json
+"next_steps": [
+  { "id": "run-install",    "vm_ref": null,     "script": { "phase": 1, "kind": "install" }, "link": null,
+    "text": "Run the install script of each VM as root." },
+  { "id": "allow-network",  "vm_ref": "engine", "script": null, "link": { "from": "engine", "to": "web" },
+    "text": "Let the VM web reach the VM engine on the HTTPS port of its proxy (443 unless you set --port): firewall, security group." },
+  { "id": "copy-link-file", "vm_ref": "engine", "script": null, "link": { "from": "engine", "to": "web" },
+    "text": "Copy the link file of the VM engine, /var/lib/easy-cs-ai/link-engine.json, to the VM web." },
+  { "id": "run-link",       "vm_ref": "web",    "script": { "phase": 2, "kind": "link" }, "link": null,
+    "text": "On the VM web, run the link script as root with the link file of each VM it reads from." }
+]
 ```
 
 - **`schema_version` 2.** The document of `config validate` (and so those of `script --json` and of `apply --dry-run --json`, which extend or reuse it) has **version 2**, because its form changed with the configuration format 2: `plan.vms[]` is always there and has `name`, the models of the plan carry no chat interface, `plan.links` is new, the errors and warnings carry `vm_ref` instead of `vm`, the resolved references have new fields. The other documents of this spec (`catalog`, `host`, `config schema`, the result of the changing commands) did not change form and **stay at version 1**: a reader checks the version of the document it reads, not a version of the CLI. The rule is that of [spec: state format](spec-state-format.md#versioning-and-evolution) (bump on a renamed or removed field, not on an added one).
