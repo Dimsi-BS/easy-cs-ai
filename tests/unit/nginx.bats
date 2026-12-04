@@ -794,6 +794,17 @@ link_setup() {
     date -d "$(jq -r '.written' "$f")" >/dev/null
 }
 
+@test "export-link gives what the commands of the hand-made link gave: the key of show-key, the URLs of list-upstreams" {
+    link_setup
+    nginx export-link --vm engine --links "$LINKS"
+    f="$STATE/link-engine.json"
+    nginx show-key
+    key="$output"
+    [ "$(jq -r '.api_key' "$f")" = "$key" ]
+    nginx list-upstreams
+    [ "$(jq -c '.models | map({name, url})' "$f")" = "$(jq -c 'map(select(.name == "ollama-llama3.2-3b"))' <<<"$output")" ]
+}
+
 @test "export-link prints no secret and records the file among the secrets of the state" {
     link_setup
     nginx export-link --vm engine --links "$LINKS"

@@ -2,13 +2,17 @@
 # A throw-away Ubuntu VM under libvirt/KVM to run the install scripts for real, see
 # tests/integration/README.md.
 #
-#   vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] | destroy [--all | --net]
+#   vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] [--reuse] | link <config.json> --vm <name> <link-file>... | destroy [--all | --net]
 #
 # create    downloads the cloud image of ECSAI_VM_DISTRO (checked against the published sums), makes a NAT
 #           network of its own and the VM, and waits until it answers over SSH
 # run       builds the package from this working tree, generates the VM script from a
 #           configuration (easy-cs-ai script), runs it as root in the VM, prints its log;
-#           for a configuration that names several VMs, --vm says which script this VM runs
+#           for a configuration that names several VMs, --vm says which script this VM runs;
+#           --reuse runs a script of the generation already made (the last one), without building or
+#           generating again, so that every VM of a scenario runs scripts of the same generation
+# link      runs the link script (phase 2) of --vm from the last generation on this VM, with the
+#           link files read from the machine that runs this command (they are copied, then removed)
 # ssh       a shell on the VM as the user `tester` (commands as arguments, or on stdin)
 # destroy   removes the VM, its disk and its network (a network shared through ECSAI_VM_NETWORK
 #           stays, unless --net); --all also removes the image cache
@@ -348,9 +352,18 @@ cmd_destroy() {
 # $WORK/last-generation. A configuration that names several VMs gives one script per VM: --vm picks the
 # one of this VM. Returns the exit code of the script.
 cmd_run() {
-    local config="${1:-}" which="" name version dist script gen folder gw http_pid="" rc=0 end
-    [[ "${2:-}" != --vm ]] || which="${3:-}"
-    [[ -r "$config" ]] || die "usage: $0 run <config.json> [--vm <name>]"
+    local config="${1:-}" which="" name version dist script gen folder gw http_pid="" rc=0 end reuse=0 arg
+    shift || true
+    while [[ $# -gt 0 ]]; do
+        arg="$1"
+        shift
+        case "$arg" in
+        --vm) which="${1:-}"; shift || true ;;
+        --reuse) reuse=1 ;;
+        *) die "usage: $0 run <config.json> [--vm <name>] [--reuse]" ;;
+        esac
+    done
+    [[ -r "$config" ]] || die "usage: $0 run <config.json> [--vm <name>] [--reuse]"
     local package_url
     if [[ -n "$REMOTE" ]]; then
         need python3 sha256sum ssh scp jq
@@ -362,9 +375,13 @@ cmd_run() {
     version="$(sed -n 's/^readonly CLI_VERSION=//p' "$ROOT/package/bin/easy-cs-ai")"
     dist="$WORK/dist"
     gen="$WORK/generation"
-    rm -rf "$gen"
-    mkdir -p "$dist" "$gen"
-    bash "$ROOT/package/build.sh" --output "$dist" >/dev/null
+    if ((reuse)); then
+        [[ -d "$WORK/last-generation" && -f "$dist/easy-cs-ai-$version.tar.gz" ]] || die "--reuse: no generation made yet by a run without it"
+    else
+        rm -rf "$gen"
+        mkdir -p "$dist" "$gen"
+        bash "$ROOT/package/build.sh" --output "$dist" >/dev/null
+    fi
     if [[ -n "$REMOTE" ]]; then
         # a machine that cannot reach this one over HTTP: the package is copied to it and read from a file
         package_url="file:///tmp/ecsai-package/easy-cs-ai-$version.tar.gz"
@@ -372,13 +389,15 @@ cmd_run() {
         gw="$(gateway)"
         package_url="http://$gw:$HTTP_PORT/easy-cs-ai-$version.tar.gz"
     fi
-    EASY_CS_AI_CLI_VERSION="$version" bash "$ROOT/vm_script/script.sh" "$config" --package-format tarball \
-        --package-url "$package_url" --package-file "$dist/easy-cs-ai-$version.tar.gz" \
-        --package-version "$version" --output "$gen" >&2
-    # one new folder per generation: the install script of each VM is phase 1 (easy-cs-ai-1-install-<vm>.sh)
-    folder="$(find "$gen" -maxdepth 1 -name 'easy-cs-ai-*' | sort | tail -1)"
-    rm -rf "$WORK/last-generation"
-    mv "$folder" "$WORK/last-generation"
+    if ((!reuse)); then
+        EASY_CS_AI_CLI_VERSION="$version" bash "$ROOT/vm_script/script.sh" "$config" --package-format tarball \
+            --package-url "$package_url" --package-file "$dist/easy-cs-ai-$version.tar.gz" \
+            --package-version "$version" --output "$gen" >&2
+        # one new folder per generation: the install script of each VM is phase 1 (easy-cs-ai-1-install-<vm>.sh)
+        folder="$(find "$gen" -maxdepth 1 -name 'easy-cs-ai-*' | sort | tail -1)"
+        rm -rf "$WORK/last-generation"
+        mv "$folder" "$WORK/last-generation"
+    fi
     folder="$WORK/last-generation"
     if jq -e '(.vms | length) > 1' "$config" >/dev/null; then
         [[ -n "$which" ]] || die "$config names several VMs: say which one this VM is with --vm <name>"
@@ -424,6 +443,33 @@ cmd_run() {
     return "$rc"
 }
 
+# cmd_link <config.json> --vm <name> <link-file>...: the link script (phase 2) of the VM, from the last
+# generation, run as root in this VM with the link files copied to it (the script removes them with
+# --remove-link-files). Returns the exit code of the script. The package is already installed by the
+# install script (phase 1) of this VM.
+cmd_link() {
+    local config="${1:-}" which="" script f i=0 rc=0 remote=()
+    shift || true
+    [[ "${1:-}" == --vm ]] || die "usage: $0 link <config.json> --vm <name> <link-file>..."
+    which="${2:-}"
+    shift 2 || true
+    [[ -r "$config" && -n "$which" && $# -gt 0 ]] || die "usage: $0 link <config.json> --vm <name> <link-file>..."
+    script="$WORK/last-generation/easy-cs-ai-2-link-$which.sh"
+    [[ -f "$script" ]] || die "no link script for $which in $WORK/last-generation (run the install scripts first)"
+    vm_running || cmd_start
+    copy_to_vm "$script" /tmp/vm-link.sh
+    for f in "$@"; do
+        i=$((i + 1))
+        [[ -r "$f" ]] || die "link file not readable: $f"
+        copy_to_vm "$f" "/tmp/ecsai-link-$i.json"
+        vm_ssh "chmod 600 /tmp/ecsai-link-$i.json"
+        remote+=("/tmp/ecsai-link-$i.json")
+    done
+    vm_ssh "sudo bash /tmp/vm-link.sh --remove-link-files ${remote[*]}" || rc=$?
+    vm_ssh "rm -f /tmp/vm-link.sh ${remote[*]}" || true
+    return "$rc"
+}
+
 main() {
     local cmd="${1:-help}"
     shift || true
@@ -434,6 +480,7 @@ main() {
     status) cmd_status "$@" ;;
     ssh) vm_ssh "$@" ;;
     run) cmd_run "$@" ;;
+    link) cmd_link "$@" ;;
     destroy) cmd_destroy "$@" ;;
     help | --help | -h) usage ;;
     *) usage >&2; exit 2 ;;
