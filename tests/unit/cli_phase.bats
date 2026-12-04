@@ -317,9 +317,10 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
         "$BUNDLE" >"$BUNDLE.2" && mv "$BUNDLE.2" "$BUNDLE"
     REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
     [ "$status" -eq 4 ]
+    err="$stderr"
     grep -q "add-endpoint web-eng-m1 " "$CALLS"
     run ! grep -q "add-endpoint web-eng-m2" "$CALLS"
-    [[ "$stderr" == *"m2"* && "$stderr" == *"easy-cs-ai-1-install-other.sh"* ]]
+    [[ "$err" == *"m2"* && "$err" == *"easy-cs-ai-1-install-other.sh"* ]]
 }
 
 @test "link: a failing add-endpoint is exit 1" {
@@ -367,8 +368,9 @@ hand-made
     REACH="gpu.example.org" cli run-phase link "$BUNDLE" --prune "$LINKFILE"
     [ "$status" -eq 0 ]
     grep -q "^chat remove-endpoint web-eng-old$" "$CALLS"
+    err="$stderr"
     run ! grep -q "remove-endpoint hand-made\|remove-endpoint web-eng-m1" "$CALLS"
-    [[ "$stderr" == *"endpoint web-eng-old removed"* ]]
+    [[ "$err" == *"endpoint web-eng-old removed"* ]]
 }
 
 @test "link --prune removes nothing when something is left to link" {
