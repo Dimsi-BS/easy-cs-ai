@@ -18,7 +18,6 @@ The format of version 2 is implemented. The format allows more than the validati
 - [ ] **Several instances of one component on a VM** (two engines, two chat interfaces, a free `name`, designated by a `component_ref`): writable, refused by the validation (`duplicate_component`) because the state of layer 1 has one entry per component; no question in the session.
 - [ ] **Several links for one model** (a model shown in several chat interfaces): writable, refused by the validation (`unsupported_count`) ([spec: several VMs](docs/spec-multi-vm.md)).
 - [ ] **`plan --config <file> --vm <name>`** for `provisioning llmfit`, to size from a configuration without listing the components again ([spec: model fit](docs/spec-model-fit.md)).
-- [ ] **Structured `next_steps`** (objects with `id`, `vm_ref`, `link`, `text` instead of strings), only if a program has to act on a step; not urgent ([spec: several VMs](docs/spec-multi-vm.md)).
 
 ## Scripts for what follows the installation
 
@@ -26,8 +25,10 @@ Specified as a proposal, nothing written ([spec: several VMs](docs/spec-multi-vm
 
 - [ ] **`proxy nginx export-link`** and the end of the phase 1 install script of an engine VM, which writes the link file (URL of each model, API key, certificate, `0600`, atomic, run time only) when a link leaves its VM, the links being embedded in the script apart from the slice ([spec](docs/spec-multi-vm.md#proxy-nginx-export-link)).
 - [ ] **Phase 2 link script** (`<stem>-2-link-<vm>.<ext> <link-file>...`), only for a VM that has something to do that depends on the phase 1 of another VM, with the check of its prerequisites, the choice of the host and `--host` / `--remove-link-files` ([spec](docs/spec-multi-vm.md#the-link-script)).
-- [ ] **New names of the scripts** (`<stem>-1-install-<vm>.<ext>`, default stem `easy-cs-ai`) and the `Phase:` header line: replaces `<stem>-vm-<name>`, so the tests that name the scripts change with it.
-- [ ] **`next_steps` and `script --json` for the follow-up scripts**: the steps name the scripts and the link file instead of commands, and `scripts` entries gain `phase` and `kind`.
+- [ ] **A folder per generation and new names of the scripts** (`easy-cs-ai-<date-time>/easy-cs-ai-1-install-<vm>.sh`, `--output` becoming the parent folder) with the `Phase:` and `Generation:` header lines: replaces `<output>-<vm>.<ext>` and the list of stale scripts, so the tests that name the scripts change with it.
+- [ ] **`--prune` of the link script**, and the mark that `add-endpoint` records on the endpoints a link script creates ([spec](docs/spec-multi-vm.md#the-link-script)).
+- [ ] **`guide.txt`** and **`spec-capabilities`** for the new `next_steps` objects and the `scripts` entries (`phase`, `kind`, `generation`, `directory`).
+- [ ] **`next_steps` as objects** (`id`, `vm_ref`, `script`, `link`, `text`) naming the scripts and the link file instead of commands ([spec](docs/spec-multi-vm.md#the-next-steps-as-objects)).
 - [ ] **Open questions** to settle with the first real use: how the link file travels between VMs, which address the URL uses, the path and lifetime of the file, the size of the user-data ([spec: several VMs](docs/spec-multi-vm.md#open-questions)).
 
 ## Components

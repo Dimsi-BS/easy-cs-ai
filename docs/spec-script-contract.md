@@ -51,7 +51,7 @@ Components of one type expose the same actions, so switching is one parameter:
 | Type | Actions |
 | --- | --- |
 | `engine` | `add-model <name>`, `remove-model <name>`, `list-models` |
-| `proxy` | `add-upstream <name> <url>`, `remove-upstream <name>`, `add-site <name> <url>`, `remove-site <name>`, `list-upstreams`, `show-key` |
+| `proxy` | `add-upstream <name> <url>`, `remove-upstream <name>`, `add-site <name> <url>`, `remove-site <name>`, `list-upstreams`, `show-key`, `export-link` (proposed: writes the link file of the VM, [spec: several VMs](spec-multi-vm.md#proxy-nginx-export-link)) |
 | `chat-interface` | `add-endpoint <name> <url> [--model <model>] [--api-key-file <path\|->] [--ca-file <path>]`, `remove-endpoint <name>` |
 | `provisioning` | `suggest` (text, or JSON with `--json`), `check <model>` (JSON on stdout), `size <model>` (JSON on stdout), `plan [<model>[@<engine>]…] [--component <type>/<name>]…` (text, or JSON with `--json`) |
 
