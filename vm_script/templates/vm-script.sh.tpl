@@ -6,12 +6,21 @@ PACKAGE_URL=@@URL@@
 PACKAGE_VERSION=@@VERSION@@
 PACKAGE_SHA256=@@SHA256@@
 PACKAGE_FORMAT=@@FORMAT@@
+PHASE=@@PHASE@@
 
 log() { printf '[%s] %s\n' "$1" "$2" >&2; }
 die() {
     local code="$1"
     shift
     log ERROR "$*"
+    log ERROR "${0##*/} failed (exit $code)."
+    {
+        echo "What to do:"
+        echo "  - What failed is in the messages above. Every action that changed the VM is also in the journal: journalctl -t easy-cs-ai"
+        echo "  - Fix the cause, then run the same script again as root:"
+        echo "      sudo ./${0##*/}$([[ $PHASE != link ]] || echo ' <link-file>...')"
+        echo "    The scripts are idempotent: what is done is kept and only what is missing is done. Nothing has to be removed first."
+    } >&2
     exit "$code"
 }
 

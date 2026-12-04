@@ -166,7 +166,7 @@ and the line 9 of the guide adds `export-link` to what an agent never runs on it
 
 ## Follow-up scripts
 
-**Implemented, except the parts listed in [TODO](../TODO.md#scripts-for-what-follows-the-installation)** (the generator writes the two phases in a folder per generation, with the bundle and the call of [`run-phase`](spec-cli.md#run-phase); `proxy nginx export-link` and `run-phase` exist; what is not done: `guide.txt`, and the integration scenario passed on three VMs). This section is the evolution: installing, up to the link between VMs, needs no `easy-cs-ai` command typed on a VM, because the generator writes the scripts of what follows too, and the commands move into the scripts.
+**Implemented, except the parts listed in [TODO](../TODO.md#scripts-for-what-follows-the-installation)** (the generator writes the two phases in a folder per generation, with the bundle and the call of [`run-phase`](spec-cli.md#run-phase); `proxy nginx export-link` and `run-phase` exist; `guide.txt` follows the objects of `next_steps` and the failure block). This section is the evolution: installing, up to the link between VMs, needs no `easy-cs-ai` command typed on a VM, because the generator writes the scripts of what follows too, and the commands move into the scripts.
 
 **Scope: the installation, not the use.** The `easy-cs-ai` commands are **not removed, hidden or discouraged**: a human can always type them on a VM, they stay documented ([CLI commands](cli-commands.md)) for what comes after the installation (`status`, `add`, `remove`, `component …`, `uninstall`, `exec`) and for an installation by hand (`install`, `apply`, `config new`, `config edit`). The scripts are made of these commands and of the actions of the contract, so what a script does can be read, replayed or done step by step with the CLI. What changes is what the default path asks of a person, not what the tool offers. A program or an agent works the same way for an installation: `guide` tells it to hand the scripts and the instructions to the user ([rule 3 of the journey](spec-journey.md#rules)).
 
@@ -212,6 +212,24 @@ Run as root on the chat-interface VM, with the link file of each engine VM it re
 - **All the scripts of a generation are written together, in a new folder, all or nothing**: they are written in a temporary folder, renamed at the end, so a failure leaves nothing and an earlier generation is never touched or overwritten. There are no stale scripts to list: an old folder is an old generation. Each script carries the `VM:` header line, a `Phase:` line (`Phase: 1 install`, or `Phase: 2 link (run once phase 1 has finished on every VM it reads from)`) and a `Generation:` line.
 - **They contain no logic of their own.** Each script installs the package, writes its bundle (its slice, its links, its generation) and ends on one call of [`run-phase`](spec-cli.md#run-phase) (`install` or `link`), which runs the commands: `apply`, and the **actions of the contract** `export-link`, `add-endpoint` and `status`. A test checks, as for the text of the steps, that every action and option `run-phase` uses is in the `describe` of the script it names. The logic is in the package and tested in bats, not in generated bash.
 - **`script --json`** lists them in `scripts`, each entry gaining `phase` (1 or 2) and `kind` (`install` or `link`), so a program can show which script goes to which VM and in which order, and the document gaining `generation` and `directory`; the shape of `scripts` for one VM is otherwise unchanged ([spec: capabilities](spec-capabilities.md#commands)).
+
+### When a script fails
+
+**Implemented** (`install_scripts/lib/cli-phase.sh`, the template of `vm_script/templates/`; tests in `cli_phase.bats` and `generator_vm.bats`), for [rc4](rc4.md#3-first-install-made-easy). A script that ends on a non-zero exit code says what to do, so that the administrator does not have to read a spec to learn that running it again is the answer. After the message of the failing step, on stderr:
+
+```text
+[ERROR] easy-cs-ai-1-install-engine.sh failed (exit 5).
+What to do:
+  - What failed is in the messages above. Every action that changed the VM is also in the journal: journalctl -t easy-cs-ai
+  - Fix the cause, then run the same script again as root:
+      sudo ./easy-cs-ai-1-install-engine.sh
+    The scripts are idempotent: what is done is kept and only what is missing is done. Nothing has to be removed first.
+```
+
+- **Which log.** The messages above (the script writes no log file of its own: run as user-data, they are in `/var/log/cloud-init-output.log`) and the journal of the VM, `journalctl -t easy-cs-ai`, which holds the actions that changed the system ([action journal](spec-script-contract.md#action-journal)). Nothing else is named: no path that may not exist.
+- **How to run it again.** The same script, as root, from the folder of the generation. For a link script the command ends on `<link-file>...` (the link files are given again). A link script that stopped on a missing prerequisite (exit 4) keeps the message that names the install script to run on which VM: the block follows it and adds nothing about it.
+- **When it is printed.** Once, for every non-zero exit after the bundle was read: a failure of `apply`, of `export-link` or of `add-endpoint`, a precondition not met (exit 4), a link file refused (exit 2), or an exit 7 (a rollback that did not complete: the message above names what was left, and running the script again is still the way to converge). Never on success, never with `--dry-run`; the exit code is not changed. A failure before the commands (not root, no `curl`, download or checksum failed) gets the same block from the script itself, since `run-phase` is not running yet.
+- **Where it lives.** In `run-phase` (the package, tested in bats), which derives the name of the script from the bundle (phase and VM), as its prerequisite messages already do; the generated script adds only the lines of its own `die`. A test compares the name in the block with the name `script` writes for the same phase and VM.
 
 ### Names
 

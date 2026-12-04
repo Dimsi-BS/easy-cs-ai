@@ -188,6 +188,45 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
     [ -f "$STATE/eng.json" ]
 }
 
+@test "a failed phase says where to look and to run the same script again, with its name and its exit code" {
+    install_bundle
+    FAKE_FAIL="eng-install" cli run-phase install "$BUNDLE"
+    [ "$status" -ne 0 ]
+    [[ "$stderr" == *"easy-cs-ai-1-install-gpu.sh failed (exit $status)."* ]]
+    [[ "$stderr" == *"journalctl -t easy-cs-ai"* ]]
+    [[ "$stderr" == *"sudo ./easy-cs-ai-1-install-gpu.sh"* && "$stderr" == *"idempotent"* ]]
+    FAKE_FAIL="prox-export-link" cli run-phase install "$BUNDLE"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"link file is NOT written"* && "$stderr" == *"sudo ./easy-cs-ai-1-install-gpu.sh"* ]]
+    link_bundle
+    link_file
+    install_chat
+    FAKE_FAIL="chat-add-endpoint" REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"easy-cs-ai-2-link-web.sh failed (exit 1)."* ]]
+    [[ "$stderr" == *"sudo ./easy-cs-ai-2-link-web.sh <link-file>..."* ]]
+    link_file easy-cs-ai-20261101-000000
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
+    [ "$status" -eq 4 ]
+    [[ "$stderr" == *"easy-cs-ai-1-install-gpu.sh of "* && "$stderr" == *"sudo ./easy-cs-ai-2-link-web.sh <link-file>..."* ]]
+}
+
+@test "the hint of a failure is not printed on success, with --dry-run or for a call that is wrong" {
+    install_bundle
+    cli run-phase install "$BUNDLE"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" != *"What to do"* ]]
+    cli run-phase install "$BUNDLE" --dry-run
+    [[ "$stderr" != *"What to do"* ]]
+    cli run-phase install "$BATS_TEST_TMPDIR/absent.json"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" != *"What to do"* ]]
+    echo '{"schema_version":1,"phase":"link"}' >"$BUNDLE.2"
+    cli run-phase install "$BUNDLE.2"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" != *"What to do"* ]]
+}
+
 @test "install: a re-run converges and writes the file again" {
     install_bundle
     cli run-phase install "$BUNDLE"

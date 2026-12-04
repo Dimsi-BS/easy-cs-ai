@@ -519,6 +519,20 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
     [[ "$(jq -r '.next_steps | map(.text) | join(" ")' <<<"$output")" != *"s-engine.sh"* ]]
 }
 
+@test "a script that fails before run-phase says what to do, under its own name, link files included for phase 2" {
+    [ "$(id -u)" -ne 0 ] || skip "the failure under test is the one of a user who is not root"
+    two_vm_file f.json
+    gen f.json "${PKG[@]}" --output out
+    [ "$status" -eq 0 ]
+    run --separate-stderr bash "$(gdir)/easy-cs-ai-1-install-engine.sh"
+    [ "$status" -eq 4 ]
+    [[ "$stderr" == *"easy-cs-ai-1-install-engine.sh failed (exit 4)."* ]]
+    [[ "$stderr" == *"journalctl -t easy-cs-ai"* && "$stderr" == *"sudo ./easy-cs-ai-1-install-engine.sh"* && "$stderr" == *"idempotent"* ]]
+    run --separate-stderr bash "$(gdir)/easy-cs-ai-2-link-web.sh"
+    [ "$status" -eq 4 ]
+    [[ "$stderr" == *"sudo ./easy-cs-ai-2-link-web.sh <link-file>..."* ]]
+}
+
 @test "the steps are the validation's: config validate gives the same ones, with no script written" {
     two_vm_file f.json
     run --separate-stderr bash "$CLI" config validate f.json --target fresh --json
@@ -579,7 +593,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 @test "the guide tells the agent to hand the next steps to the user, never to read a link file, and names no command of a link" {
     run bash "$CLI" guide
     [ "$status" -eq 0 ]
-    for w in "ONE NEW FOLDER" "next_steps" "link script" "never read or copy a link file" "export-link"; do
+    for w in "ONE NEW FOLDER" "next_steps" "link script" "never read or copy a link file" "export-link" "copy-link-file" "run-link" "journalctl -t easy-cs-ai" "run it again"; do
         [[ "$output" == *"$w"* ]] || { echo "the guide does not name: $w"; false; }
     done
     [[ "$output" != *"add-endpoint"* && "$output" != *"list-upstreams"* ]]

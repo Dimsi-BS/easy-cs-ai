@@ -76,9 +76,9 @@ Written and unit-tested, never run on real VMs (see [TODO.md](../TODO.md)). Noth
 
 ### 3. First install, made easy
 
-- [ ] One page of the README for the several-VM case, in the order the administrator does it: `config new`, `script`, the install scripts, the link scripts. Today the README shows the one-machine path and one sentence on a fleet.
-- [ ] The `next_steps` printed by `script` are objects naming the scripts and the link file, are copy-pastable, and only name what exists. `guide.txt` follows the implementation, with `tests/unit/cli_ai.bats`.
-- [ ] A script that fails says what to do (which log, how to run it again): the scripts are idempotent, so the answer is to run again once the cause is fixed.
+- [x] One page of the README for the several-VM case ([docs/several-vms.md](several-vms.md)), in the order the administrator does it: `config new`, `script`, the install scripts, the link scripts. Today the README shows the one-machine path and one sentence on a fleet.
+- [x] The `next_steps` printed by `script` are objects naming the scripts and the link file, are copy-pastable, and only name what exists. `guide.txt` follows the implementation, with `tests/unit/cli_ai.bats`.
+- [x] A script that fails says what to do (which log, how to run it again): the scripts are idempotent, so the answer is to run again once the cause is fixed.
 
 ### 4. Update and maintenance by hand
 

@@ -300,13 +300,58 @@ phase_link() {
     fi
 }
 
+# phase_link_script <vm>: the name of the link script of a VM, for the messages.
+phase_link_script() { printf 'easy-cs-ai-2-link-%s.sh' "$1"; }
+
+# phase_failure_hint <phase> <exit-code> <args…>: after a phase failed, say what to do
+# (docs/spec-multi-vm.md#when-a-script-fails): where to look, and that the same script is run again.
+# Nothing is printed when the bundle cannot be read: the call itself was wrong, not the run.
+phase_failure_hint() {
+    local phase="$1" rc="$2" bundle="" arg doc vm script cmd
+    shift 2
+    while [[ $# -gt 0 ]]; do
+        arg="$1"
+        shift
+        case "$arg" in
+        --host) shift ;;
+        -*) ;;
+        *) bundle="$arg"; break ;;
+        esac
+    done
+    [[ -n "$bundle" ]] || return 0
+    doc="$( (phase_bundle "$phase" "$bundle") 2>/dev/null)" || return 0
+    vm="$(jq -r '.vm // empty' <<<"$doc")"
+    if [[ "$phase" == install ]]; then
+        script="$(phase_install_script "$vm")"
+        cmd="sudo ./$script"
+    else
+        script="$(phase_link_script "$vm")"
+        cmd="sudo ./$script <link-file>..."
+    fi
+    log_error "$script failed (exit $rc)."
+    {
+        printf 'What to do:\n'
+        printf '  - What failed is in the messages above. Every action that changed the VM is also in the journal: journalctl -t easy-cs-ai\n'
+        printf '  - Fix the cause, then run the same script again as root:\n      %s\n' "$cmd"
+        printf '    The scripts are idempotent: what is done is kept and only what is missing is done. Nothing has to be removed first.\n'
+    } >&2
+}
+
+# phase_run <phase> <args…>: the phase in a subshell (its failures exit), then the hint when it failed.
+phase_run() {
+    local phase="$1" rc=0
+    shift
+    ("phase_$phase" "$@") || rc=$?
+    ((rc == 0 || DRY)) || phase_failure_hint "$phase" "$rc" "$@"
+    return "$rc"
+}
+
 cmd_run_phase() {
     _require_jq
     local phase="${1:-}"
     [[ $# -eq 0 ]] || shift
     case "$phase" in
-    install) phase_install "$@" ;;
-    link) phase_link "$@" ;;
+    install | link) phase_run "$phase" "$@" ;;
     "") fail "$EXIT_USAGE" "run-phase needs a phase" "easy-cs-ai run-phase install|link <bundle>" ;;
     *) fail "$EXIT_USAGE" "unknown phase '$phase'" "phases: install, link" ;;
     esac
