@@ -50,6 +50,13 @@ Kept for later, and stated as such in the README:
 | Conversation through LibreChat | Checked in the scenario, through the API (an account of test, the chat route of LibreChat, a reply from the engine), no browser. |
 | Merge order | Any, #22 may come first. |
 
+## Specifications to write first
+
+Two decisions of the review change or add behaviour, so each needs a specification, approved, before any code ([AGENTS.md](../AGENTS.md)):
+
+- [ ] **The copy of the link file removed by the link script.** The copy on the web VM is removed when the link script ends, unless the administrator asks to keep it. This changes the behaviour of #17, which keeps the copy and removes it only with `--remove-link-files` ([spec: several VMs](spec-multi-vm.md#the-link-script)): the option to keep it, the case of a failed run (the copy stays, so that the run can be repeated), the message, and the tests.
+- [ ] **The update of a package on a running stack.** What the administrator runs after installing the new package (the scripts or `apply`), what is kept (models, accounts, data), what changes (the pinned package version of a script already generated, the components), and the case of a run with no change. A spec of its own, for example `docs/spec-update.md`.
+
 ## Work
 
 ### 1. Run what is only written
