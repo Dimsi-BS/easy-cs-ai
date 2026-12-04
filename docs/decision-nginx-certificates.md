@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted, the three strategies are implemented (unit-tested, not yet run on a VM)
+**Status:** accepted, the three strategies are implemented (unit-tested; `provided` ran on a VM, `letsencrypt` ran on a VM against Pebble only, see the [integration scenario](../tests/integration/README.md#the-scenario-of-the-certificates-certificatessh); Let's Encrypt itself is untested)
 
 ## Context
 
