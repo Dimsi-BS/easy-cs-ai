@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted, implemented (`install_scripts/lib/cli-ai.sh`, tested in `tests/unit/cli_ai.bats` and `config_format.bats`). The documents of `config validate`, `script --json` and `apply --dry-run --json` are at **version 2**, for the [configuration format of version 2](spec-config.md#format): `plan.vms` always, models with their resolved engine, `plan.links` made of the links (a model shown in a chat interface), `vm_ref` in the errors and the warnings, `next_steps` always there, and the codes of the new format. The `next_steps` and the cross-VM warnings are computed per steps link (a link whose chat interface is on another VM); the `missing_requirement` of a model whose proxy or provisioning component is not in the file ([spec: config](spec-config.md#what-a-model-needs); `apply` keeps its exit 4 at the model step) and the `models_not_checked` warning of the validation are implemented.
+**Status:** accepted, implemented (`install_scripts/lib/cli-ai.sh`, tested in `tests/unit/cli_ai.bats` and `config_format.bats`). The documents of `config validate`, `script --json` and `apply --dry-run --json` are at **version 3**: version 2 came with the [configuration format of version 2](spec-config.md#format) (`plan.vms` always, models with their resolved engine, `plan.links` made of the links, `vm_ref` in the errors and the warnings, the codes of the new format), version 3 made `next_steps` an array of [objects](spec-multi-vm.md#the-next-steps-as-objects) (`id`, `vm_ref`, `script`, `link`, `text`) instead of strings. The `next_steps` and the cross-VM warnings are computed per steps link (a link whose chat interface is on another VM); the `missing_requirement` of a model whose proxy or provisioning component is not in the file ([spec: config](spec-config.md#what-a-model-needs); `apply` keeps its exit 4 at the model step) and the `models_not_checked` warning of the validation are implemented.
 
 ## Purpose
 
@@ -105,7 +105,7 @@ Without `--json`, the problems and the plan in human form (the lines `apply --dr
 
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "ok": false,
   "target": "fresh",
   "errors": [
@@ -143,29 +143,29 @@ Without `--json`, the problems and the plan in human form (the lines `apply --dr
         "chat_interface": { "vm_ref": "web", "component_ref": "librechat", "component": "chat-interface/librechat" } }
     ]
   },
-  "next_steps": [ "Run each script as root on its VM, the engine VMs first.", "…" ]
+  "next_steps": [ { "id": "run-install", "vm_ref": null, "script": { "phase": 1, "kind": "install" }, "link": null, "text": "Run each script as root on its VM, the engine VMs first." }, "…" ]
 }
 ```
 
-- <a id="proposed-follow-up-scripts-in-the-documents"></a>**Proposed, not implemented: the follow-up scripts in the documents** ([spec: several VMs](spec-multi-vm.md#follow-up-scripts)). The documents described above are those of the code today; what follows is what they become with the phase 1 and phase 2 scripts, and it changes the shape of an existing field (`next_steps`), so `schema_version` goes up when it is implemented.
+- <a id="proposed-follow-up-scripts-in-the-documents"></a>**The follow-up scripts in the documents** ([spec: several VMs](spec-multi-vm.md#follow-up-scripts)). Implemented: the shape of `next_steps` changed, so `schema_version` is 3.
   - **`next_steps`** is an array of objects, not of strings, in the document of `config validate` and in that of `script --json`: `{ "id", "vm_ref", "script", "link", "text" }`, with `id` one of `run-install`, `allow-network`, `copy-link-file`, `run-link`; `vm_ref` the VM where the step is done (`null` for a step on every VM); `script` `{ "phase", "kind" }` when the step runs a script, else `null`; `link` `{ "from", "to" }` (the `vm_ref` of the engine VM and of the chat-interface VM) when the step is about one link, else `null`; `text` what a person reads. They are computed by the validation **with no file name**: `config validate` writes nothing and does not know the folder. A valid file with no steps link has `run-install` alone, an invalid file `[]`. The list, its order and the texts are in [spec: several VMs](spec-multi-vm.md#the-next-steps-as-objects).
-  - **`scripts`** (in `script --json` only) lists the scripts of the generation, each entry gaining `phase` (1 or 2), `kind` (`install` or `link`) and `file` (the name of the file in the folder), next to its `vm_ref` and its other fields; a file with no steps link has phase 1 entries only. The document gains `generation` (the identifier, the name of the folder, `easy-cs-ai-<YYYYMMDD-HHMMSS>`) and `directory` (the folder written, `null` with `--dry-run` or for an invalid file). `script` is the entry of a file with one VM that has no name, as today, with the same additions.
+  - **`scripts`** (in `script --json` only) lists the scripts of the generation, each entry having `phase` (1 or 2), `kind` (`install` or `link`), `vm` (the name, `null` for a lone VM), `path` (the file, inside the folder), `bytes`, `written` and the package; a file with no steps link has phase 1 entries only. The document gains `generation` (the identifier, the name of the folder, `easy-cs-ai-<YYYYMMDD-HHMMSS>`) and `directory` (the folder named, nothing is written with `--dry-run`). `script` is always `null` now: a file with one VM that has no name gives `scripts` with one entry, `vm` being `null`.
   - An example, for a model of the VM `engine` shown in the VM `web`:
 
 ```json
 "next_steps": [
   { "id": "run-install",    "vm_ref": null,     "script": { "phase": 1, "kind": "install" }, "link": null,
-    "text": "Run the install script of each VM as root." },
+    "text": "Run each script as root on its VM, the engine VMs first." },
   { "id": "allow-network",  "vm_ref": "engine", "script": null, "link": { "from": "engine", "to": "web" },
     "text": "Let the VM web reach the VM engine on the HTTPS port of its proxy (443 unless you set --port): firewall, security group." },
   { "id": "copy-link-file", "vm_ref": "engine", "script": null, "link": { "from": "engine", "to": "web" },
-    "text": "Copy the link file of the VM engine, /var/lib/easy-cs-ai/link-engine.json, to the VM web." },
+    "text": "Copy the link file of the VM engine to the VM web: /var/lib/easy-cs-ai/link-engine.json (it holds the API key: move it without reading it)." },
   { "id": "run-link",       "vm_ref": "web",    "script": { "phase": 2, "kind": "link" }, "link": null,
-    "text": "On the VM web, run the link script as root with the link file of each VM it reads from." }
+    "text": "On the VM web, run its link script as root with the link file of each VM that holds a model it shows (engine)." }
 ]
 ```
 
-- **`schema_version` 2.** The document of `config validate` (and so those of `script --json` and of `apply --dry-run --json`, which extend or reuse it) has **version 2**, because its form changed with the configuration format 2: `plan.vms[]` is always there and has `name`, the models of the plan carry no chat interface, `plan.links` is new, the errors and warnings carry `vm_ref` instead of `vm`, the resolved references have new fields. The other documents of this spec (`catalog`, `host`, `config schema`, the result of the changing commands) did not change form and **stay at version 1**: a reader checks the version of the document it reads, not a version of the CLI. The rule is that of [spec: state format](spec-state-format.md#versioning-and-evolution) (bump on a renamed or removed field, not on an added one).
+- **`schema_version` 3.** The document of `config validate` (and so those of `script --json` and of `apply --dry-run --json`, which extend or reuse it) has **version 3**: `next_steps` holds objects (version 3), and its form changed with the configuration format 2 (version 2): `plan.vms[]` is always there and has `name`, the models of the plan carry no chat interface, `plan.links` is new, the errors and warnings carry `vm_ref` instead of `vm`, the resolved references have new fields. The other documents of this spec (`catalog`, `host`, `config schema`, the result of the changing commands) did not change form and **stay at version 1**: a reader checks the version of the document it reads, not a version of the CLI. The rule is that of [spec: state format](spec-state-format.md#versioning-and-evolution) (bump on a renamed or removed field, not on an added one).
 - `errors` lists **every** problem at once, each with its JSON `path` (the same paths as today), a stable `code` and the `message` (the text the human form prints). `plan` is `null` when there is an error: nothing is planned from a file that is not valid.
 - `warnings` are the `warn` entries of `describe` whose condition holds for the **effective** value (a default included), as in the summary of a session, so that they can be shown to the user before anything is applied. They do not change the exit code. A warning may also come from the validation itself, and then carries a `code` (`engine_address_unknown`, see [spec: several VMs](spec-multi-vm.md#validation), and `models_not_checked`, see [spec: model fit](spec-model-fit.md#llmfit-is-optional), which the validation builds and the session shows) in place of `option` and `value`; it carries the `vm_ref` too.
 - `plan.components` is in install order, with the options as written in the file, a secret shown as its source; when the target is `this`, each entry also says whether it is already installed (`"installed": true | false`, absent for `fresh`); whether an installed one is left alone or reconfigured is the script's own [idempotence](spec-script-contract.md#idempotence), which the CLI does not compare. The order is the install order of `apply`: a component comes after the ones it requires, otherwise in the order of the file. `plan.vms[].models` is **a flat list** of the models of the VM, taken from the `models` of its engines, each with its engine as resolved (`engine`, `{ "vm_ref", "component_ref", "component" }`; the links are in `plan.links`): it is an output document, the file holds each model inside its engine and the links apart.

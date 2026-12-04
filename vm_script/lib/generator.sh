@@ -274,7 +274,7 @@ print_scripts_report() {
                 printf '  %s  %s  %s\n' "$(style dim "$(printf '%-14s' "$label")")" "$(printf '%-*s' "$cw" "$comps")" "$(style dim "${path##*/}")"
             fi
         done
-        next_steps_text "$(jq -c '.next_steps' <<<"$cross")"
+        next_steps_text "$(jq -c ".next_steps" <<<"$cross")" "$SCRIPTS_JSON"
     } >&2
 }
 

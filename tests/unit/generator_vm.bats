@@ -27,7 +27,7 @@ setup() {
     ln -s "$REAL/guide.txt" "$EASY_CS_AI_HOME/guide.txt"
     printf 'engine eng\nproxy prox\nchat-interface chat\n' >"$EASY_CS_AI_HOME/ranks.conf"
     make_fake proxy prox '[]' '[{"name":"tls","default":"self-signed","secret":false,"description":"certificate"},{"name":"server-name","default":"","secret":false,"description":"name"}]' \
-        '{"actions":["install","status","show-key","list-upstreams"]}'
+        '{"actions":["install","status","show-key","list-upstreams","export-link"]}'
     make_fake engine eng '[]' '[{"name":"port","default":"11434","secret":false,"description":"Listening port"}]' '{}'
     make_fake engine prot '[]' '[]' '{"endpoint":{"protected":true}}'
     make_fake chat-interface chat '["proxy"]' '[]' '{"action_options":{"add-endpoint":[{"name":"model"},{"name":"api-key-file"},{"name":"ca-file"}]}}'
@@ -465,7 +465,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
     printf '%s' '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"engine/eng"}]}]}' >one.json
     gen one.json --json "${PKG[@]}" --output out
     [ "$status" -eq 0 ]
-    [ "$(jq -c '[.script, (.scripts | map([.phase, .kind, .vm, (.path | split("/")[-1])])), .next_steps]' <<<"$output")" = '[null,[[1,"install",null,"easy-cs-ai-1-install.sh"]],["Run each script as root on its VM."]]' ]
+    [ "$(jq -c '[.script, (.scripts | map([.phase, .kind, .vm, (.path | split("/")[-1])])), .next_steps]' <<<"$output")" = '[null,[[1,"install",null,"easy-cs-ai-1-install.sh"]],[{"id":"run-install","vm_ref":null,"script":{"phase":1,"kind":"install"},"link":null,"text":"Run each script as root on its VM."}]]' ]
     d="$(gdir)"
     [ -z "$(grep '^# VM:' $d/easy-cs-ai-1-install.sh)" ]
     [ "$(bundle $d/easy-cs-ai-1-install.sh | jq -c '[.vm, .links]')" = '[null,[]]' ]
@@ -498,25 +498,25 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 
 # --- the next steps ----------------------------------------------------------------------------
 
-@test "two VMs, an engine behind a proxy with a model: the four steps of the administrator, one command per linked model" {
+@test "two VMs, an engine behind a proxy with a model: the four steps of the administrator" {
     two_vm_file f.json '[{"model":"m1","name":"m1","force":true},{"model":"m2","name":"m2","force":true}]'
     jq '.links += [{"model":{"vm_ref":"engine","component_ref":"eng","model_ref":"m2"},"chat_interface":{"vm_ref":"web","component_ref":"chat"}}]' f.json >g.json
     gen g.json "${PKG[@]}" --output out
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"What is left to do once the VMs are up:"* ]]
     [[ "$stderr" == *"1. Run each script as root on its VM, the engine VMs first."* ]]
-    [[ "$stderr" == *"2. On the engine VM engine, read the API key, the URL of each model and the names"* ]]
-    [[ "$stderr" == *"sudo easy-cs-ai component proxy prox show-key"* && "$stderr" == *"easy-cs-ai component proxy prox list-upstreams"* ]]
-    [[ "$stderr" == *"3. Let the VM web reach the VM engine on the HTTPS port of its proxy"* ]]
-    [[ "$stderr" == *"4. On the VM web, link each model of the VM engine:"* ]]
-    [[ "$stderr" == *"add-endpoint engine-eng-m1"*"--model m1 --api-key-file <file>"*"add-endpoint engine-eng-m2"*"--model m2 --api-key-file <file>"* ]]
-    [[ "$stderr" == *"sudo easy-cs-ai install proxy prox <the options it was installed with>"* ]]
+    [[ "$stderr" == *"sudo out/easy-cs-ai-20261204-"*"/easy-cs-ai-1-install-engine.sh   (VM engine)"* ]]
+    [[ "$stderr" == *"2. Let the VM web reach the VM engine on the HTTPS port of its proxy"* ]]
+    [[ "$stderr" == *"3. Copy the link file of the VM engine to the VM web:"*"/var/lib/easy-cs-ai/link-engine.json"* ]]
+    [[ "$stderr" == *"4. On the VM web, run its link script as root"* ]]
+    [[ "$stderr" == *"/easy-cs-ai-2-link-web.sh <link-file>...   (VM web)"* ]]
+    [[ "$stderr" != *"show-key"* && "$stderr" != *"add-endpoint"* ]]
     [[ "$stderr" == *"Until step 4 is done, the model list of the chat interface stays empty."* ]]
     gen g.json --json "${PKG[@]}" --output out
     [ "$(jq '.next_steps | length' <<<"$output")" -eq 4 ]
-    [[ "$(jq -r '.next_steps | join(" ")' <<<"$output")" != *"s-engine.sh"* ]]
-    [ "$(jq -r '.next_steps[0]' <<<"$output")" = "Run each script as root on its VM, the engine VMs first." ]
-    [[ "$(jq -r '.next_steps[1]' <<<"$output")" != "2."* ]]
+    [ "$(jq -c '.next_steps | map(.id)' <<<"$output")" = '["run-install","allow-network","copy-link-file","run-link"]' ]
+    [ "$(jq -r '.next_steps[0].text' <<<"$output")" = "Run each script as root on its VM, the engine VMs first." ]
+    [[ "$(jq -r '.next_steps | map(.text) | join(" ")' <<<"$output")" != *"s-engine.sh"* ]]
 }
 
 @test "the steps are the validation's: config validate gives the same ones, with no script written" {
@@ -532,7 +532,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 
 @test "step 1 alone when a condition of the steps 2 to 4 is broken, one case per condition" {
     two_vm_file f.json
-    one='["Run each script as root on its VM."]'
+    one='[{"id":"run-install","vm_ref":null,"script":{"phase":1,"kind":"install"},"link":null,"text":"Run each script as root on its VM."}]'
     jq 'del(.links)' f.json >c1.json
     run --separate-stderr bash "$CLI" config validate c1.json --target fresh --json
     [ "$(jq -c '.next_steps' <<<"$output")" = "$one" ]
@@ -544,7 +544,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
     make_fake proxy prox '[]' '[{"name":"tls","default":"self-signed","secret":false,"description":"certificate"}]' '{"actions":["install","status"]}'
     run --separate-stderr bash "$CLI" config validate f.json --target fresh --json
     [ "$(jq -c '.next_steps' <<<"$output")" = "$one" ]
-    make_fake proxy prox '[]' '[{"name":"tls","default":"self-signed","secret":false,"description":"certificate"}]' '{"actions":["install","status","show-key","list-upstreams"]}'
+    make_fake proxy prox '[]' '[{"name":"tls","default":"self-signed","secret":false,"description":"certificate"}]' '{"actions":["install","status","show-key","list-upstreams","export-link"]}'
     run --separate-stderr bash "$CLI" config validate f.json --target fresh --vm engine --json
     [ "$(jq -c '.next_steps' <<<"$output")" = "$one" ]
 }
@@ -604,12 +604,9 @@ JSON
     run --separate-stderr bash "$CLI" config validate real.json --target fresh --json
     [ "$status" -eq 0 ]
     [ "$(jq '.next_steps | length' <<<"$output")" -eq 4 ]
-    text="$(jq -r '.next_steps | join("\n")' <<<"$output")"
-    [[ "$text" == *"easy-cs-ai component proxy nginx list-upstreams"* && "$text" == *"component chat-interface librechat add-endpoint"* ]]
-    [[ "$text" == *"--model llama3.2:3b --api-key-file <file>"* && "$text" == *"--ca-file <file>"* ]]
     nginx="$(bash "$REAL/proxy/nginx.sh" describe)"
     librechat="$(bash "$REAL/chat-interface/librechat.sh" describe)"
-    for a in show-key list-upstreams status install; do
+    for a in export-link install; do
         jq -e --arg a "$a" '.actions | index($a)' <<<"$nginx" >/dev/null
     done
     jq -e '.options | map(.name) | index("server-name")' <<<"$nginx" >/dev/null
@@ -618,16 +615,6 @@ JSON
     done
     jq -e '.actions | index("add-endpoint")' <<<"$librechat" >/dev/null
     [ "$(jq -c '[.warnings[] | select(.code == "engine_address_unknown") | .vm_ref]' <<<"$(bash "$CLI" config validate real.json --target fresh --json)")" = '["engine"]' ]
-}
-
-@test "the command of step 4 is on two lines: a backslash, then a real new line" {
-    two_vm_file f.json
-    run --separate-stderr bash "$CLI" config validate f.json --target fresh --json
-    step4="$(jq -r '.next_steps[3]' <<<"$output")"
-    [[ "$step4" != *'\n'* ]]
-    grep -qxF '  sudo easy-cs-ai component chat-interface chat add-endpoint engine-eng-m1 <url> \' <<<"$step4"
-    grep -qx '    --model m1 --api-key-file <file>' <<<"$step4"
-    grep -qx '    --server-name <name or address>' <<<"$step4"
 }
 
 # --- the sizing of each pass, with a llmfit that is there --------------------------------------

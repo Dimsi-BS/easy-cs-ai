@@ -24,7 +24,7 @@ setup() {
     ln -s "$REAL/guide.txt" "$EASY_CS_AI_HOME/guide.txt"
     printf 'engine eng\nproxy prox\nchat-interface chat\n' >"$EASY_CS_AI_HOME/ranks.conf"
     make_fake proxy prox '[]' '[{"name":"tls","default":"self-signed","secret":false,"description":"certificate"},{"name":"server-name","default":"","secret":false,"description":"name"}]' \
-        '{"actions":["install","status","show-key","list-upstreams"]}'
+        '{"actions":["install","status","show-key","list-upstreams","export-link"]}'
     make_fake engine eng '[]' '[{"name":"port","default":"11434","secret":false,"description":"Listening port"}]' '{}'
     make_fake engine prot '[]' '[]' '{"endpoint":{"protected":true}}'
     make_fake chat-interface chat '["proxy"]' '[]' '{"action_options":{"add-endpoint":[{"name":"model"},{"name":"api-key-file"},{"name":"ca-file"}]}}'
