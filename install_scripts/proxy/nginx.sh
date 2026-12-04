@@ -3,7 +3,7 @@
 # docs/spec-script-contract.md, search/nginx.md and docs/decision-nginx-certificates.md.
 #
 #   nginx.sh <action> [options]
-#   actions: install uninstall status describe add-upstream remove-upstream list-upstreams add-site remove-site show-key
+#   actions: install uninstall status describe add-upstream remove-upstream list-upstreams add-site remove-site show-key export-link
 set -euo pipefail
 
 readonly NAME=nginx
@@ -16,7 +16,7 @@ readonly NGX_DIR_LOGICAL=/etc/nginx/easy-cs-ai
 readonly UPSTREAM_DIR=/etc/nginx/easy-cs-ai/upstreams
 readonly SITE_DIR=/etc/nginx/easy-cs-ai/sites
 readonly HEALTH_PATH=/easy-cs-ai/health
-readonly ACTIONS="install uninstall status describe add-upstream remove-upstream list-upstreams add-site remove-site show-key"
+readonly ACTIONS="install uninstall status describe add-upstream remove-upstream list-upstreams add-site remove-site show-key export-link"
 readonly ACME_CONF=/etc/nginx/conf.d/easy-cs-ai-acme.conf
 readonly ACME_ROOT=/var/www/easy-cs-ai-acme
 readonly LE_DIR=/etc/letsencrypt
@@ -29,7 +29,7 @@ readonly TEMPLATE_DIR="$LIB_DIR/../templates/nginx"
 # shellcheck source=../lib/common.sh
 source "$LIB_DIR/common.sh"
 
-ACTION="" FORCE=0 PURGE=0 MAKE_DEFAULT=0 API_KEY_FILE="" TLS_KEY_FILE=""
+ACTION="" FORCE=0 PURGE=0 MAKE_DEFAULT=0 API_KEY_FILE="" TLS_KEY_FILE="" LINK_VM="" LINK_GENERATION="" LINK_LINKS=""
 POSITIONAL=()
 
 usage() {
@@ -44,6 +44,7 @@ Actions: $ACTIONS
   add-site <name> <url>       serve a web site (browsers, no API key) on --site-port (prints its public URL)
   remove-site <name>          stop serving it
   show-key                    print the API key (the only action that prints a secret)
+  export-link [<path>]        write the link file (URL of each model, API key, certificate; mode 0600) for another VM
 
 Options:
   --port <n>              HTTPS port (default 443, EASY_CS_AI_NGINX_PORT)
@@ -62,6 +63,9 @@ Options:
                           (EASY_CS_AI_NGINX_API_KEY is also read)
   --health-timeout <s>    seconds to wait for the proxy (default $HEALTH_TIMEOUT)
   --lock-timeout <s>      wait for a busy component lock instead of failing
+  --vm <name>             export-link: the name of this VM in the configuration (none for a lone VM with no name)
+  --generation <id>       export-link: the generation of the script that calls it
+  --links <path|->        export-link: the links that leave this VM (JSON array), from a file or stdin
   --default               install: make nginx the default proxy
   --force                 uninstall: even if another component requires it
   --purge                 uninstall: also delete the Let's Encrypt certificate of this name
@@ -110,6 +114,18 @@ parse_args() {
             shift
             ;;
         --tls-key-file=*) TLS_KEY_FILE="${opt#*=}" ;;
+        --vm | --generation | --links)
+            [[ $# -gt 0 ]] || die "$EXIT_USAGE" "$opt needs a value"
+            case "$opt" in
+            --vm) LINK_VM="$1" ;;
+            --generation) LINK_GENERATION="$1" ;;
+            --links) LINK_LINKS="$1" ;;
+            esac
+            shift
+            ;;
+        --vm=*) LINK_VM="${opt#*=}" ;;
+        --generation=*) LINK_GENERATION="${opt#*=}" ;;
+        --links=*) LINK_LINKS="${opt#*=}" ;;
         --tls-accept-terms)
             # a bare flag means true; apply passes the value as text
             if [[ $# -gt 0 && "$1" =~ ^(true|false|yes|no|1|0)$ ]]; then
@@ -285,7 +301,14 @@ describe() {
           { name: "health-timeout", env: "EASY_CS_AI_NGINX_HEALTH_TIMEOUT", default: ($ht | tostring), secret: false, type: "integer", min: 0, description: "Seconds to wait for the proxy after a change" },
           { name: "lock-timeout", env: "EASY_CS_AI_NGINX_LOCK_TIMEOUT", default: "0", secret: false, type: "integer", min: 0, description: "Seconds to wait for a busy component lock" }
         ],
-        actions: ($actions | split(" "))
+        actions: ($actions | split(" ")),
+        action_options: {
+          "export-link": [
+            { name: "vm", type: "string", description: "The name of this VM in the configuration, written in the link file and in its default path" },
+            { name: "generation", type: "string", description: "The identifier of the generation of the script that calls the action, written in the link file" },
+            { name: "links", type: "string", description: "The links that leave this VM (a JSON array): a file, or - for stdin; the link file is restricted to their models" }
+          ]
+        }
       }'
 }
 
@@ -1045,6 +1068,105 @@ cmd_show_key() {
     cat "$file"
 }
 
+# export-link: writes the link file of this VM, what another VM needs to show its models in a chat
+# interface (docs/spec-multi-vm.md, "The link file"): the URL of each model, the API key, the certificate.
+# The file holds the key: mode 0600, written atomically, in the state `secrets`; nothing secret is printed.
+# The upstream of a model is <engine>-<slug of the model>, the name `add` gives it (slug: lowercase, every
+# character outside [a-z0-9.-] replaced by "-").
+link_file_path() {
+    local dir="${EASY_CS_AI_STATE_DIR:-/var/lib/easy-cs-ai}"
+    if [[ -n "$LINK_VM" ]]; then printf '%s/link-%s.json\n' "$dir" "$LINK_VM"; else printf '%s/link.json\n' "$dir"; fi
+}
+
+# list_upstream_urls: { "<upstream>": "<url>" } as list-upstreams gives them.
+list_upstream_urls() {
+    local out='{}' name
+    while IFS= read -r name; do
+        [[ -n "$name" ]] || continue
+        out="$(jq -c --arg n "$name" --arg u "$(public_url "$name")" '. + {($n): $u}' <<<"$out")"
+    done < <(state_read "$NAME" | jq -r '(.upstreams // [])[].name')
+    printf '%s\n' "$out"
+}
+
+link_document() {
+    local links="$1" state key cert names models urls missing
+    state="$(state_read "$NAME")"
+    IFS= read -r key <"$(root_path "$(secret_file)")" || true
+    cert="$(cat "$(root_path "$(cert_path)")" 2>/dev/null || true)"
+    names="$(certificate_names)"
+    urls="$(list_upstream_urls)"
+    models="$(jq -c --argjson links "$links" --argjson urls "$urls" '
+        def slug: ascii_downcase | gsub("[^a-z0-9.-]"; "-");
+        (if ($links | length) == 0 then
+            [(.upstreams // [])[] | { engine: null, model: null, name: .name }]
+         else
+            [$links[] | .model as $m | { engine: $m.engine, model: $m.model, name: ($m.engine + "-" + ($m.model | slug)) }]
+         end)
+        | unique_by([.engine, .model, .name])
+        | map(. + { url: $urls[.name] })' <<<"$state")"
+    missing="$(jq -r '[.[] | select(.url == null) | "\(.engine) \(.model)"] | join(", ")' <<<"$models")"
+    [[ -z "$missing" ]] || die "$EXIT_PRECONDITION" "the proxy fronts no upstream for: $missing (the model is not installed on this VM?)"
+    jq -n --arg vm "$LINK_VM" --arg gen "$LINK_GENERATION" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg key "$key" \
+        --arg port "$PORT" --arg sn "$SERVER_NAME" --arg cert "$cert" --argjson names "$names" \
+        --argjson links "$links" --argjson models "$models" '{
+        schema_version: 1,
+        vm: (if $vm == "" then null else $vm end),
+        written: $now,
+        api_key: $key,
+        proxy: { port: ($port | tonumber), server_name: $sn, certificate: $cert, certificate_names: $names },
+        generation: (if $gen == "" then null else $gen end),
+        links: $links,
+        models: $models
+      }'
+}
+
+do_export_link() {
+    local path="$1" links="$2" doc dest tmp
+    doc="$(link_document "$links")" || exit "$?"
+    dest="$(root_path "$path")"
+    mkdir -p "${dest%/*}"
+    tmp="$(mktemp "${dest%/*}/.${dest##*/}.XXXXXX")"
+    chmod 0600 "$tmp"
+    printf '%s\n' "$doc" >"$tmp"
+    mv -f "$tmp" "$dest"
+    state_write "$NAME" "$(state_read "$NAME" | jq --arg p "$path" '{
+        name: .name, type: .type, secrets: (((.secrets // []) + [$p]) | unique), files: (((.files // []) + [$p]) | unique)
+      }')"
+    log_info "link file written"
+    printf '%s\n' "$path"
+}
+
+cmd_export_link() {
+    _require_jq
+    local path="${POSITIONAL[0]:-}" links='[]' count
+    [[ "${#POSITIONAL[@]}" -le 1 ]] || die "$EXIT_USAGE" "export-link takes at most one path"
+    [[ -n "$path" ]] || path="$(link_file_path)"
+    [[ "$path" == /* ]] || die "$EXIT_USAGE" "export-link: the path must be absolute: $path"
+    if [[ -n "$LINK_VM" && ! "$LINK_VM" =~ ^[a-z][a-z0-9-]*$ ]]; then
+        die "$EXIT_USAGE" "invalid --vm '$LINK_VM' (lowercase letters, digits and dashes, starting with a letter)"
+    fi
+    if [[ -n "$LINK_LINKS" ]]; then
+        if [[ "$LINK_LINKS" == - ]]; then
+            links="$(cat)"
+        else
+            [[ -f "$LINK_LINKS" ]] || die "$EXIT_USAGE" "links file not found: $LINK_LINKS"
+            links="$(cat "$LINK_LINKS")"
+        fi
+        jq -e 'type == "array" and all(.[]; (.model | type == "object" and (.engine | type == "string") and (.model | type == "string")))' \
+            <<<"$links" >/dev/null 2>&1 || die "$EXIT_USAGE" "--links must be a JSON array of links, each with model as { engine, model }"
+        links="$(jq -c . <<<"$links")"
+    fi
+    require_root
+    require_installed
+    count="$(state_read "$NAME" | jq '(.upstreams // []) | length')"
+    ((count > 0)) || die "$EXIT_PRECONDITION" "the proxy fronts no model: no link file to write"
+    if is_dry_run; then
+        log_info "dry run: would write the link file $path"
+        return 0
+    fi
+    with_component_lock "$TYPE" "$NAME" export-link run_logged export-link do_export_link "$path" "$links"
+}
+
 # --- main ---------------------------------------------------------------------------
 
 main() {
@@ -1079,6 +1201,7 @@ main() {
     add-site) cmd_add_site ;;
     remove-site) cmd_remove_site ;;
     show-key) cmd_show_key ;;
+    export-link) cmd_export_link ;;
     esac
 }
 

@@ -199,12 +199,12 @@ JSON
     [ "$status" -eq 0 ]
     one_document
     run jq -c '[.schema_version, .ok, .target, .errors, (.plan.vms | map(.name)), (.plan.vms[0].components | map("\(.order):\(.component)")), .plan.vms[0].models, .plan.vms[0].prune, .plan.links]' <<<"$output"
-    [ "$output" = '[2,true,"this",[],["vm-1"],["1:engine/eng","2:proxy/prox","3:chat-interface/chat"],[{"model":"m1","name":"m1","engine":{"vm_ref":"vm-1","component_ref":"eng","component":"engine/eng"},"force":true}],false,[{"model":{"vm_ref":"vm-1","component_ref":"eng","model_ref":"m1","component":"engine/eng"},"chat_interface":{"vm_ref":"vm-1","component_ref":"chat","component":"chat-interface/chat"}}]]' ]
+    [ "$output" = '[3,true,"this",[],["vm-1"],["1:engine/eng","2:proxy/prox","3:chat-interface/chat"],[{"model":"m1","name":"m1","engine":{"vm_ref":"vm-1","component_ref":"eng","component":"engine/eng"},"force":true}],false,[{"model":{"vm_ref":"vm-1","component_ref":"eng","model_ref":"m1","component":"engine/eng"},"chat_interface":{"vm_ref":"vm-1","component_ref":"chat","component":"chat-interface/chat"}}]]' ]
     cli config validate "$CFG" --json
     # a secret is shown as its source, never as a value
     [ "$(jq -c '.plan.vms[0].components[0].options' <<<"$output")" = '{"port":11500,"api-key":{"env":"KEY"}}' ]
     # nothing to do between machines: step 1 alone
-    [ "$(jq -c '.next_steps' <<<"$output")" = '["Run each script as root on its VM."]' ]
+    [ "$(jq -c '.next_steps' <<<"$output")" = '[{"id":"run-install","vm_ref":null,"script":{"phase":1,"kind":"install"},"link":null,"text":"Run each script as root on its VM."}]' ]
 }
 
 @test "config validate: the warn entries of describe whose condition holds, the default value included" {
@@ -577,18 +577,21 @@ JSON
     [ "$status" -eq 0 ]
     [ "$(jq -c '.plan.vms | map(.name)' <<<"$output")" = '["gpu"]' ]
     [ "$(jq -c '.plan.links' <<<"$output")" = '[]' ]
-    [ "$(jq -c '.next_steps' <<<"$output")" = '["Run each script as root on its VM."]' ]
+    [ "$(jq -c '.next_steps' <<<"$output")" = '[{"id":"run-install","vm_ref":null,"script":{"phase":1,"kind":"install"},"link":null,"text":"Run each script as root on its VM."}]' ]
 }
 
 @test "next steps: a link to another VM gives the steps of the contract, when the describes have them" {
-    make_fake proxy prox '[]' '{"actions":["install","status","show-key","list-upstreams"]}'
+    make_fake proxy prox '[]' '{"actions":["install","status","show-key","list-upstreams","export-link"]}'
     make_fake chat-interface chat '["proxy"]' '{"action_options":{"add-endpoint":[{"name":"model"},{"name":"api-key-file"},{"name":"ca-file"}]}}'
     two_vms
     cli config validate "$CFG" --json --target fresh
     [ "$status" -eq 0 ]
     [ "$(jq -r '.next_steps | length' <<<"$output")" -eq 4 ]
-    [ "$(jq -r '.next_steps[0]' <<<"$output")" = "Run each script as root on its VM, the engine VMs first." ]
-    [[ "$(jq -r '.next_steps[3]' <<<"$output")" == *"On the VM web, link each model of the VM gpu:"*"add-endpoint gpu-eng-m1 <url>"*"--model m1"* ]]
+    [ "$(jq -c '.next_steps | map(.id)' <<<"$output")" = '["run-install","allow-network","copy-link-file","run-link"]' ]
+    [ "$(jq -r '.next_steps[0].text' <<<"$output")" = "Run each script as root on its VM, the engine VMs first." ]
+    [ "$(jq -c '.next_steps[1] | [.vm_ref, .script, .link]' <<<"$output")" = '["gpu",null,{"from":"gpu","to":"web"}]' ]
+    [ "$(jq -c '.next_steps[3] | [.vm_ref, .script, .link]' <<<"$output")" = '["web",{"phase":2,"kind":"link"},null]' ]
+    [[ "$(jq -r '.next_steps[2].text' <<<"$output")" == *"/var/lib/easy-cs-ai/link-gpu.json"* ]]
     # the address of the engine VM is not known: the warning, once
     [ "$(jq -r '[.warnings[] | select(.code == "engine_address_unknown") | .vm_ref] | join(",")' <<<"$output")" = gpu ]
     # a server-name written removes it

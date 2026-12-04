@@ -21,16 +21,9 @@ The format of version 2 is implemented. The format allows more than the validati
 
 ## Scripts for what follows the installation
 
-Specified as a proposal, nothing written ([spec: several VMs](docs/spec-multi-vm.md#follow-up-scripts), [decision](docs/decision-vm-generator.md)): installing, up to the link between VMs, needs no `easy-cs-ai` command typed on a VM. The format of version 2 it relies on is implemented.
+Unit-tested with fake components, and run for real by `tests/integration/multi-vm.sh` on three libvirt VMs (Ubuntu 24.04, 2026-12-04, 76 checks; the other scenarios were not run again for this change) ([spec: several VMs](docs/spec-multi-vm.md#follow-up-scripts), [decision](docs/decision-vm-generator.md)): `proxy nginx export-link`, `run-phase install|link`, a folder per generation (`easy-cs-ai-<date-time>/`) holding `easy-cs-ai-1-install-<vm>.sh` for every VM and `easy-cs-ai-2-link-<vm>.sh` for each VM that shows a model of another VM. What is left:
 
-- [ ] **`proxy nginx export-link`** and the end of the phase 1 install script of an engine VM, which writes the link file (URL of each model, API key, certificate, `0600`, atomic, run time only) when a link leaves its VM, the links being embedded in the script apart from the slice ([spec](docs/spec-multi-vm.md#proxy-nginx-export-link)).
-- [ ] **`run-phase install|link <bundle>`** ([spec](docs/spec-cli.md#run-phase)): the command the generated scripts end on, which holds the logic of both phases (`apply` then `export-link`; the link of the models), with the bundle written by the script; the generated scripts are reduced to the header, the package, the bundle and one call. It also goes in the help and in the tree of commands, apart, marked used by the generated scripts.
-- [ ] **Phase 2 link script** (`easy-cs-ai-2-link-<vm>.sh <link-file>...`, a call of `run-phase link`), only for a VM that has something to do that depends on the phase 1 of another VM, with the check of its prerequisites, the choice of the host and `--host` / `--remove-link-files` ([spec](docs/spec-multi-vm.md#the-link-script)).
-- [ ] **A folder per generation and new names of the scripts** (`easy-cs-ai-<date-time>/easy-cs-ai-1-install-<vm>.sh`, `--output` becoming the parent folder) with the `Phase:` and `Generation:` header lines: replaces `<output>-<vm>.<ext>` and the list of stale scripts, so the tests that name the scripts change with it.
-- [ ] **`--prune` of the link script**, and the mark that `add-endpoint` records on the endpoints a link script creates ([spec](docs/spec-multi-vm.md#the-link-script)).
-- [ ] **`guide.txt`**: the new step 7 (scripts in a folder, the `next_steps` to hand to the user, never read a link file) and the `export-link` in step 9, to put in the shipped file with the implementation, not before ([wording](docs/spec-multi-vm.md#for-a-program)); `tests/unit/cli_ai.bats` follows. The documents are specified in [spec: capabilities](docs/spec-capabilities.md#proposed-follow-up-scripts-in-the-documents).
-- [ ] **`next_steps` as objects** (`id`, `vm_ref`, `script`, `link`, `text`) naming the scripts and the link file instead of commands ([spec](docs/spec-multi-vm.md#the-next-steps-as-objects)).
-- [ ] **Open questions** to settle with the first real use: how the link file travels between VMs, which address the URL uses, the path and lifetime of the file, the size of the user-data ([spec: several VMs](docs/spec-multi-vm.md#open-questions)).
+ [ ] **Open questions** to settle with the first real use: how the link file travels between VMs, which address the URL uses, the path and lifetime of the file, the size of the user-data ([spec: several VMs](docs/spec-multi-vm.md#open-questions)).
 
 ## Release candidate 4
 

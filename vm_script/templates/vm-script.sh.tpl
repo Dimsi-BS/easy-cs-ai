@@ -55,13 +55,13 @@ else
     install_package
 fi
 
-config="$(mktemp)"
-trap 'rm -f "$config"' EXIT
-chmod 600 "$config"
-cat >"$config" <<'@@DELIMITER@@'
-@@CONFIG@@
+bundle="$(mktemp)"
+trap 'rm -f "$bundle"' EXIT
+chmod 600 "$bundle"
+cat >"$bundle" <<'@@DELIMITER@@'
+@@BUNDLE@@
 @@DELIMITER@@
 
 rc=0
-easy-cs-ai apply "$config" || rc=$?
+easy-cs-ai run-phase @@PHASE@@ "$bundle"@@ARGS@@ || rc=$?
 exit "$rc"

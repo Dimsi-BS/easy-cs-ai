@@ -8,7 +8,7 @@
 
 readonly AI_SCHEMA_VERSION=1
 # the document of `config validate` (and of `script --json`, `apply --dry-run --json`) is at version 2
-readonly CONFIG_DOC_VERSION=2
+readonly CONFIG_DOC_VERSION=3
 
 # --- host ---------------------------------------------------------------------------
 
@@ -344,24 +344,27 @@ def slug: ascii_downcase | gsub("[^a-z0-9.-]"; "-");
 def full: (steps_links | length) > 0 and all(steps_links[];
     (proxy_of(.mvi)) as $p | .ch as $c
     | $p != null
-      and (["install", "status", "show-key", "list-upstreams"] - ($desc[$p.comp].actions // []) | length) == 0
+      and (["install", "export-link"] - ($desc[$p.comp].actions // []) | length) == 0
       and (["model", "api-key-file", "ca-file"] - (($desc[$c.comp].action_options["add-endpoint"] // []) | map(.name)) | length) == 0);
-def steps: steps_links as $sl | if ($sl | length) == 0 then ["Run each script as root on its VM."]
+def step($id; $vm; $script; $link; $text): {id: $id, vm_ref: $vm, script: $script, link: $link, text: $text};
+def steps: steps_links as $sl | if ($sl | length) == 0 then [step("run-install"; null; {phase: 1, kind: "install"}; null; "Run each script as root on its VM.")]
   else
     full as $full
-    | if ($full | not) then ["Run each script as root on its VM."]
+    | if ($full | not) then [step("run-install"; null; {phase: 1, kind: "install"}; null; "Run each script as root on its VM.")]
       else
         exposed as $evis
-        | ["Run each script as root on its VM, the engine VMs first."]
-          + [$evis[] as $ev | proxy_of($ev) as $p
-             | "On the engine VM \(vname_of($ev)), read the API key, the URL of each model and the names\nand addresses its certificate covers:\n  sudo easy-cs-ai component proxy \($p.impl) show-key\n  easy-cs-ai component proxy \($p.impl) list-upstreams\n  easy-cs-ai component proxy \($p.impl) status          (certificate_names)"]
-          + [$evis[] as $ev | ([$sl[] | select(.mvi == $ev) | .cvn] | unique) as $wvms
-             | "Let the VM\(if ($wvms | length) > 1 then "s" else "" end) \($wvms | join(", ")) reach the VM \(vname_of($ev)) on the HTTPS port of its proxy\n(443 unless you set --port): firewall, security group."]
+        | [step("run-install"; null; {phase: 1, kind: "install"}; null; "Run each script as root on its VM, the engine VMs first.")]
           + [$evis[] as $ev | ([$sl[] | select(.mvi == $ev) | .cvi] | unique)[] as $cv
-             | ([$sl[] | select(.mvi == $ev and .cvi == $cv)]) as $g | $g[0] as $f | proxy_of($ev) as $p
-             | "On the VM \($f.cvn), link each model of the VM \($f.mvn):\n"
-               + ([$g[] | "  sudo easy-cs-ai component chat-interface \(.ch.impl) add-endpoint \(.mvn)-\(.en.name)-\(.model.model | slug) <url> \\\n    --model \(.model.model) --api-key-file <file>"] | join("\n"))
-               + "\n<url> is the one read in step 2, <file> holds the key (mode 0600, or - for\nstdin), and the endpoint name is suggested unique on the VM (a chat\ninterface may link several engine VMs and several engines).\nWith the default self-signed certificate, copy the certificate of the\nVM \($f.mvn) (/etc/easy-cs-ai/nginx/server.crt) to the VM \($f.cvn) and add\n--ca-file <file>. The host in <url> must be one the certificate covers\n(certificate_names, step 2): the server name printed by list-upstreams,\nor, when no server name was given, an address of the VM \($f.mvn), which\nyou put in place of the host. If the VM \($f.cvn) can reach neither, or the\naddress changed since the proxy was installed, re-run on the VM \($f.mvn)\n  sudo easy-cs-ai install proxy \($p.impl) <the options it was installed with> \\\n    --server-name <name or address>\n(an option left out returns to its default) which renews a self-signed\ncertificate (copy it again), then read step 2 again."]
+             | ([$sl[] | select(.mvi == $ev and .cvi == $cv)][0]) as $f
+             | step("allow-network"; $f.mvn; null; {from: $f.mvn, to: $f.cvn};
+                    "Let the VM \($f.cvn) reach the VM \($f.mvn) on the HTTPS port of its proxy\n(443 unless you set --port): firewall, security group."),
+               step("copy-link-file"; $f.mvn; null; {from: $f.mvn, to: $f.cvn};
+                    "Copy the link file of the VM \($f.mvn) to the VM \($f.cvn):\n  /var/lib/easy-cs-ai/link-\($f.mvn).json\nIt holds the API key of the proxy (mode 0600): move it without reading it, and\ndelete the copy once the link script has run.")]
+          + [($sl | map(.cvi) | unique)[] as $cv
+             | ([$sl[] | select(.cvi == $cv)]) as $g | $g[0] as $f
+             | ([$g[] | .mvn] | unique) as $engines
+             | step("run-link"; $f.cvn; {phase: 2, kind: "link"}; null;
+                    "On the VM \($f.cvn), run its link script as root with the link file of each VM\nthat holds a model it shows (\($engines | join(", "))). With the default self-signed\ncertificate it trusts the certificate in the file; to reach a VM by another name\nor address, add --host <vm>=<host>.")]
       end
   end;
 {errors: dup_server_name, warnings: (not_checked + address_unknown), next_steps: steps}'
@@ -384,22 +387,26 @@ config_validate_cross() {
     fi
 }
 
-# next_steps_text <next_steps-json>: what a person reads after the scripts are written. The title,
-# the numbering and the closing line are the rendering's, the steps are the validation's.
+# next_steps_text <next_steps-json> [<scripts-json>]: what a person reads after the scripts are
+# written. The title, the numbering and the closing line are the rendering's, the steps (objects
+# with a `text`) are the validation's. With <scripts-json> (the `scripts` of `script --json`) a step
+# that runs a script is completed with the file and the command of each script of its phase.
 next_steps_text() {
-    local steps="$1" n i line total
+    local steps="$1" scripts="${2:-[]}" n i line total
     total="$(jq 'length' <<<"$steps")"
     ((total > 0)) || return 0
     printf '\n%s\n' "$(style title 'What is left to do once the VMs are up:')"
     for ((i = 0; i < total; i++)); do
         n=$((i + 1))
-        jq -r --argjson i "$i" '.[$i]' <<<"$steps" | {
+        jq -r --argjson i "$i" --argjson sc "$scripts" '.[$i] as $s | $s.text
+            + (if $s.script then ([$sc[] | select(.phase == $s.script.phase and .kind == $s.script.kind and ($s.vm_ref == null or .vm == $s.vm_ref))
+                | "\n  sudo \(.path)\(if .phase == 2 then " <link-file>..." else "" end)\(if .vm then "   (VM \(.vm))" else "" end)"] | join("")) else "" end)' <<<"$steps" | {
             local first=1
             while IFS= read -r line; do
                 if ((first)); then
                     printf '  %s %s\n' "$(style dim "$n.")" "$line"
                     first=0
-                elif [[ "$line" =~ ^([[:space:]]*)((sudo )?easy-cs-ai[[:space:]].*)$ ]]; then
+                elif [[ "$line" =~ ^([[:space:]]*)(sudo[[:space:]].*)$ ]]; then
                     # a command to copy: its indent stays, the command is the accent
                     printf '     %s%s\n' "${BASH_REMATCH[1]}" "$(style accent "${BASH_REMATCH[2]}")"
                 else
@@ -432,7 +439,7 @@ config_report() {
     cross="$(config_cross "$config" "$desc" 2>/dev/null)" || cross='{"errors":[],"warnings":[],"next_steps":[]}'
     if [[ -n "$vm" ]]; then
         # a validation of one slice gives none of the errors, warnings or steps that need the other VMs
-        cross='{"errors":[],"warnings":[],"next_steps":["Run each script as root on its VM."]}'
+        cross='{"errors":[],"warnings":[],"next_steps":[{"id":"run-install","vm_ref":null,"script":{"phase":1,"kind":"install"},"link":null,"text":"Run each script as root on its VM."}]}'
         errors="$(jq -c --arg vm "$vm" 'map(select(.vm == null or .vm == $vm))' <<<"$errors")"
         warnings="$(jq -c --arg vm "$vm" 'map(select(.vm == null or .vm == $vm))' <<<"$warnings")"
     fi

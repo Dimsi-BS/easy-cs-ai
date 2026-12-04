@@ -20,7 +20,7 @@ Network access is needed from the VM (Ubuntu mirrors, Docker, GitHub, `ghcr.io`)
 ## The VM: `vm.sh`
 
 ```text
-tests/integration/vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] | destroy [--all | --net]
+tests/integration/vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] [--reuse] | link <config.json> --vm <name> <link-file>... | destroy [--all | --net]
 ```
 
 | Command | What it does |
@@ -28,7 +28,8 @@ tests/integration/vm.sh create | start | stop | status | ssh [command] | run <co
 | `create` | downloads the Ubuntu 24.04 cloud image (checked against the published SHA256SUMS, cached), makes a NAT network of its own and the VM `ecsai-test` (4 vCPU, 6 GB, 40 GB), waits for SSH |
 | `start`, `stop`, `status` | power and address |
 | `ssh [command]` | a shell on the VM as `tester` (passwordless sudo); commands as arguments or on stdin |
-| `run <config> [--vm <name>]` | builds the package from **this working tree**, generates the VM script from the configuration with `easy-cs-ai script`, serves the package to the VM over HTTP, runs the script as root, prints its log lines and exits with its exit code. A configuration that names several VMs gives one script per VM: `--vm` says which one this VM runs |
+| `run <config> [--vm <name>] [--reuse]` | builds the package from **this working tree**, generates the VM script from the configuration with `easy-cs-ai script`, serves the package to the VM over HTTP, runs the script as root, prints its log lines and exits with its exit code. A configuration that names several VMs gives one script per VM: `--vm` says which one this VM runs |
+| `link <config> --vm <name> [--host <vm>=<host>]... <link-file>...` | runs the link script (phase 2) of that VM from the last generation, with the link files of the engine VMs copied to it (and removed by the script). `run --reuse` runs a script of that generation without building or generating again, so that all the VMs of a scenario run the same generation (the link script refuses a link file of another one). Used by `multi-vm.sh` |
 | `destroy [--all \| --net]` | removes the VM, its disk and its network (a network shared through `ECSAI_VM_NETWORK` stays, unless `--net`); `--all` also removes the image cache |
 
 `run` removes the installed package in the VM first: the generated script skips the download when the pinned version is installed, and the code that runs must be the one you just edited. The components installed by an earlier run stay, so a second `run` is also a test of the re-run.
@@ -68,12 +69,12 @@ The inference engine and **two** web interfaces on **three** VMs (`ecsai-engine`
 
 With assertions (`ok` / `FAIL`, exit 1 if anything fails):
 
-0. one configuration names the three VMs (llmfit, nginx, Ollama and the model on the engine VM, nginx and LibreChat on each web VM) and links both web VMs to the engine VM: it is valid, and its validation gives the five steps left to do (one engine VM, two links) and the warning that the address of the engine VM is not known yet;
-1. the script of the engine VM, then the one of each web VM, run as root: each VM is healthy, nothing of another VM is on it, the header of each script says its VM, and each LibreChat comes up with no model in its list;
-2. the steps 2 and 3 of the instructions, read once on the engine VM (the API key, the URL and the names of the certificate; the host of the URL is one the certificate covers, an address of the VM is among them; when the name of the engine VM is not known to the DNS of the network, which is the case on the libvirt network of the test, the address replaces the host in the URL, as the instructions say), then step 3 checked from each web VM (401 without the key, 200 with it, the self-signed certificate refused without its copy);
-3. the step 4, once per link: `add-endpoint` with the key and the certificate on each web VM. LibreChat lists the endpoint, the key is a secret of its own (mode 600, nowhere else), and the api container, with the key from its environment and the certificate from its bundle, gets a message answered by the engine VM; without the bundle the certificate is refused;
+0. one configuration names the three VMs (llmfit, nginx, Ollama and the model on the engine VM, nginx and LibreChat on each web VM) and links the first web VM to the engine VM (the second is linked by hand, to keep the commands of the component tested): it is valid, and its validation gives the four steps left to do and the warning that the address of the engine VM is not known yet;
+1. the install script (phase 1) of the engine VM, then the one of each web VM, run as root from **one generation** (`vm.sh run` generates once, the others `run --reuse`): each VM is healthy, nothing of another VM is on it, the header of each script says its VM, and each LibreChat comes up with no model in its list;
+2. the link file written by the install script of the engine VM, copied to the machine that runs the test (mode 600 on the VM, the generation of the scripts, the model and the link it holds; the host of the URL is one the certificate covers, an address of the VM is among them; when the name of the engine VM is not known to the DNS of the network, which is the case on the libvirt network of the test, the address replaces the host and is given to the link script with `--host`), then the network step checked from each web VM (401 without the key, 200 with it, the self-signed certificate refused without its copy);
+3. the link, once per web VM: on the first the **link script** (phase 2, `vm.sh link`) with the link file, which names the endpoint `web-ollama-<model>` and marks it `link-script` (read with `list-endpoints`); on the second `add-endpoint` by hand with the key and the certificate. LibreChat lists the endpoint, the key is a secret of its own (mode 600, nowhere else), and the api container, with the key from its environment and the certificate from its bundle, gets a message answered by the engine VM; without the bundle the certificate is refused;
 4. the three scripts again change nothing (the same files, key and certificate included, on every VM), and both links survive;
-5. `uninstall --all --purge` on all three VMs leaves nothing of the project.
+5. `uninstall --all --purge` on all three VMs leaves nothing of the project, the link file included.
 
 It leaves all three machines empty, unless `--keep` or a failure. It takes about an hour the first time (three images, Docker, Ollama, the model and, twice, the three images of LibreChat) and 20 minutes when everything is cached.
 

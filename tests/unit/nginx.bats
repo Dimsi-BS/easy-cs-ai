@@ -762,6 +762,144 @@ le() { nginx install --tls letsencrypt --server-name ai.example.org --tls-accept
     [ "$status" -eq 0 ]
 }
 
+# --- export-link ---------------------------------------------------------------------
+
+link_setup() {
+    nginx install --server-name ai.test
+    nginx add-upstream ollama-llama3.2-3b http://127.0.0.1:11434
+    nginx add-upstream ollama-qwen2.5-7b http://127.0.0.1:11434
+    LINKS="$BATS_TEST_TMPDIR/links.json"
+    printf '%s\n' '[{"model":{"engine":"ollama","model":"llama3.2:3b"},"to":{"vm":"web","component":"librechat"},"endpoint":"web-ollama-llama3.2-3b"}]' >"$LINKS"
+}
+
+@test "export-link writes the link file: key, certificate, the models of the links, mode 0600" {
+    link_setup
+    nginx export-link --vm engine --generation easy-cs-ai-20261204-103000 --links "$LINKS"
+    [ "$status" -eq 0 ]
+    [ "$output" = "/var/lib/easy-cs-ai/link-engine.json" ]
+    f="$STATE/link-engine.json"
+    [ "$(stat -c %a "$f")" = "600" ]
+    run jq -r '.schema_version, .vm, .generation, .api_key, .proxy.port, .proxy.server_name' "$f"
+    [ "${lines[0]}" = "1" ]
+    [ "${lines[1]}" = "engine" ]
+    [ "${lines[2]}" = "easy-cs-ai-20261204-103000" ]
+    [ "${lines[3]}" = "$(cat "$SECRETS/nginx.api-key")" ]
+    [ "${lines[4]}" = "443" ]
+    [ "${lines[5]}" = "ai.test" ]
+    [ "$(jq -r '.proxy.certificate' "$f")" = "$(cat "$SYS/etc/easy-cs-ai/nginx/server.crt")" ]
+    [ "$(jq -r '.proxy.certificate_names | index("ai.test") | type' "$f")" = "number" ]
+    # only the model of the link, with the URL a client of another machine uses
+    [ "$(jq -c '.models' "$f")" = '[{"engine":"ollama","model":"llama3.2:3b","name":"ollama-llama3.2-3b","url":"https://ai.test/ollama-llama3.2-3b/v1"}]' ]
+    [ "$(jq -c '.links' "$f")" = "$(jq -c '.' "$LINKS")" ]
+    date -d "$(jq -r '.written' "$f")" >/dev/null
+}
+
+@test "export-link gives what the commands of the hand-made link gave: the key of show-key, the URLs of list-upstreams" {
+    link_setup
+    nginx export-link --vm engine --links "$LINKS"
+    f="$STATE/link-engine.json"
+    nginx show-key
+    key="$output"
+    [ "$(jq -r '.api_key' "$f")" = "$key" ]
+    nginx list-upstreams
+    [ "$(jq -c '.models | map({name, url})' "$f")" = "$(jq -c 'map(select(.name == "ollama-llama3.2-3b"))' <<<"$output")" ]
+}
+
+@test "export-link prints no secret and records the file among the secrets of the state" {
+    link_setup
+    nginx export-link --vm engine --links "$LINKS"
+    key="$(cat "$SECRETS/nginx.api-key")"
+    [[ "$output" != *"$key"* && "$stderr" != *"$key"* ]]
+    run jq -r '.secrets | index("/var/lib/easy-cs-ai/link-engine.json") | type' "$STATE/components/nginx.json"
+    [ "$output" = "number" ]
+    # the other fields of the state are kept
+    [ "$(jq -r '.upstreams | length' "$STATE/components/nginx.json")" -eq 2 ]
+}
+
+@test "export-link without --links gives every upstream and no links; a lone VM has link.json" {
+    link_setup
+    nginx export-link
+    [ "$status" -eq 0 ]
+    [ "$output" = "/var/lib/easy-cs-ai/link.json" ]
+    [ "$(jq -r '.vm' "$STATE/link.json")" = "null" ]
+    [ "$(jq -r '.generation' "$STATE/link.json")" = "null" ]
+    [ "$(jq -c '.links' "$STATE/link.json")" = "[]" ]
+    [ "$(jq -r '.models | length' "$STATE/link.json")" -eq 2 ]
+}
+
+@test "export-link reads the links from stdin and writes to the path given" {
+    link_setup
+    run --separate-stderr bash -c "bash '$SCRIPT' export-link --vm engine --links - /var/lib/easy-cs-ai/elsewhere.json <'$LINKS'"
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.models[0].name' "$STATE/elsewhere.json")" = "ollama-llama3.2-3b" ]
+}
+
+@test "export-link is idempotent and rewrites the file with the current key" {
+    link_setup
+    nginx export-link --vm engine --links "$LINKS"
+    nginx export-link --vm engine --links "$LINKS"
+    [ "$status" -eq 0 ]
+    [ "$(stat -c %a "$STATE/link-engine.json")" = "600" ]
+    [ "$(ls -A "$STATE" | grep -c '^\.link')" -eq 0 ]
+}
+
+@test "export-link is exit 4 when the proxy is not installed or fronts no model, and writes nothing" {
+    nginx export-link --vm engine
+    [ "$status" -eq 4 ]
+    nginx install --server-name ai.test
+    nginx export-link --vm engine
+    [ "$status" -eq 4 ]
+    [ ! -e "$STATE/link-engine.json" ]
+}
+
+@test "export-link is exit 4 for a link whose model the proxy does not front, and writes nothing" {
+    link_setup
+    printf '%s\n' '[{"model":{"engine":"ollama","model":"mistral:7b"},"to":{"vm":"web","component":"librechat"},"endpoint":"x"}]' >"$LINKS"
+    nginx export-link --vm engine --links "$LINKS"
+    [ "$status" -eq 4 ]
+    [[ "$stderr" == *"mistral:7b"* ]]
+    [ ! -e "$STATE/link-engine.json" ]
+}
+
+@test "export-link refuses a bad --vm, a bad --links and a relative path with exit 2" {
+    link_setup
+    nginx export-link --vm 'Bad Name'
+    [ "$status" -eq 2 ]
+    echo '{"not":"an array"}' >"$BATS_TEST_TMPDIR/bad.json"
+    nginx export-link --links "$BATS_TEST_TMPDIR/bad.json"
+    [ "$status" -eq 2 ]
+    nginx export-link --links "$BATS_TEST_TMPDIR/absent.json"
+    [ "$status" -eq 2 ]
+    nginx export-link relative.json
+    [ "$status" -eq 2 ]
+    nginx export-link --vm
+    [ "$status" -eq 2 ]
+}
+
+@test "export-link --dry-run writes nothing" {
+    link_setup
+    nginx export-link --vm engine --dry-run
+    [ "$status" -eq 0 ]
+    [ ! -e "$STATE/link-engine.json" ]
+}
+
+@test "export-link is journaled and declared in describe with its options" {
+    link_setup
+    nginx export-link --vm engine --links "$LINKS"
+    [[ "$stderr" == *"nginx export-link start"* ]]
+    nginx describe
+    [ "$(jq -r '.action_options["export-link"] | map(.name) | join(",")' <<<"$output")" = "vm,generation,links" ]
+    [ "$(jq -r '.actions | index("export-link") | type' <<<"$output")" = "number" ]
+}
+
+@test "uninstall removes the link file with the API key it holds" {
+    link_setup
+    nginx export-link --vm engine --links "$LINKS"
+    nginx uninstall
+    [ "$status" -eq 0 ]
+    [ ! -e "$STATE/link-engine.json" ]
+}
+
 # --- the certificate of the engine VM ------------------------------------------------
 
 san() { openssl x509 -in "$SYS/etc/easy-cs-ai/nginx/server.crt" -noout -ext subjectAltName; }

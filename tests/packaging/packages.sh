@@ -158,10 +158,11 @@ if "$PRE/package/build.sh" --output "$PRE/dist" >/dev/null 2>&1 && "$PRE/package
     fi
     echo '{"schema_version":2,"vms":[{"components":[{"component":"engine/ollama"}]}]}' >"$PRE/config.json"
     for f in deb:easy-cs-ai_${PREV}_all.deb rpm:easy-cs-ai-$PREV-1.noarch.rpm; do
+        mkdir -p "$PRE/gen-${f%%:*}"
         EASY_CS_AI_CLI_VERSION="$PREV" bash "$PRE/vm_script/script.sh" "$PRE/config.json" --package-format "${f%%:*}" \
-            --package-version "$PREV" --package-file "$PRE/dist/${f#*:}" --output "$PRE/vm-${f%%:*}.sh" >/dev/null 2>&1
+            --package-version "$PREV" --package-file "$PRE/dist/${f#*:}" --output "$PRE/gen-${f%%:*}" >/dev/null 2>&1
         check "the script generated for the ${f%%:*} downloads ${f#*:} from the release of the tag" \
-            grep -q "releases/download/v$PREV/${f#*:}" "$PRE/vm-${f%%:*}.sh"
+            grep -q "releases/download/v$PREV/${f#*:}" "$PRE/gen-${f%%:*}"/easy-cs-ai-*/easy-cs-ai-1-install.sh
     done
 else
     cat "$WORK/pre.log" >&2
@@ -182,9 +183,11 @@ easy-cs-ai --version
 ecsai --version
 easy-cs-ai status
 echo '{"schema_version":2,"vms":[{"components":[{"component":"engine/ollama","default":true}]}]}' >/tmp/config.json
-easy-cs-ai script /tmp/config.json --package-file "/pkgs/$pkg" --package-format $format --output /tmp/vm.sh
-bash -n /tmp/vm.sh
-grep -q "\$(sha256sum "/pkgs/$pkg" | cut -d' ' -f1)" /tmp/vm.sh
+mkdir /tmp/gen
+easy-cs-ai script /tmp/config.json --package-file "/pkgs/$pkg" --package-format $format --output /tmp/gen
+vm=\$(ls /tmp/gen/easy-cs-ai-*/easy-cs-ai-1-install.sh)
+bash -n "\$vm"
+grep -q "\$(sha256sum "/pkgs/$pkg" | cut -d' ' -f1)" "\$vm"
 test -f /usr/lib/easy-cs-ai/engine/ollama.sh
 $remove
 test ! -e /usr/bin/easy-cs-ai

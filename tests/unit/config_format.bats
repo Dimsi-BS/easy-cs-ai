@@ -20,7 +20,7 @@ setup() {
     make_fake engine eng '[]' '{}'
     make_fake engine eng2 '[]' '{}'
     make_fake engine prot '[]' '{"endpoint": {"protected": true}}'
-    make_fake proxy prox '[]' '{"actions": ["install", "status", "show-key", "list-upstreams"]}'
+    make_fake proxy prox '[]' '{"actions": ["install", "status", "show-key", "list-upstreams", "export-link"]}'
     make_fake chat-interface chat '["proxy"]' '{"action_options": {"add-endpoint": [{"name": "model"}, {"name": "api-key-file"}, {"name": "ca-file"}]}}'
     make_fake chat-interface chat2 '["proxy"]' '{}'
     make_fake provisioning fit '[]' '{}'
@@ -324,33 +324,25 @@ JSON
     two_vms
     validate
     [ "$(jq -r '.next_steps | length' <<<"$output")" -eq 4 ]
-    [ "$(jq -r '.next_steps[0]' <<<"$output")" = "Run each script as root on its VM, the engine VMs first." ]
-    [[ "$(jq -r '.next_steps[1]' <<<"$output")" == "On the engine VM engine, read"*"show-key"*"list-upstreams"*"status"* ]]
-    [[ "$(jq -r '.next_steps[2]' <<<"$output")" == "Let the VM web reach the VM engine"* ]]
-    [[ "$(jq -r '.next_steps[3]' <<<"$output")" == "On the VM web, link each model of the VM engine:"*"add-endpoint engine-eng-m1 <url>"*"--model m1"* ]]
-}
-
-@test "one add-endpoint per linked model, and a model with no link gives none" {
-    two_vms '[{"model":"m1","name":"m1","force":true},{"model":"Q:7b","name":"Q:7b","force":true},{"model":"free","name":"free","force":true}]'
-    jq '.links += [{"model":{"vm_ref":"engine","component_ref":"eng","model_ref":"Q:7b"},"chat_interface":{"vm_ref":"web","component_ref":"chat"}}]' "$CFG" >"$CFG.t" && mv "$CFG.t" "$CFG"
-    validate
-    step="$(jq -r '.next_steps[3]' <<<"$output")"
-    [[ "$step" == *"add-endpoint engine-eng-m1 "* && "$step" == *"add-endpoint engine-eng-q-7b "* ]]
-    [[ "$step" != *"free"* ]]
+    [ "$(jq -c '.next_steps | map(.id)' <<<"$output")" = '["run-install","allow-network","copy-link-file","run-link"]' ]
+    [ "$(jq -r '.next_steps[0].text' <<<"$output")" = "Run each script as root on its VM, the engine VMs first." ]
+    [[ "$(jq -r '.next_steps[1].text' <<<"$output")" == "Let the VM web reach the VM engine"* ]]
+    [[ "$(jq -r '.next_steps[2].text' <<<"$output")" == "Copy the link file of the VM engine to the VM web"*"link-engine.json"* ]]
+    [[ "$(jq -r '.next_steps[3].text' <<<"$output")" == "On the VM web, run its link script as root"*"(engine)"* ]]
 }
 
 @test "a file whose links stay on their VM, or with none, has step 1 alone, in its second wording" {
     two_vms
     jq 'del(.links)' "$CFG" >"$CFG.t" && mv "$CFG.t" "$CFG"
     validate
-    [ "$(jq -c '.next_steps' <<<"$output")" = '["Run each script as root on its VM."]' ]
+    [ "$(jq -c '.next_steps' <<<"$output")" = '[{"id":"run-install","vm_ref":null,"script":{"phase":1,"kind":"install"},"link":null,"text":"Run each script as root on its VM."}]' ]
 }
 
 @test "the steps name only actions and options the describe of the scripts declares, else step 1 alone" {
     make_fake proxy prox '[]' '{"actions": ["install"]}'
     two_vms
     validate
-    [ "$(jq -c '.next_steps' <<<"$output")" = '["Run each script as root on its VM."]' ]
+    [ "$(jq -c '.next_steps' <<<"$output")" = '[{"id":"run-install","vm_ref":null,"script":{"phase":1,"kind":"install"},"link":null,"text":"Run each script as root on its VM."}]' ]
 }
 
 @test "duplicate_server_name: two VMs writing the same server-name, also with a different case, at the path of the second" {

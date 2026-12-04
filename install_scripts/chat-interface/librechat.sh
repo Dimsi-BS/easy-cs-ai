@@ -3,7 +3,7 @@
 # search/librechat.md and docs/decision-librechat-install.md.
 #
 #   librechat.sh <action> [options]
-#   actions: install uninstall status describe add-endpoint remove-endpoint
+#   actions: install uninstall status describe add-endpoint remove-endpoint list-endpoints
 #
 # LibreChat runs as three containers started by Docker Compose (the api, FerretDB
 # and PostgreSQL), driven by a systemd unit. The api container shares the network
@@ -18,7 +18,7 @@ readonly UNIT=easy-cs-ai-librechat.service
 readonly HEALTH_TIMEOUT=300
 readonly PROJECT=easy-cs-ai-librechat
 readonly VOLUME_ENTRIES=("docker-volume:${PROJECT}_pgdata" "docker-volume:${PROJECT}_ferretdb-state")
-readonly ACTIONS="install uninstall status describe add-endpoint remove-endpoint"
+readonly ACTIONS="install uninstall status describe add-endpoint remove-endpoint list-endpoints"
 readonly DEFAULT_PORT=3080
 readonly DEFAULT_DB_PORT=27017
 readonly MIN_FREE_MB=12288
@@ -41,7 +41,7 @@ readonly PROXY_SCRIPT="$LIB_DIR/../proxy/$PROXY.sh"
 # shellcheck source=../lib/common.sh
 source "$LIB_DIR/common.sh"
 
-ACTION="" FORCE=0 PURGE=0 MAKE_DEFAULT=0 ENDPOINT_MODEL="" ENDPOINT_KEY_FILE="" ENDPOINT_CA_FILE=""
+ACTION="" FORCE=0 PURGE=0 MAKE_DEFAULT=0 ENDPOINT_MODEL="" ENDPOINT_KEY_FILE="" ENDPOINT_CA_FILE="" ENDPOINT_CREATED_BY=""
 POSITIONAL=()
 
 usage() {
@@ -51,8 +51,10 @@ Usage: librechat.sh <action> [options]
 Actions: $ACTIONS
 
   add-endpoint <name> <url> [--model <model>] [--api-key-file <path|->] [--ca-file <path>]
+                    [--created-by <who>]
                                                 declare an OpenAI-compatible endpoint (prints its URL)
   remove-endpoint <name>                        remove it
+  list-endpoints                                print the endpoints as JSON (name, url, model, created_by), never a key
 
 Options:
   --port <n>                 listening port on the machine (default $DEFAULT_PORT, EASY_CS_AI_LIBRECHAT_PORT)
@@ -63,6 +65,7 @@ Options:
   --model <model>            add-endpoint: the model the endpoint serves (else the engine's list is fetched)
   --api-key-file <path>      add-endpoint: the API key the endpoint expects (mode 0600, or - for stdin), kept as a secret
   --ca-file <path>           add-endpoint: the certificate (or CA) the endpoint is verified against, for a self-signed or private-CA proxy
+  --created-by <who>         add-endpoint: mark the endpoint as created by <who> (lowercase letters, digits, -), for list-endpoints
   --health-timeout <s>       seconds to wait for LibreChat (default $HEALTH_TIMEOUT)
   --lock-timeout <s>         wait for a busy component lock instead of failing
   --default                  install: make LibreChat the default chat interface
@@ -145,6 +148,13 @@ parse_args() {
             shift
             ;;
         --ca-file=*) once_only --ca-file; ENDPOINT_CA_FILE="${opt#*=}" ;;
+        --created-by)
+            once_only --created-by
+            [[ $# -gt 0 ]] || die "$EXIT_USAGE" "$opt needs a value"
+            ENDPOINT_CREATED_BY="$1"
+            shift
+            ;;
+        --created-by=*) once_only --created-by; ENDPOINT_CREATED_BY="${opt#*=}" ;;
         --default) MAKE_DEFAULT=1 ;;
         --force) FORCE=1 ;;
         --purge) PURGE=1 ;;
@@ -265,7 +275,8 @@ describe() {
           "add-endpoint": [
             { name: "model", type: "string", description: "The model the endpoint serves; without it the list of the engine is fetched" },
             { name: "api-key-file", type: "string", description: "The API key the endpoint expects: a file of mode 0600 or stricter, or - for stdin, never on the command line" },
-            { name: "ca-file", type: "string", description: "PEM certificate (or CA) the endpoint is verified against, for a proxy with a self-signed or private-CA certificate" }
+            { name: "ca-file", type: "string", description: "PEM certificate (or CA) the endpoint is verified against, for a proxy with a self-signed or private-CA certificate" },
+            { name: "created-by", type: "string", description: "Marks the endpoint as created by this caller (lowercase letters, digits and -), which list-endpoints reports; an endpoint added without it is never marked" }
           ]
         }
       }'
@@ -845,7 +856,7 @@ key_value() {
 }
 
 do_add_endpoint() {
-    local name="$1" url="$2" model="$3" key="$4" ca="$5" new rc=0 var other
+    local name="$1" url="$2" model="$3" key="$4" ca="$5" by="${6:-}" new rc=0 var other
     FILES_CHANGED=0
     var="$(endpoint_key_var "$name")"
     other="$(current_endpoints | jq -r --arg n "$name" --arg v "$var" '.[] | select(.name != $n and .key and (("EASY_CS_AI_KEY_" + (.name | ascii_upcase | gsub("[.-]"; "_"))) == $v)) | .name' | head -n 1)"
@@ -867,9 +878,9 @@ do_add_endpoint() {
     else
         drop_file "$(endpoint_ca_file "$name")"
     fi
-    new="$(current_endpoints | jq -c --arg n "$name" --arg u "$url" --arg m "$model" --argjson k "$([[ -n "$key" ]] && printf true || printf false)" --argjson c "$([[ -n "$ca" ]] && printf true || printf false)" '
+    new="$(current_endpoints | jq -c --arg n "$name" --arg u "$url" --arg m "$model" --argjson k "$([[ -n "$key" ]] && printf true || printf false)" --argjson c "$([[ -n "$ca" ]] && printf true || printf false)" --arg by "$by" '
         (map(select(.name != $n))) + [{ name: $n, url: $u } + (if $m != "" then { model: $m } else {} end)
-            + (if $k then { key: true } else {} end) + (if $c then { ca: true } else {} end)]')"
+            + (if $k then { key: true } else {} end) + (if $c then { ca: true } else {} end) + (if $by != "" then { created_by: $by } else {} end)]')"
     rebuild_bundle "$new"
     apply_endpoints "$new"
     write_endpoints_state "$new"
@@ -882,6 +893,9 @@ cmd_add_endpoint() {
     check_endpoint_name "${POSITIONAL[0]:-}"
     check_endpoint_url "${POSITIONAL[1]:-}"
     check_endpoint_model "$ENDPOINT_MODEL"
+    if [[ -n "$ENDPOINT_CREATED_BY" && ! "$ENDPOINT_CREATED_BY" =~ ^[a-z][a-z0-9-]*$ ]]; then
+        die "$EXIT_USAGE" "invalid --created-by '$ENDPOINT_CREATED_BY' (lowercase letters, digits and -)"
+    fi
     if [[ -n "$ENDPOINT_CA_FILE" ]]; then
         [[ -r "$ENDPOINT_CA_FILE" ]] || die "$EXIT_USAGE" "certificate not readable: $ENDPOINT_CA_FILE"
         openssl x509 -in "$ENDPOINT_CA_FILE" -noout >/dev/null 2>&1 || die "$EXIT_USAGE" "$ENDPOINT_CA_FILE is not a PEM certificate"
@@ -898,7 +912,7 @@ cmd_add_endpoint() {
         return 0
     fi
     with_component_lock "$TYPE" "$NAME" add-endpoint run_logged add-endpoint do_add_endpoint \
-        "${POSITIONAL[0]}" "${POSITIONAL[1]}" "$ENDPOINT_MODEL" "$key" "$ca"
+        "${POSITIONAL[0]}" "${POSITIONAL[1]}" "$ENDPOINT_MODEL" "$key" "$ca" "$ENDPOINT_CREATED_BY"
 }
 
 do_remove_endpoint() {
@@ -922,6 +936,12 @@ cmd_remove_endpoint() {
         return 0
     fi
     with_component_lock "$TYPE" "$NAME" remove-endpoint run_logged remove-endpoint do_remove_endpoint "${POSITIONAL[0]}"
+}
+
+# list-endpoints: the endpoints of the state as JSON, with the key and the certificate as flags only.
+cmd_list_endpoints() {
+    require_installed
+    current_endpoints | jq -c 'map({name, url, model: (.model // null), created_by: (.created_by // null)})'
 }
 
 # --- main ---------------------------------------------------------------------------
@@ -954,6 +974,7 @@ main() {
     status) cmd_status ;;
     add-endpoint) cmd_add_endpoint ;;
     remove-endpoint) cmd_remove_endpoint ;;
+    list-endpoints) cmd_list_endpoints ;;
     esac
 }
 
