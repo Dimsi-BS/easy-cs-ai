@@ -6,6 +6,7 @@ This directory contains design decisions and write-ups about the project, comple
 
 ## Contents
 
+- [Release candidate 4](rc4.md) — what is stabilized for a local AI on several VMs (first install by scripts, maintenance by hand), the work left and the exit criteria (proposed)
 - [CLI commands](cli-commands.md) — the planned `easy-cs-ai` command reference
 - [Decision: scripting language](decision-scripting-language.md) — bash (+ `jq`), conventions and when to revisit
 - [Decision: packaging and entry point](decision-packaging.md) — single CLI distributed as tarball, `.deb` and `.rpm`; snap dropped
