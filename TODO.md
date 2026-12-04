@@ -30,7 +30,7 @@ Unit-tested with fake components, and run for real by `tests/integration/multi-v
 The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). Two specifications to write and get approved before any code:
 
 - [ ] **The copy of the link file removed by the link script** at the end of a run, unless the administrator asks to keep it ([rc4](docs/rc4.md#specifications-to-write-first)): changes the behaviour of the follow-up scripts above.
-- [ ] **The update of a package on a running stack**: scripts or `apply` run again, models, accounts and data kept ([rc4](docs/rc4.md#specifications-to-write-first)).
+- [ ] **The update of a package on a running stack**: scripts or `apply` run again, models, accounts and data kept. Specified in [docs/spec-update.md](docs/spec-update.md) (proposed, awaiting approval), not implemented: no downgrade by an old install script, `unchanged` / `upgraded` statuses of `apply`, the `update` step of the integration scenarios.
 
 ## Components
 
