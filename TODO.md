@@ -32,6 +32,13 @@ Specified as a proposal, nothing written ([spec: several VMs](docs/spec-multi-vm
 - [ ] **`next_steps` as objects** (`id`, `vm_ref`, `script`, `link`, `text`) naming the scripts and the link file instead of commands ([spec](docs/spec-multi-vm.md#the-next-steps-as-objects)).
 - [ ] **Open questions** to settle with the first real use: how the link file travels between VMs, which address the URL uses, the path and lifetime of the file, the size of the user-data ([spec: several VMs](docs/spec-multi-vm.md#open-questions)).
 
+## Release candidate 4
+
+The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). Two specifications to write and get approved before any code:
+
+- [ ] **The copy of the link file removed by the link script** at the end of a run, unless the administrator asks to keep it ([rc4](docs/rc4.md#specifications-to-write-first)): changes the behaviour of the follow-up scripts above.
+- [ ] **The update of a package on a running stack**: scripts or `apply` run again, models, accounts and data kept ([rc4](docs/rc4.md#specifications-to-write-first)).
+
 ## Components
 
 - [ ] **AnythingLLM** as a second chat interface: [ranking](docs/decision-integration-order.md) `proposed`, not integrated.
