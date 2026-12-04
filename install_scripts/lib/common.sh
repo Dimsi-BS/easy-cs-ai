@@ -675,6 +675,32 @@ defaults_set() {
 
 # --- Platform and component preconditions ------------------------------------
 
+# Releases the scripts are written for (README, "Supported distributions"). Only
+# Ubuntu 24.04 has been run for real; Debian 12 and 13 are targeted, see tests/README.md.
+readonly SUPPORTED_DEBIAN_RELEASES=" 12 13 "
+readonly SUPPORTED_UBUNTU_RELEASES=" 24.04 "
+
+# platform_release_note <os-release-file>: log a warning when the release is not one
+# the scripts target (an older or newer one, a testing or unstable Debian, a
+# derivative). Never fails: the platform check is what refuses a distribution.
+platform_release_note() {
+    local file="$1" id version
+    [[ -r "$file" ]] || return 0
+    id="$(sed -n 's/^ID=//p' "$file" | tr -d '"')"
+    version="$(sed -n 's/^VERSION_ID=//p' "$file" | tr -d '"')"
+    case "$id" in
+    debian)
+        [[ "$SUPPORTED_DEBIAN_RELEASES" == *" $version "* && -n "$version" ]] ||
+            log_warn "Debian ${version:-testing/unstable} is not a targeted release (Debian 12 and 13 are), continuing"
+        ;;
+    ubuntu)
+        [[ "$SUPPORTED_UBUNTU_RELEASES" == *" $version "* && -n "$version" ]] ||
+            log_warn "Ubuntu ${version:-unknown} is not a targeted release (Ubuntu 24.04 is), continuing"
+        ;;
+    *) log_warn "'$id' is a derivative of Debian or Ubuntu, not a targeted distribution, continuing" ;;
+    esac
+}
+
 # require_platform: exit 3 unless running on Debian/Ubuntu (or derived), on
 # x86_64 or aarch64, with systemd as init (spec-script-contract.md,
 # "Platform"). Skipped in test mode.
@@ -692,6 +718,7 @@ require_platform() {
     *" debian "* | *" ubuntu "*) ;;
     *) die "$EXIT_UNSUPPORTED" "unsupported distribution '${id:-unknown}': Debian or Ubuntu expected" ;;
     esac
+    platform_release_note /etc/os-release
     case "$(uname -m)" in
     x86_64 | aarch64) ;;
     *) die "$EXIT_UNSUPPORTED" "unsupported architecture '$(uname -m)': x86_64 or aarch64 expected" ;;

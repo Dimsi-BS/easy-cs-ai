@@ -116,6 +116,19 @@ fake_host() {
     printf 'MemTotal:        8192000 kB\nMemFree: 1 kB\n' >"$EASY_CS_AI_ROOT/proc/meminfo"
 }
 
+@test "host --json on Debian 12 reports an ID with no ID_LIKE" {
+    fake_host
+    printf 'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+VERSION_ID="12"
+VERSION_CODENAME=bookworm
+ID=debian
+' >"$EASY_CS_AI_ROOT/etc/os-release"
+    cli host --json
+    [ "$status" -eq 0 ]
+    run jq -c '[.platform.id, .platform.id_like, .platform.version]' <<<"$output"
+    [ "$output" = '["debian",null,"12"]' ]
+}
+
 @test "host --json reports the facts it can read" {
     fake_host
     cli host --json

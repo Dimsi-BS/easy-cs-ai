@@ -2,7 +2,7 @@
 
 This project is a toolbox that wraps the best open-source AI tools available out there.
 
-> **Status: early development.** Ollama, llmfit, nginx (self-signed certificate) and LibreChat install, run and uninstall on an Ubuntu 24.04 VM (see [tests](tests/README.md#integration-tests-on-a-vm)), through the CLI (`status`, `install`, `uninstall`, `add`, `remove`, `apply`, `config edit`, `script`) and the VM script generator. vLLM and AnythingLLM are not integrated yet, Debian, a GPU, and the `provided` and Let's Encrypt certificates are untested, and the `.deb`/`.rpm` release workflow has not been run yet. See [Roadmap](#roadmap) for what's built vs. planned.
+> **Status: early development.** Ollama, llmfit, nginx (self-signed certificate) and LibreChat install, run and uninstall on an Ubuntu 24.04 VM (see [tests](tests/README.md#integration-tests-on-a-vm)), through the CLI (`status`, `install`, `uninstall`, `add`, `remove`, `apply`, `config edit`, `script`) and the VM script generator. vLLM and AnythingLLM are not integrated yet, Debian 12 and 13 are targeted and unit-tested but have not been run on a machine (see [supported distributions](#supported-distributions)), a GPU, and the `provided` and Let's Encrypt certificates are untested, and the `.deb`/`.rpm` release workflow has not been run yet. See [Roadmap](#roadmap) for what's built vs. planned.
 
 Built on [Ollama](https://ollama.com), [LibreChat](https://www.librechat.ai), [llmfit](https://github.com/AlexsJones/llmfit) and [nginx](https://nginx.org), with [FerretDB](https://www.ferretdb.com) on [PostgreSQL](https://www.postgresql.org) for LibreChat's data, run by [Docker](https://www.docker.com). [jq](https://jqlang.org) is a dependency of the CLI; it is packaged with [nfpm](https://nfpm.goreleaser.com) and tested with [bats](https://github.com/bats-core/bats-core) and [ShellCheck](https://www.shellcheck.net). This project only wraps existing open-source tools, each installed from its own source and kept under its own licence; more are credited here as they are integrated.
 
@@ -18,7 +18,7 @@ Generate customized install scripts for your local server or your VMs (Virtual M
 
 What works today (tested on a throw-away Ubuntu 24.04 VM, CPU only): installing an inference engine (Ollama), the HTTPS and API key reverse proxy (nginx, self-signed certificate), a chat interface (LibreChat) and a first model, then using them. vLLM and AnythingLLM are not integrated yet.
 
-You need an Ubuntu 24.04 machine (a VM is ideal), root access, internet access, and about 10 GB of disk and 6 GB of RAM for the default model.
+You need an Ubuntu 24.04 machine (a VM is ideal; Debian 12 or 13 is targeted too, but not run yet, see [supported distributions](#supported-distributions)), root access, internet access, and about 10 GB of disk and 6 GB of RAM for the default model.
 
 **1. Install the CLI** from the [releases](https://github.com/Dimsi-BS/easy-cs-ai/releases) (a version marked *Pre-release* is a test version; check the exact version there):
 
@@ -61,7 +61,18 @@ An AI agent with a shell can drive all of this for you: `easy-cs-ai guide` tells
 
 ## Requirements
 
-Targeting Ubuntu/Debian, primarily for provisioning fleets of VMs sized with just the necessary resources. Other Linux distributions (`.rpm`, or the tarball with `bash` and `curl`) may work but are not a design target yet. Scripts are written in bash, see [docs/decision-scripting-language](docs/decision-scripting-language.md). Other design choices are listed in [docs](docs/README.md).
+Targeting Ubuntu/Debian (see [supported distributions](#supported-distributions)), primarily for provisioning fleets of VMs sized with just the necessary resources. Other Linux distributions (`.rpm`, or the tarball with `bash` and `curl`) may work but are not a design target yet. Scripts are written in bash, see [docs/decision-scripting-language](docs/decision-scripting-language.md). Other design choices are listed in [docs](docs/README.md).
+
+### Supported distributions
+
+| Distribution | Unit tests (bats, `EASY_CS_AI_ROOT` mode) | Run on a real VM |
+| --- | --- | --- |
+| Ubuntu 24.04 | yes | **yes**: the whole life of the default stack, CPU only |
+| Debian 12 (bookworm) | yes: detection, Docker's `debian` repository and codename | **no**: scenario written ([tests/integration/debian.sh](tests/integration/debian.sh)), never run |
+| Debian 13 (trixie) | yes, as Debian 12 | **no**: same scenario, never run |
+| Other releases (Ubuntu 22.04, Debian 11, testing/unstable) and derivatives (Mint, Raspberry Pi OS…) | detection only | no: the script logs a warning and goes on; Docker's repository needs a release codename, so testing and unstable are refused |
+
+Required on any of them: systemd as init, `x86_64` or `aarch64`, root, internet. "Targeted" means the scripts have nothing specific to Ubuntu left (Docker's repository, the codename and the signing key follow `/etc/os-release`; packages have the same names), not that a Debian has been seen working. One difference to know about: Debian 12 ships `jq` 1.6 where Ubuntu 24.04 has 1.7; the scripts use no 1.7-only construct that was found by reading them, but they have not been run against 1.6. Other distributions (the `.rpm`, the tarball) are not supported by the install scripts.
 
 ## Architecture
 

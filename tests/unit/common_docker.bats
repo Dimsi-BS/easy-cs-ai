@@ -68,6 +68,32 @@ fake_docker() {
     [[ "$output" == *"https://download.docker.com/linux/debian bookworm stable" ]]
 }
 
+@test "ensure_docker on Debian 13 uses the trixie repository, with os-release as Debian writes it" {
+    os_release 'PRETTY_NAME="Debian GNU/Linux 13 (trixie)"' 'VERSION_ID="13"' 'VERSION_CODENAME=trixie' 'ID=debian'
+    sh "ensure_docker"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"(debian trixie"* ]]
+    run cat "$LIST"
+    [[ "$output" == *"https://download.docker.com/linux/debian trixie stable" ]]
+}
+
+@test "ensure_docker on Debian does not use UBUNTU_CODENAME and installs the same four packages" {
+    os_release 'ID=debian' 'VERSION_ID="12"' 'VERSION_CODENAME=bookworm' 'UBUNTU_CODENAME=noble'
+    sh "ensure_docker"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"would install packages: docker-ce docker-ce-cli containerd.io docker-compose-plugin"* ]]
+    run cat "$LIST"
+    [[ "$output" == *"linux/debian bookworm stable" ]]
+}
+
+@test "ensure_docker follows Debian for a derivative of Debian only (Raspberry Pi OS)" {
+    os_release 'ID=raspbian' 'ID_LIKE=debian' 'VERSION_CODENAME=bookworm'
+    sh "ensure_docker"
+    [ "$status" -eq 0 ]
+    run cat "$LIST"
+    [[ "$output" == *"linux/debian bookworm stable" ]]
+}
+
 @test "ensure_docker follows the parent of a derivative: Ubuntu codename, not the derivative's" {
     os_release 'ID=linuxmint' 'ID_LIKE="ubuntu debian"' 'VERSION_CODENAME=wilma' 'UBUNTU_CODENAME=noble'
     sh "ensure_docker"

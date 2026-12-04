@@ -77,6 +77,14 @@ With assertions (`ok` / `FAIL`, exit 1 if anything fails):
 
 It leaves all three machines empty, unless `--keep` or a failure. It takes about an hour the first time (three images, Docker, Ollama, the model and, twice, the three images of LibreChat) and 20 minutes when everything is cached.
 
+## The same scenario on Debian: `debian.sh` (written, not run)
+
+```text
+tests/integration/debian.sh [12|13] [--keep]
+```
+
+`lifecycle.sh` on a VM made from the Debian 12 (default) or 13 cloud image (`ECSAI_VM_DISTRO=debian-12|debian-13`, which `vm.sh` reads; the VM is named `ecsai-debian-<release>`). Debian publishes SHA512SUMS, `vm.sh` checks whichever sum the distribution publishes (`ECSAI_VM_IMAGE_BASE`, `_FILE` and `_SUMS` replace the image of the preset). The assertions are those of `lifecycle.sh`, which also checks that the VM is the distribution asked for and that Docker's apt source points to its repository. **It has never been run**: expect to correct it the first time (image URLs, a missing package in the cloud image, a timing).
+
 ## What it does not cover
 
-Debian, the `provided` and `letsencrypt` certificates, a GPU, vLLM, an install killed by a signal in the middle of a phase, and a chat in a browser (the browser of a developer machine refuses the self-signed certificate; the API-level chat is checked instead), and, in the several-VM scenario, a conversation sent through LibreChat itself (the call of its api container to the engine is checked, not its chat route), an address of the engine VM that changes after the install, and a name of the engine VM that a DNS resolves (the test uses the address of the VM, which its certificate covers).
+Debian (written, not run, see above), the `provided` and `letsencrypt` certificates, a GPU, vLLM, an install killed by a signal in the middle of a phase, and a chat in a browser (the browser of a developer machine refuses the self-signed certificate; the API-level chat is checked instead), and, in the several-VM scenario, a conversation sent through LibreChat itself (the call of its api container to the engine is checked, not its chat route), an address of the engine VM that changes after the install, and a name of the engine VM that a DNS resolves (the test uses the address of the VM, which its certificate covers).
