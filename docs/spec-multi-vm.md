@@ -182,7 +182,7 @@ The engine VM writes it at the end of its install script, **only when at least o
 
 - **Content** (JSON, `schema_version` 1): `vm` (the name of the VM, `null` for a lone VM with no name), `written` (ISO 8601 UTC), `api_key`, `proxy` (`port`, `server_name` as installed, `certificate` as PEM, `certificate_names`), `generation` (the identifier of the generation of the script that wrote it), `links`, the links that leave the VM as the generator embedded them (each: `model` as `{ engine, model }`, the component and the model **as the configuration names them**, `to` as `{ vm, component }` of the chat interface, and `endpoint`), and `models`, one entry per model named by a link, with the same `engine` and `model` and what the proxy resolved for it: `name` (its upstream, `ollama-llama3.2-3b`) and `url` (what `list-upstreams` gives). The generator knows no naming rule of the proxy: `export-link` finds the upstream of each `{ engine, model }` in the state. It is the data that steps 2 and 4 of the commands read by hand today.
 - **Where and how**: `/var/lib/easy-cs-ai/link-<vm>.json` (`link.json` for a lone VM with no name), owner root, mode `0600`, written **atomically** (a temporary file, then a rename) and **last**, after `apply` has succeeded: **the presence of the file means that phase 1 of the engine VM has finished**. A failed or interrupted install leaves no file, or the previous one. A re-run rewrites it, with the current key and certificate.
-- **It is a secret like the others of the VM** ([Secrets](spec-script-contract.md#secrets)): recorded in the state `secrets` of the proxy, kept by `uninstall` and removed with `--purge`, never logged, never in `--dry-run`, never generated. The key only moves when the administrator moves the file.
+- **It is a secret like the others of the VM** ([Secrets](spec-script-contract.md#secrets)): recorded in the state `secrets` and `files` of the proxy, so that `uninstall` removes it with the API key it holds (the proxy removes its own key at uninstall), never logged, never in `--dry-run`, never generated. The key only moves when the administrator moves the file.
 
 ### The link script
 
@@ -355,7 +355,7 @@ The order is that of the file: `run-install`, then for each engine VM its `allow
 
 ### `proxy nginx export-link`
 
-**Proposed, not implemented.** Writes the [link file](#the-link-file) of the VM:
+**Implemented** (`install_scripts/proxy/nginx.sh`, tests in `tests/unit/nginx.bats`). Writes the [link file](#the-link-file) of the VM:
 
 ```text
 component proxy nginx export-link [<path>] [--vm <name>] [--generation <id>] [--links <path|->]
@@ -364,7 +364,7 @@ component proxy nginx export-link [<path>] [--vm <name>] [--generation <id>] [--
 - Reads what the proxy already knows: the upstreams (as `list-upstreams` does, with the engine and the model of each), the API key (as `show-key`), the certificate and `certificate_names` (as `status`), the port and the server name of the install. Writes them as the JSON document of the link file, restricted to the models named by `--links` (a JSON array of the links that leave the VM, each with `model` as `{ engine, model }`, `to` and `endpoint`, read from a file or from stdin, and copied as `links`); without `--links`, every upstream and no `links`, which is what a person typing the action gets. Written at `<path>` (default `/var/lib/easy-cs-ai/link-<vm>.json`, the `<vm>` being the `--vm` given by the install script, which has the name in its header, and no `<vm>` part and no `--vm` for a lone VM with no name; `--generation` is the identifier written in the file), owner root, mode `0600`, **atomically**.
 - Needs root (it reads the key). **Prints no secret** on stdout or stderr: it prints the path it wrote. `show-key` stays the only action that prints a secret.
 - Exit 4 when the proxy is not installed or fronts no model (nothing to publish: the install script then writes no file). Idempotent: a second call rewrites the same file.
-- The path goes in the state `secrets` of the proxy: kept by `uninstall`, removed with `--purge`, like the other secrets. It is an action of the type `proxy` ([contract](spec-script-contract.md#type-specific-actions)), declared in the `actions` of the `describe`, so another proxy component offers it too.
+- The path goes in the state `secrets` and `files` of the proxy: `uninstall` removes the file with the API key, which it also removes. The upstream of a model `{ engine, model }` is `<engine>-<slug of the model>`, the name `add` gives it (the slug of the CLI: lowercase, every character outside `[a-z0-9.-]` replaced by `-`), and `engine` is the implementation (`ollama`), so a model that the proxy does not front is exit 4. It is an action of the type `proxy` ([contract](spec-script-contract.md#type-specific-actions)), declared in the `actions` of the `describe`, so another proxy component offers it too.
 
 ### The certificate of the engine VM
 
