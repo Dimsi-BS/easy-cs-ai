@@ -20,8 +20,24 @@ To make that true, `script` writes, next to the post-install script of each VM, 
 
 | Script | Runs on | What it does | When it exists |
 | --- | --- | --- | --- |
-| **Post-install script** (`<output>-<vm>.<ext>`, as today) | each VM, once, as root (cloud-init or by hand) | Installs the package and runs `apply` on the slice of the VM. On an engine VM that holds a [steps link](spec-multi-vm.md#validation) it ends by writing the **link file** of the VM (see below) | Always |
-| **Link script** (`<output>-<vm>-link.<ext>`) | a chat-interface VM that shows models of other VMs, as root | Takes the link files of the engine VMs it shows models of, and connects each model with the `add-endpoint` action (URL, key and certificate read from the link file) | When the VM holds the chat interface of at least one steps link |
+| **Phase 1, install script** (`<stem>-1-install-<vm>.<ext>`) | each VM, once, as root (cloud-init or by hand) | Installs the package and runs `apply` on the slice of the VM. On an engine VM that holds a [steps link](spec-multi-vm.md#validation) it ends by writing the **link file** of the VM (see below) | Always. The VMs are independent at this phase: any order, in parallel |
+| **Phase 2, link script** (`<stem>-2-link-<vm>.<ext>`) | a chat-interface VM that shows models of other VMs, as root | Takes the link files of the engine VMs it shows models of, and connects each model with the `add-endpoint` action (URL, key and certificate read from the link file) | **Only when there is something to do that depends on phase 1**: the VM holds the chat interface of at least one steps link. No phase 2 is invented for a VM without such a dependency (an engine VM, a stack on one VM, VMs that work apart) |
+
+### Names
+
+`script` names a script `<stem>-1-install-<vm>.<ext>` (phase 1) or `<stem>-2-link-<vm>.<ext>` (phase 2), with `<stem>.<ext>` the `--output` path (default `./easy-cs-ai.sh`, so `easy-cs-ai-1-install-engine.sh`):
+
+```text
+easy-cs-ai-1-install-engine.sh
+easy-cs-ai-1-install-web.sh
+easy-cs-ai-2-link-web.sh
+```
+
+- **The phase comes first, then the VM.** The files sort in the order they are run: all of phase 1 (any order between VMs), then phase 2. A VM name may contain dashes (`vm-1`), so it goes last, where it cannot be mistaken for a phase. A lone VM with no name has no `-<vm>` part (`easy-cs-ai-1-install.sh`).
+- **The phase number is always in the name**, even when there is no phase 2, so adding a link to a configuration never renames the install scripts. It replaces the former `<stem>-vm-<name>` pattern, which is a change of the scripts the code writes today.
+- **`install` and `link`** name what the script does. A phase is a "phase" in this documentation, never a "step" (the next steps, `failed_step`) or a "stage" (packaging).
+- **The header** of each script says it, in addition to the `VM:` line: `Phase: 1 install` or `Phase: 2 link (run once phase 1 has finished on every VM it reads from)`.
+- **A phase 2 script checks its own prerequisites** and stops with a message that names the missing thing and the phase 1 script to run or re-run (a link file absent, a model it does not hold), rather than leaving the administrator to learn it from an obscure failure; the name and the header are an aid, the check is the guard.
 
 - **The link file** is what the engine VM gives to the VMs that show its models: for each model of a steps link, its name and the URL a client uses, plus the API key and the certificate of the proxy (and the names and addresses the certificate covers). It is **written at run time, on the engine VM**, by the post-install script (it reads what the proxy already knows: `list-upstreams`, `show-key`, `certificate_names`), mode `0600`, at a fixed path. It is **not generated**: the principle that [no secret travels through a generated script](spec-multi-vm.md#principles) is unchanged, the key is produced on the VM and only moves when the administrator moves the file.
 - **The administrator's part shrinks to two acts that are not commands of ours:** let the VMs reach one another (firewall, security group: it is the cloud's, no VM script can do it) and **copy the link file** of each engine VM to the chat-interface VM (any means: `scp`, the cloud's console, a shared volume), then run the link script on it with the file as argument.
@@ -46,7 +62,7 @@ The steps that were commands of the administrator are now:
 
 ## Consequences
 
-- `script` writes more files for a configuration with a steps link: one link script per chat-interface VM. They are written together with the post-install scripts, **all or nothing**, and the stale ones are listed like the others ([generator](spec-vm-generator.md#follow-up-scripts)).
+- `script` writes more files for a configuration with a steps link: one phase 2 link script per chat-interface VM, and nothing more when there is none. They are written together with the post-install scripts, **all or nothing**, and the stale ones are listed like the others ([generator](spec-vm-generator.md#follow-up-scripts)).
 - The [next steps](spec-multi-vm.md#next-steps) become short instructions that name the **scripts and the link file**, not commands. They are still computed by the validation; the file names are printed by `script`, which knows them, as the heading already is.
 - The post-install script of an engine VM has one more output (the link file) and `show-key` and `list-upstreams` get a caller that is not a person; they stay actions of the contract, and `show-key` stays the only action that prints a secret.
 - A program or an agent never types the commands either: `guide` tells it to hand the scripts and the instructions to the user ([rule 3 of the journey](spec-journey.md#rules)); the commands it may not run on its own ([`show-key` included](spec-journey.md#what-a-program-never-does-on-its-own)) are in the scripts, run by the user.
