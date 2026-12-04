@@ -23,13 +23,13 @@ The format of version 2 is implemented. The format allows more than the validati
 
 Unit-tested with fake components, and run for real by `tests/integration/multi-vm.sh` on three libvirt VMs (Ubuntu 24.04, 2026-12-04, 76 checks; the other scenarios were not run again for this change) ([spec: several VMs](docs/spec-multi-vm.md#follow-up-scripts), [decision](docs/decision-vm-generator.md)): `proxy nginx export-link`, `run-phase install|link`, a folder per generation (`easy-cs-ai-<date-time>/`) holding `easy-cs-ai-1-install-<vm>.sh` for every VM and `easy-cs-ai-2-link-<vm>.sh` for each VM that shows a model of another VM. What is left:
 
- [ ] **Open questions** to settle with the first real use: how the link file travels between VMs, which address the URL uses, the path and lifetime of the file, the size of the user-data ([spec: several VMs](docs/spec-multi-vm.md#open-questions)).
+ [ ] **Open questions** to settle with the first real use: which address the URL uses after the install (the re-run that renews the certificate, an address that changes), the stale link file ([spec: several VMs](docs/spec-multi-vm.md#open-questions)). How the file travels and the size of the user-data are closed as out of scope of rc4.
 
 ## Release candidate 4
 
 The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). Two specifications to write and get approved before any code:
 
-- [ ] **The copy of the link file removed by the link script** at the end of a run, unless the administrator asks to keep it ([rc4](docs/rc4.md#specifications-to-write-first)): changes the behaviour of the follow-up scripts above.
+- [ ] **The copy of the link file removed by the link script** at the end of a run that succeeded, unless `--keep-link-files` (replaces `--remove-link-files`); kept by a failed run. Specified in [the link script](docs/spec-multi-vm.md#the-link-script) (waiting for approval), with the tests, `--host` without DNS and `add-endpoint` without `--model` documented.
 - [ ] **The update of a package on a running stack**: scripts or `apply` run again, models, accounts and data kept ([rc4](docs/rc4.md#specifications-to-write-first)).
 
 ## Components
