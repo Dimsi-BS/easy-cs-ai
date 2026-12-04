@@ -132,6 +132,12 @@ expect "the script exits 0" 0 "$?"
 check "the four components are healthy" all_healthy
 expect "the model is listed" "$MODEL" "$(out 'sudo easy-cs-ai component engine ollama list-models' | jq -r '.[0].name')"
 expect "three containers run" 3 "$(out 'sudo docker ps -q | wc -l')"
+# the distribution the VM was made from (ECSAI_VM_DISTRO, as vm.sh reads it): the scripts must have taken
+# its own Docker repository, not Ubuntu's by default
+DISTRO="${ECSAI_VM_DISTRO:-ubuntu-24.04}"
+# shellcheck disable=SC2016 # expanded on the VM, not here
+expect "the VM runs $DISTRO" "${DISTRO%%-*} ${DISTRO#*-}" "$(out '. /etc/os-release; echo "$ID $VERSION_ID"')"
+expect "Docker's apt source is the repository of ${DISTRO%%-*}" 1     "$(out "grep -c 'download.docker.com/linux/${DISTRO%%-*} ' /etc/apt/sources.list.d/docker.list")"
 
 step "   the API is protected, the site is not"
 CERT=/etc/easy-cs-ai/nginx/server.crt
