@@ -32,6 +32,18 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 - [ ] **The copy of the link file removed by the link script** at the end of a run, unless the administrator asks to keep it ([rc4](docs/rc4.md#specifications-to-write-first)): changes the behaviour of the follow-up scripts above.
 - [ ] **The update of a package on a running stack**: scripts or `apply` run again, models, accounts and data kept ([rc4](docs/rc4.md#specifications-to-write-first)).
 
+## Maintenance by hand: gaps
+
+[docs/maintenance.md](docs/maintenance.md) documents what the commands do today. These are the tasks of [rc4](docs/rc4.md#4-update-and-maintenance-by-hand) that the commands do not make yet; each needs a specification before any code ([AGENTS.md](AGENTS.md)).
+
+- [ ] **Link a web VM again, with no new generation.** `run-phase link` needs a bundle that only `script` writes and refuses a link file of another generation; `add-endpoint` by hand needs the key and the certificate as two files. No command gives a web VM a new address, key or certificate of an engine VM: needed to **replace an engine VM**, to **rotate the API key** (the endpoints of other VMs keep the old key) and after a new `--server-name`.
+- [ ] **No command prints the certificate of an engine VM**: `show-key` prints the key, the certificate is only in the link file.
+- [ ] **Move a model from one engine VM to another.** `add` and `remove` act on the VM they run on: they link and unlink the chat interface of **that** VM. The endpoint of a web VM that shows the model is added and removed by hand there (`add-endpoint`, `remove-endpoint`) or by the link script of a new generation with `--prune`.
+- [ ] **No command generates a new API key**: a key is rotated by passing one with `--api-key-file` (an install again with none keeps the old one).
+- [ ] **Installing again resets the options it does not repeat** (a component installed with `--port 4000` and installed again with `--allow-registration false` goes back to its default port). Documented as a rule of the page and tested; to decide whether it is the wanted behaviour, since the other actions of the components do adopt the recorded options.
+- [ ] **The update of a package**: [specification to write](#release-candidate-4), the task of the page points to it and describes no sequence.
+- [ ] **Not tested**: the restart of the services after a change of the port or the bind of Ollama, the 401 of the old key after a rotation (both need a VM); the tasks of the page have not been run on a VM.
+
 ## Components
 
 - [ ] **AnythingLLM** as a second chat interface: [ranking](docs/decision-integration-order.md) `proposed`, not integrated.
