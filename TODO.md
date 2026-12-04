@@ -53,5 +53,5 @@ Specification only, nothing written ([spec: CloudStack](docs/spec-cloudstack.md)
 
 - [ ] **Topology page** (define, create, monitor) as a native section of the CloudStack UI, contributed to `apache/cloudstack`.
 - [ ] **Core in Rust**, a library with no input or output, built for Linux (the CLI) and WebAssembly (the page): reopens [decision: scripting language](docs/decision-scripting-language.md), proposed for this part only.
-- [ ] **Status document of the proxy** (use of the models: in use, idle, never used; requests, errors, latency), refreshed by a timer and served by the reverse proxy ([spec](docs/spec-cloudstack.md#the-status-document)).
+- [ ] **Publish the status document of the proxy**: the generator `lib/status-document.sh` exists; still to write in `nginx.sh` (once phases 1-2 have landed): access log format and rotation, the timer, `/easy-cs-ai/status.json`, the monitoring key and the origin option; `served` from a live `list-models` ([spec](docs/spec-cloudstack.md#the-status-document)).
 - [ ] **To verify against the CloudStack version targeted**: every statement about its API and UI plugin mechanism is from memory ([to verify](docs/spec-cloudstack.md#to-verify-on-cloudstack)); where a topology is saved and the monitoring key are open questions.
