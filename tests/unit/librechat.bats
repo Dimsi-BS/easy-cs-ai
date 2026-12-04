@@ -286,6 +286,15 @@ lc() { run --separate-stderr bash "$SCRIPT" "$@"; }
     grep -q 'nginx add-site librechat http://127.0.0.1:4000' "$CALLS"
 }
 
+@test "installing again with one option leaves the others at their default: the options to keep are given again" {
+    lc install --port 4000 --allow-registration false
+    lc install --allow-registration false
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.params.port' "$STATE/components/librechat.json")" = "3080" ]
+    lc install --port 4000 --allow-registration false
+    [ "$(jq -r '.params.port' "$STATE/components/librechat.json")" = "4000" ]
+}
+
 @test "a version other than the pinned one is pulled by tag, with a warning" {
     lc install --version 0.9.1
     [ "$status" -eq 0 ]
