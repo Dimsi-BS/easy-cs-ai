@@ -18,6 +18,52 @@ sh() { run bash -c "source '$LIB'; $1"; }
     [ "$status" -eq 0 ]
 }
 
+os_release() {
+    mkdir -p "$EASY_CS_AI_ROOT/etc"
+    printf '%s
+' "$@" >"$EASY_CS_AI_ROOT/etc/os-release"
+}
+
+@test "platform_release_note is silent on the targeted releases: Debian 12 and 13, Ubuntu 24.04" {
+    for rel in 'debian 12' 'debian 13' 'ubuntu 24.04'; do
+        os_release "ID=${rel% *}" "VERSION_ID=\"${rel#* }\""
+        sh "platform_release_note '$EASY_CS_AI_ROOT/etc/os-release'"
+        [ "$status" -eq 0 ]
+        [ -z "$output" ]
+    done
+}
+
+@test "platform_release_note warns, and does not fail, on a release outside the matrix" {
+    os_release 'ID=debian' 'VERSION_ID="11"'
+    sh "platform_release_note '$EASY_CS_AI_ROOT/etc/os-release'"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Debian 11 is not a targeted release (Debian 12 and 13 are)"* ]]
+    os_release 'ID=ubuntu' 'VERSION_ID="22.04"'
+    sh "platform_release_note '$EASY_CS_AI_ROOT/etc/os-release'"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Ubuntu 22.04 is not a targeted release (Ubuntu 24.04 is)"* ]]
+}
+
+@test "platform_release_note warns about a Debian without a version (testing, unstable)" {
+    os_release 'ID=debian'
+    sh "platform_release_note '$EASY_CS_AI_ROOT/etc/os-release'"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Debian testing/unstable is not a targeted release"* ]]
+}
+
+@test "platform_release_note warns about a derivative" {
+    os_release 'ID=raspbian' 'ID_LIKE=debian' 'VERSION_ID="12"'
+    sh "platform_release_note '$EASY_CS_AI_ROOT/etc/os-release'"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"'raspbian' is a derivative"* ]]
+}
+
+@test "platform_release_note does nothing when os-release is unreadable" {
+    sh "platform_release_note '$EASY_CS_AI_ROOT/etc/missing'"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
 @test "require_component exits 4 when the component is not installed" {
     sh "require_component ollama"
     [ "$status" -eq 4 ]
