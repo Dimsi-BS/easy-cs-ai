@@ -748,10 +748,11 @@ make_tls_proxy() {
 @test "install --json: one result document, the steps that ran, the logs stay on stderr" {
     cli install proxy prox --json
     [ "$status" -eq 0 ]
+    err="$stderr"
     one_document
     run jq -c '[.schema_version, .command, .ok, .exit, .failed_step, .message, (.steps | map("\(.step):\(.exit)")), .rollback_complete]' <<<"$output"
     [ "$output" = '[1,"install",true,0,null,null,["install proxy prox:0"],true]' ]
-    [[ "$stderr" == *"prox install runs"* ]]
+    [[ "$err" == *"prox install runs"* ]]
     installed prox
 }
 

@@ -87,10 +87,11 @@ llmfit() { run --separate-stderr bash "$SCRIPT" "$@"; }
 @test "install records the state: no service, no endpoint, the binary as a file" {
     llmfit install
     [ "$status" -eq 0 ]
+    err="$stderr"
     run jq -c '[.name, .type, .version, .default, .files, has("service"), has("endpoint")]' "$STATE/components/llmfit.json"
     [ "$output" = '["llmfit","provisioning","1.1.16",true,["/usr/local/bin/llmfit"],false,false]' ]
     [ ! -e "$STATE/pending/llmfit.json" ]
-    [[ "$stderr" == *"llmfit install start version=1.1.16"* ]]
+    [[ "$err" == *"llmfit install start version=1.1.16"* ]]
 }
 
 @test "install twice changes nothing; a new version updates the state" {
