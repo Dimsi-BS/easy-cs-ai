@@ -24,10 +24,10 @@ The format of version 2 is implemented. The format allows more than the validati
 
 Specified as a proposal, nothing written ([spec: several VMs](docs/spec-multi-vm.md#follow-up-scripts), [decision](docs/decision-vm-generator.md)): installing, up to the link between VMs, needs no `easy-cs-ai` command typed on a VM. The format of version 2 it relies on is implemented.
 
-- [ ] **Phase 1 install script writes the link file** on an engine VM that holds a link to another VM (URL of each model, API key, certificate, `0600`, run time only).
-- [ ] **Phase 2 link script** (`<stem>-2-link-<vm>.<ext>`), only for a VM that has something to do that depends on phase 1, with the check of its prerequisites.
+- [ ] **`proxy nginx export-link`** and the end of the phase 1 install script of an engine VM, which writes the link file (URL of each model, API key, certificate, `0600`, atomic, run time only) when its VM has a proxy that fronts a model ([spec](docs/spec-multi-vm.md#proxy-nginx-export-link)).
+- [ ] **Phase 2 link script** (`<stem>-2-link-<vm>.<ext> <link-file>...`), only for a VM that has something to do that depends on the phase 1 of another VM, with the check of its prerequisites, the choice of the host and `--host` / `--remove-link-files` ([spec](docs/spec-multi-vm.md#the-link-script)).
 - [ ] **New names of the scripts** (`<stem>-1-install-<vm>.<ext>`, default stem `easy-cs-ai`) and the `Phase:` header line: replaces `<stem>-vm-<name>`, so the tests that name the scripts change with it.
-- [ ] **`next_steps` and `script --json` for the follow-up scripts**: the steps name the scripts and the link file instead of commands.
+- [ ] **`next_steps` and `script --json` for the follow-up scripts**: the steps name the scripts and the link file instead of commands, and `scripts` entries gain `phase` and `kind`.
 - [ ] **Open questions** to settle with the first real use: how the link file travels between VMs, which address the URL uses, the path and lifetime of the file, the size of the user-data ([spec: several VMs](docs/spec-multi-vm.md#open-questions)).
 
 ## Components
