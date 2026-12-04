@@ -46,6 +46,7 @@ easy-cs-ai [global options] <command> [arguments…]
 | `config new` | The interactive session that **creates** a configuration and writes the configuration file. It writes no script |
 | `config edit <file>` | The interactive session that **edits** a configuration and writes the configuration file. It writes no script |
 | `script <file> [--output <path>] [package options…]` | Generate the parameterless VM post-install script from a configuration, one per VM when it names several. It never prompts |
+| `run-phase <install\|link> <bundle> …` | **Proposed, for the generated scripts, not for daily use**: run one phase of the scripts of a VM as a sequence of the other commands, see [`run-phase`](#run-phase) |
 | `catalog`, `host`, `config validate`, `config schema`, `guide` | Read-only discovery and validation for a person as well as for a program or an AI agent, see [spec: capabilities](spec-capabilities.md) |
 | `exec <type> <name> <command> [arguments…]` | Run the component's own program (`ollama`, `nginx`…) aimed at the instance installed by easy-cs-ai (its address, its Compose file), the tool's arguments untouched, see [Native tool commands](#native-tool-commands) |
 | `component [<type>]` | List the component types and their components, or the components of one type, see [Dispatch](#dispatch) |
@@ -415,8 +416,26 @@ easy-cs-ai script <file> [--output <path>] [--package-url <url>] [--package-vers
 Generates the layer 3 scripts from a [configuration](spec-config.md): **one per VM** of the file (one for a file of one VM, see [spec: several VMs](spec-multi-vm.md)), each named `<output>-<vm>.<extension>` (a lone VM with no name: exactly `<output>`, no `VM:` line in the header). It **never prompts**: `<file>` is required and must be complete, the validation is the one of `config validate --target fresh` and an invalid file is exit 2. The summary is printed on stderr and not asked for confirmation. The [package source](spec-vm-generator.md#package-source) comes from its own options. There is no script for layer 1: the CLI chains components with `apply`.
 
 - Without `<file>`, `script` is a usage error (exit 2) whose message points to `easy-cs-ai config new`, which creates the file.
+- **Proposed:** `--output <dir>` is the parent folder (default `.`); each run writes a new folder `easy-cs-ai-<date-time>` with all the scripts (`easy-cs-ai-1-install-<vm>.sh`, `easy-cs-ai-2-link-<vm>.sh`), never overwriting an earlier generation ([the names](spec-multi-vm.md#names)).
 - The scripts are written together, all or nothing, and the next steps are printed (step 1 always, the steps of a link when one goes to a chat interface of another VM; see [spec: several VMs](spec-multi-vm.md#next-steps)).
+- **Proposed:** for such a link `script` also writes a phase 2 link script per chat-interface VM (`easy-cs-ai-2-link-<vm>.sh`, the install scripts becoming `easy-cs-ai-1-install-<vm>.sh`, in a new folder per generation, see [the names](spec-multi-vm.md#names)), and none for a VM with nothing that depends on phase 1, so that no `easy-cs-ai` command has to be typed on a VM ([follow-up scripts](spec-multi-vm.md#follow-up-scripts)); `--json` would list it in its own entry, to specify with the implementation.
 - `--json` prints the document of `config validate --target fresh --json` extended with the `script` entry (`scripts`, one entry per VM, and `next_steps`), see [spec: capabilities](spec-capabilities.md#commands).
+
+## `run-phase`
+
+**Proposed, not implemented.** A command for the **generated scripts**, not for daily use by a person or an agent: it runs one phase of the scripts of a VM as a sequence of the other commands, so that the generated script stays minimal (the user-data limit, [spec: VM script generator](spec-vm-generator.md#generated-script)) and the logic is in the package, tested, instead of in generated bash. It is not atomic like `install` or `add`, and it is not a shortcut to type: a human has the commands it runs.
+
+```text
+easy-cs-ai run-phase install <bundle> [--dry-run] [--json]
+easy-cs-ai run-phase link <bundle> [--host <engine-vm>=<host>]... [--prune] [--remove-link-files] [--dry-run] [--json] <link-file>...
+```
+
+- **The name** is the phase of the scripts (`easy-cs-ai-1-install-<vm>.sh` calls `run-phase install`, `easy-cs-ai-2-link-<vm>.sh` calls `run-phase link`, see [the names](spec-multi-vm.md#names)).
+- **The bundle** (`schema_version` 1, another version is exit 2) is a JSON file that the generated script writes from its embedded block (a quoted heredoc, mode `0600`, owner root, removed when the command ends): `schema_version`, `generation`, `vm` (the name, `null` for a lone VM with no name) and, for `install`, the `slice` of the VM and the `links` that leave it; for `link`, the `links` that arrive on it (the engine VM, the engine and the model, the chat-interface component and the endpoint name). It holds no secret and no address.
+- **`run-phase install`** runs `apply` on the slice and, once it has succeeded, if a link leaves the VM, [`component proxy nginx export-link`](spec-multi-vm.md#proxy-nginx-export-link) with `--vm`, `--generation` and the links. If `apply` fails, no link file is written and the exit code is that of the failing step, as for `apply`. If `apply` succeeds and `export-link` fails, the exit code is **1** and the message says that the VM is installed and the link file is **not** written, and to run the script again: a re-run lets `apply` converge (nothing to change) and tries the export again, so the absence of the file always means that the phase 1 of the VM is not finished.
+- **`run-phase link`** is the [link script](spec-multi-vm.md#the-link-script) as a command: the prerequisites, the generation check, the choice of the host, `add-endpoint` for each model, `--prune`, `--remove-link-files`, with the same exit codes (0, 1, 2, 4).
+- Needs root. It takes **no lock of its own**: each command it runs (`apply`, `export-link`, `add-endpoint`) takes its usual lock and is journaled as usual, so the sequence is not atomic. It prints no secret, and `--json` gives the [result document](spec-capabilities.md#result-of-the-changing-commands) of the changing commands, with the steps it ran (`apply`, `export-link`, `add-endpoint`…), their exit codes and `failed_step`.
+- It appears in the help and in the tree of commands apart from the others, marked **used by the generated scripts**; an unknown phase is a usage error (exit 2).
 
 ## The former `generate`
 
