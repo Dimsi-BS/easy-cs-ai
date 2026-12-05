@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, for the developer to settle ([TODO](../TODO.md#maintenance-by-hand-gaps)). Nothing is implemented; the code to write if the recommendation is accepted is small and listed at the end.
+**Status:** option **C** chosen by the developer on 2026-12-05, to confirm by approving the document; was: proposed, for the developer to settle ([TODO](../TODO.md#maintenance-by-hand-gaps)). Nothing is implemented; the code to write if the recommendation is accepted is small and listed at the end.
 
 ## Question
 
