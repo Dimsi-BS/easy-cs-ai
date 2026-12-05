@@ -28,7 +28,7 @@ Merges are squash merges, so a merged branch is not an ancestor of `main` and `g
 2. `git diff origin/main <branch>` must be empty. If not, keep the branch and report what is missing.
 3. Only then remove the worktree (`git worktree remove .worktrees/<name>`) and delete the remote branch (`git push origin --delete <branch>`).
 
-Once a pull request is merged, also update the main checkout (the repository's primary working directory, where `main` is checked out) so that it does not stay behind `origin/main`: from that directory, run `git fetch --all --prune` then `git merge --ff-only origin/main`. If the fast-forward fails or the checkout has uncommitted changes, do not force it: report it to the developer.
+Once a pull request is merged, also update the main checkout (the repository's primary working directory, where `main` is checked out) so that it does not stay behind `origin/main`. This keeps AGENTS.md up to date in the place where agents and contributors actually read it: a stale checkout would serve outdated rules. From that directory, run `git fetch --all --prune` then `git merge --ff-only origin/main`. If the fast-forward fails or the checkout has uncommitted changes, do not force it: report it to the developer.
 
 ## Reporting
 
