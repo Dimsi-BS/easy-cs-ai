@@ -56,6 +56,8 @@ source "$EASY_CS_AI_LIB/cli-apply.sh"
 source "$EASY_CS_AI_LIB/cli-ai.sh"
 # shellcheck source=../../install_scripts/lib/cli-phase.sh
 source "$EASY_CS_AI_LIB/cli-phase.sh"
+# shellcheck source=../../install_scripts/lib/cli-relink.sh
+source "$EASY_CS_AI_LIB/cli-relink.sh"
 
 DRY=0
 GFLAGS=()
@@ -122,6 +124,7 @@ print_tree() {
     tree_row 1 "$V" "$L" 'schema' 'the format, as a JSON Schema'
     tree_row 0 '' "$T" 'script <file> [--output <path>] [package options]' 'VM post-install scripts from a file'
     tree_row 0 '' "$T" 'run-phase <install|link> <bundle> [link-file...]' 'used by the generated scripts'
+    tree_row 0 '' "$T" 'relink <link-file>... [--host <vm>=<host>]' 'repoint a web VM to an engine VM again'
     tree_row 0 '' "$T" 'component' 'the types and their components'
     last_type="${TYPES[${#TYPES[@]} - 1]}"
     for t in "${TYPES[@]}"; do
@@ -675,7 +678,7 @@ main() {
     local command="$1" a rest=()
     shift
     case "$command" in
-    status | add | remove | apply | config | script | catalog | host | guide | run-phase)
+    status | add | remove | apply | config | script | catalog | host | guide | run-phase | relink)
         # the general options are also accepted after these commands
         for a in "$@"; do
             case "$a" in
@@ -715,6 +718,7 @@ main() {
         ;;
     exec) cmd_exec "$@" ;;
     run-phase) changing run-phase cmd_run_phase "$@" ;;
+    relink) changing relink cmd_relink "$@" ;;
     script) hand_over script.sh "$@" ;;
     catalog) cmd_catalog "$@" ;;
     host) cmd_host "$@" ;;

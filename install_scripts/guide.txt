@@ -73,6 +73,6 @@ Procedure
     "failed_step"; a second apply resumes where it stopped, do not retry blindly.
     A failed script says what to do (journalctl -t easy-cs-ai, run it again once fixed): pass it on.
  9. Never run uninstall, remove, apply --prune, --purge, `exec` or
-    `component proxy nginx show-key` or `export-link` on your own initiative:
+    `component proxy nginx show-key`, `export-link` or `relink` on your own initiative:
     exec runs any command of a component's program, aimed at the installed instance,
     outside the state, the lock and the journal.

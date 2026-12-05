@@ -619,7 +619,7 @@ cmd_guide() {
 PLAN_ONLY=0
 
 record_step() {
-    [[ -z "${EASY_CS_AI_STEPS_FILE:-}" ]] || printf '%s\t%s\n' "$1" "$2" >>"$EASY_CS_AI_STEPS_FILE"
+    [[ -z "${EASY_CS_AI_STEPS_FILE:-}" ]] || printf '%s\t%s%s\n' "$1" "$2" "${3:+$'\t'$3}" >>"$EASY_CS_AI_STEPS_FILE"
 }
 
 # run_with_result <command> <function> <args…>: with --json, run the function and
@@ -643,7 +643,7 @@ run_with_result() {
         doc="$(jq -Rnc --argjson sv "$AI_SCHEMA_VERSION" --arg c "$command" --argjson exit "$rc" --rawfile steps "$steps" '
             [inputs | select(startswith("[ERROR] ")) | sub("^\\[ERROR\\] "; "")] as $errors
             | ($steps | split("\n") | map(select(length > 0) | split("\t"))) as $rows
-            | ([$rows[] | select(.[0] | startswith("~") | not) | {step: .[0], exit: (.[1] | tonumber)}]) as $s
+            | ([$rows[] | select(.[0] | startswith("~") | not) | {step: .[0], exit: (.[1] | tonumber)} + (if (.[2] // "") == "" then {} else {status: .[2]} end)]) as $s
             # the lines "~<component>" are the statuses of the components (apply, run-phase install)
             | ([$rows[] | select(.[0] | startswith("~")) | {component: (.[0] | ltrimstr("~")), status: .[2],
                 version_before: (if (.[3] // "") == "" then null else .[3] end),

@@ -401,6 +401,17 @@ lc() { run --separate-stderr bash "$SCRIPT" "$@"; }
     [ "$output" = '[{"name":"ollama-llama3.2-3b","url":"http://127.0.0.1:11434/v1","model":"llama3.2:3b"}]' ]
 }
 
+@test "add-endpoint tells whether the api container was recreated: changed true, then false for the same endpoint, true again for a new URL" {
+    lc install
+    lc add-endpoint e1 http://127.0.0.1:11434/v1 --model m
+    [ "$(jq -r .changed <<<"$output")" = true ]
+    lc add-endpoint e1 http://127.0.0.1:11434/v1 --model m
+    [ "$status" -eq 0 ]
+    [ "$(jq -r .changed <<<"$output")" = false ]
+    lc add-endpoint e1 http://127.0.0.1:11435/v1 --model m
+    [ "$(jq -r .changed <<<"$output")" = true ]
+}
+
 @test "add-endpoint --created-by marks the endpoint, list-endpoints reports it with no key, a re-add without it drops the mark" {
     lc install
     lc add-endpoint --created-by link-script web-eng-m1 https://gpu.example.org/eng-m1/v1 --model m1
@@ -448,10 +459,10 @@ lc() { run --separate-stderr bash "$SCRIPT" "$@"; }
 @test "add-endpoint is idempotent and updates a changed URL" {
     lc install
     lc add-endpoint e1 http://127.0.0.1:11434/v1 --model m
-    first="$output"
+    first="$(jq -r .url <<<"$output")"
     : >"$CALLS"
     lc add-endpoint e1 http://127.0.0.1:11434/v1 --model m
-    [ "$output" = "$first" ]
+    [ "$(jq -r .url <<<"$output")" = "$first" ]
     [[ "$stderr" != *"force-recreate"* ]]
     lc add-endpoint e1 http://127.0.0.1:11435/v1 --model m
     [ "$status" -eq 0 ]

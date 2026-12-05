@@ -904,7 +904,7 @@ link_setup() {
     nginx export-link --vm engine --links "$LINKS"
     [[ "$stderr" == *"nginx export-link start"* ]]
     nginx describe
-    [ "$(jq -r '.action_options["export-link"] | map(.name) | join(",")' <<<"$output")" = "vm,generation,links" ]
+    [ "$(jq -r '.action_options["export-link"] | map(.name) | join(",")' <<<"$output")" = "vm,generation,links,refresh" ]
     [ "$(jq -r '.actions | index("export-link") | type' <<<"$output")" = "number" ]
 }
 
@@ -1345,4 +1345,153 @@ keyfile() {
     nginx install
     nginx status --keep-options
     [ "$status" -eq 2 ]
+}
+
+# --- export-link --refresh -----------------------------------------------------------
+
+refresh_setup() {
+    link_setup
+    nginx export-link --vm engine --generation easy-cs-ai-20261204-103000 --links "$LINKS"
+    [ "$status" -eq 0 ]
+    LINKFILE="$STATE/link-engine.json"
+}
+
+@test "export-link --refresh with nothing changed keeps everything, says so, and only the date moves" {
+    refresh_setup
+    cp "$LINKFILE" "$BATS_TEST_TMPDIR/before.json"
+    sleep 1
+    nginx export-link --refresh
+    [ "$status" -eq 0 ]
+    [ "$output" = "/var/lib/easy-cs-ai/link-engine.json" ]
+    [[ "$stderr" == *"link file unchanged except its date"* ]]
+    [ "$(jq -S 'del(.written)' "$LINKFILE")" = "$(jq -S 'del(.written)' "$BATS_TEST_TMPDIR/before.json")" ]
+    [ "$(jq -r .written "$LINKFILE")" != "$(jq -r .written "$BATS_TEST_TMPDIR/before.json")" ]
+    [ "$(stat -c %a "$LINKFILE")" = "600" ]
+    [ "$(ls -A "$STATE" | grep -c '^\.link')" -eq 0 ]
+}
+
+@test "export-link --refresh after a rotated key: vm, generation and links kept, the key follows" {
+    refresh_setup
+    printf '%s\n' 'abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd' >"$BATS_TEST_TMPDIR/k"
+    chmod 600 "$BATS_TEST_TMPDIR/k"
+    nginx install --server-name ai.test --api-key-file "$BATS_TEST_TMPDIR/k"
+    [ "$status" -eq 0 ]
+    [ "$(jq -r .api_key "$LINKFILE")" != "$(cat "$BATS_TEST_TMPDIR/k")" ]
+    nginx export-link --refresh
+    [ "$status" -eq 0 ]
+    [[ "$stderr" != *"unchanged except its date"* ]]
+    [ "$(jq -r .api_key "$LINKFILE")" = "$(cat "$BATS_TEST_TMPDIR/k")" ]
+    [ "$(jq -r .vm "$LINKFILE")" = engine ]
+    [ "$(jq -r .generation "$LINKFILE")" = easy-cs-ai-20261204-103000 ]
+    [ "$(jq -c .links "$LINKFILE")" = "$(jq -c . "$LINKS")" ]
+    [ "$(stat -c %a "$LINKFILE")" = "600" ]
+}
+
+@test "export-link --refresh after a new --server-name: names, certificate and URLs follow, vm and generation kept" {
+    refresh_setup
+    nginx add-upstream ollama-llama3.2-3b http://127.0.0.1:11434
+    nginx install --server-name ai2.test
+    nginx add-upstream ollama-llama3.2-3b http://127.0.0.1:11434
+    nginx export-link --refresh
+    [ "$status" -eq 0 ]
+    [ "$(jq -r .proxy.server_name "$LINKFILE")" = ai2.test ]
+    [ "$(jq -r '.proxy.certificate_names | index("ai2.test") | type' "$LINKFILE")" = number ]
+    [ "$(jq -r .proxy.certificate "$LINKFILE")" = "$(cat "$SYS/etc/easy-cs-ai/nginx/server.crt")" ]
+    [ "$(jq -r '.models[0].url' "$LINKFILE")" = "https://ai2.test/ollama-llama3.2-3b/v1" ]
+    [ "$(jq -r .vm "$LINKFILE")" = engine ]
+    [ "$(jq -r .generation "$LINKFILE")" = easy-cs-ai-20261204-103000 ]
+}
+
+@test "export-link --refresh after a new certificate (provided) writes the new one" {
+    refresh_setup
+    openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=ai.test" -addext "subjectAltName=DNS:ai.test" \
+        -keyout "$BATS_TEST_TMPDIR/ai.test.key" -out "$BATS_TEST_TMPDIR/ai.test.crt" 2>/dev/null
+    chmod 600 "$BATS_TEST_TMPDIR/ai.test.key"
+    nginx install --server-name ai.test --tls provided --tls-cert "$BATS_TEST_TMPDIR/ai.test.crt" --tls-key-file "$BATS_TEST_TMPDIR/ai.test.key"
+    [ "$status" -eq 0 ]
+    nginx add-upstream ollama-llama3.2-3b http://127.0.0.1:11434
+    nginx export-link --refresh
+    [ "$status" -eq 0 ]
+    [ "$(jq -r .proxy.certificate "$LINKFILE")" = "$(cat "$SYS/etc/easy-cs-ai/nginx/server.crt")" ]
+    [ "$(jq -r .generation "$LINKFILE")" = easy-cs-ai-20261204-103000 ]
+}
+
+@test "export-link --refresh puts the link file among the secrets and files of the state" {
+    refresh_setup
+    nginx export-link --refresh
+    [ "$(jq -r '.secrets | index("/var/lib/easy-cs-ai/link-engine.json") | type' "$STATE/components/nginx.json")" = number ]
+    [ "$(jq -r '.files | index("/var/lib/easy-cs-ai/link-engine.json") | type' "$STATE/components/nginx.json")" = number ]
+    [[ "$output$stderr" != *"$(jq -r .api_key "$LINKFILE")"* ]]
+}
+
+@test "export-link --refresh of a given path, and with no file it is exit 4 pointing to the install script" {
+    refresh_setup
+    cp "$LINKFILE" "$STATE/elsewhere.json"
+    nginx export-link --refresh /var/lib/easy-cs-ai/elsewhere.json
+    [ "$status" -eq 0 ]
+    rm -f "$LINKFILE" "$STATE/elsewhere.json"
+    nginx export-link --refresh
+    [ "$status" -eq 4 ]
+    [[ "$stderr" == *"no link file at /var/lib/easy-cs-ai/link.json"* ]]
+    [[ "$stderr" == *"easy-cs-ai-1-install-<vm>.sh"* ]]
+    [ ! -e "$STATE/link.json" ]
+}
+
+@test "export-link --refresh with several link files and no path is exit 2 listing them" {
+    refresh_setup
+    cp "$LINKFILE" "$STATE/link-other.json"
+    nginx export-link --refresh
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"link-engine.json"* && "$stderr" == *"link-other.json"* ]]
+}
+
+@test "export-link --refresh takes no --vm, --generation or --links (exit 2) and the file is untouched" {
+    refresh_setup
+    cp "$LINKFILE" "$BATS_TEST_TMPDIR/before.json"
+    nginx export-link --refresh --vm engine
+    [ "$status" -eq 2 ]
+    nginx export-link --refresh --generation g
+    [ "$status" -eq 2 ]
+    nginx export-link --refresh --links "$LINKS"
+    [ "$status" -eq 2 ]
+    cmp "$LINKFILE" "$BATS_TEST_TMPDIR/before.json"
+}
+
+@test "export-link --refresh of a file that is not a link file is exit 2" {
+    refresh_setup
+    printf '{"schema_version": 2}\n' >"$LINKFILE"
+    nginx export-link --refresh
+    [ "$status" -eq 2 ]
+    printf 'not json\n' >"$LINKFILE"
+    nginx export-link --refresh
+    [ "$status" -eq 2 ]
+}
+
+@test "export-link --refresh when a model of the links is no longer fronted is exit 4 and the file is untouched" {
+    refresh_setup
+    nginx remove-upstream ollama-llama3.2-3b
+    cp "$LINKFILE" "$BATS_TEST_TMPDIR/before.json"
+    nginx add-upstream ollama-qwen2.5-7b http://127.0.0.1:11434 || true
+    nginx export-link --refresh
+    [ "$status" -eq 4 ]
+    [[ "$stderr" == *"ollama llama3.2:3b"* ]]
+    cmp "$LINKFILE" "$BATS_TEST_TMPDIR/before.json"
+}
+
+@test "export-link --refresh --dry-run writes nothing" {
+    refresh_setup
+    cp "$LINKFILE" "$BATS_TEST_TMPDIR/before.json"
+    nginx export-link --refresh --dry-run
+    [ "$status" -eq 0 ]
+    cmp "$LINKFILE" "$BATS_TEST_TMPDIR/before.json"
+}
+
+@test "export-link --refresh of a lone VM with no name and no links keeps link.json as it is" {
+    link_setup
+    nginx export-link
+    nginx export-link --refresh
+    [ "$status" -eq 0 ]
+    [ "$output" = "/var/lib/easy-cs-ai/link.json" ]
+    [ "$(jq -r .vm "$STATE/link.json")" = null ]
+    [ "$(jq -r '.models | length' "$STATE/link.json")" -eq 2 ]
 }
