@@ -27,9 +27,15 @@ Unit-tested with fake components, and run for real by `tests/integration/multi-v
 
 ## Release candidate 4
 
-The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). One specification to write and get approved before any code:
+The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). One specification to get approved before any code (the other one, the copy of the link file, is approved):
 
-- [ ] **The update of a package on a running stack**: scripts or `apply` run again, models, accounts and data kept ([rc4](docs/rc4.md#specifications-to-write-first)).
+- [ ] **The update of a package on a running stack** is specified in [docs/spec-update.md](docs/spec-update.md) (accepted). Nothing below exists yet; each item is to implement:
+  - [ ] **No downgrade by an old install script**: `vm_script/templates/vm-script.sh.tpl` compares the installed version with the pinned one (pre-releases ordered) and stops with exit 1 when the installed one is newer or unreadable.
+  - [ ] **`apply --upgrade`**: without it, an installed component keeps the version of its state (and `<new> available` is reported); with it, a component with no `version` in the file follows the default of the package.
+  - [ ] **`script --upgrade`**: writes `"upgrade": true` in the bundle (`schema_version` stays 1), and `run-phase install` passes it to `apply`.
+  - [ ] **`unchanged` / `reconfigured` / `upgraded` statuses** (with both versions) in the output and in `--json` of `apply` and `run-phase`, and `apply --dry-run` showing installed and available versions.
+  - [ ] **Tests**: the `bats` cases of the [spec](docs/spec-update.md#tests) (fake components, install-script template, state of the previous release) and the `update` step of `tests/integration/multi-vm.sh` and `lifecycle.sh`, run on a VM before the tag.
+  - [ ] **Documentation after the code**: the update task of [docs/maintenance.md](docs/maintenance.md), the `Status` of the spec, [docs/rc4.md](docs/rc4.md) (case of work 4) and the roadmap.
 
 ## Maintenance by hand: gaps
 
