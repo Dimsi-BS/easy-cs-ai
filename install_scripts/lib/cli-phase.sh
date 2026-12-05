@@ -112,7 +112,7 @@ phase_pick_host() {
             printf '%s\n' "$candidate"
             return 0
         fi
-    done < <(jq -r '[.proxy.server_name] + (.proxy.certificate_names // []) | map(select(. != null and . != "")) | unique_by(.)[]' <<<"$file")
+    done < <(jq -r '[.proxy.server_name] + (.proxy.certificate_names // []) | map(select(. != null and . != "")) | (reduce .[] as $x ([]; if index([$x]) then . else . + [$x] end))[]' <<<"$file")
     return 1
 }
 

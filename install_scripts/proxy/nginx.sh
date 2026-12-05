@@ -31,7 +31,7 @@ readonly TEMPLATE_DIR="$LIB_DIR/../templates/nginx"
 # shellcheck source=../lib/common.sh
 source "$LIB_DIR/common.sh"
 
-ACTION="" NAMES_ONLY=0 FORCE=0 PURGE=0 MAKE_DEFAULT=0 API_KEY_FILE="" TLS_KEY_FILE="" LINK_VM="" LINK_GENERATION="" LINK_LINKS=""
+ACTION="" NAMES_ONLY=0 FORCE=0 PURGE=0 MAKE_DEFAULT=0 API_KEY_FILE="" TLS_KEY_FILE="" LINK_VM="" LINK_GENERATION="" LINK_LINKS="" REFRESH=0
 POSITIONAL=()
 
 usage() {
@@ -48,7 +48,8 @@ Actions: $ACTIONS
   show-key                    print the API key (the only action that prints a secret)
   show-certificate            print the certificate nginx serves (PEM), or with --names the names it covers
   rotate-key                  replace the API key (generated, or --api-key-file) and rewrite the link file; the old key gets a 401
-  export-link [<path>]        write the link file (URL of each model, API key, certificate; mode 0600) for another VM
+  export-link [--refresh] [<path>]  write the link file (URL of each model, API key, certificate; mode 0600) for another VM;
+                              --refresh writes the existing file again from what this VM is now (vm, generation, links kept)
 
 Options:
   --port <n>              HTTPS port (default 443, EASY_CS_AI_NGINX_PORT)
@@ -71,6 +72,7 @@ Options:
   --vm <name>             export-link: the name of this VM in the configuration (none for a lone VM with no name)
   --generation <id>       export-link: the generation of the script that calls it
   --links <path|->        export-link: the links that leave this VM (JSON array), from a file or stdin
+  --refresh               export-link: rewrite the existing link file (no --vm, --generation or --links)
   --default               install: make nginx the default proxy
   --force                 uninstall: even if another component requires it
   --purge                 uninstall: also delete the Let's Encrypt certificate of this name
@@ -149,6 +151,7 @@ parse_args() {
         --tls-accept-terms=*) set_option "$NAME" tls-accept-terms "${opt#*=}" ;;
         --default) MAKE_DEFAULT=1 ;;
         --force) FORCE=1 ;;
+        --refresh) REFRESH=1 ;;
         --purge) PURGE=1 ;;
         -*) die "$EXIT_USAGE" "unknown option: $opt" ;;
         *) POSITIONAL+=("$opt") ;;
@@ -323,7 +326,8 @@ describe() {
           "export-link": [
             { name: "vm", type: "string", description: "The name of this VM in the configuration, written in the link file and in its default path" },
             { name: "generation", type: "string", description: "The identifier of the generation of the script that calls the action, written in the link file" },
-            { name: "links", type: "string", description: "The links that leave this VM (a JSON array): a file, or - for stdin; the link file is restricted to their models" }
+            { name: "links", type: "string", description: "The links that leave this VM (a JSON array): a file, or - for stdin; the link file is restricted to their models" },
+            { name: "refresh", type: "boolean", description: "Write the existing link file again from what this VM is now, keeping its vm, generation and links; takes no vm, generation or links" }
           ]
         }
       }'
@@ -1282,9 +1286,13 @@ link_document() {
 }
 
 do_export_link() {
-    local path="$1" links="$2" doc dest tmp
+    local path="$1" links="$2" doc dest tmp same=0
     doc="$(link_document "$links")" || exit "$?"
     dest="$(root_path "$path")"
+    if ((REFRESH)) && [[ -f "$dest" ]] &&
+        [[ "$(jq -S 'del(.written)' "$dest" 2>/dev/null)" == "$(jq -S 'del(.written)' <<<"$doc")" ]]; then
+        same=1
+    fi
     mkdir -p "${dest%/*}"
     tmp="$(mktemp "${dest%/*}/.${dest##*/}.XXXXXX")"
     chmod 0600 "$tmp"
@@ -1293,7 +1301,25 @@ do_export_link() {
     state_write "$NAME" "$(state_read "$NAME" | jq --arg p "$path" '{
         name: .name, type: .type, secrets: (((.secrets // []) + [$p]) | unique), files: (((.files // []) + [$p]) | unique)
       }')"
-    log_info "link file written"
+    if ((same)); then log_info "link file unchanged except its date"; else log_info "link file written"; fi
+    printf '%s\n' "$path"
+}
+
+# refresh_target: the link file --refresh rewrites, as <path>: the argument, else the only link file of
+# this VM (link.json, link-<vm>.json); none is exit 4, several is exit 2 listing them.
+refresh_target() {
+    local path="${POSITIONAL[0]:-}" dir f found=()
+    if [[ -z "$path" ]]; then
+        dir="${EASY_CS_AI_STATE_DIR:-/var/lib/easy-cs-ai}"
+        for f in "$(root_path "$dir")"/link.json "$(root_path "$dir")"/link-*.json; do
+            [[ -f "$f" ]] && found+=("$dir/${f##*/}")
+        done
+        case "${#found[@]}" in
+        0) path="$dir/link.json" ;;
+        1) path="${found[0]}" ;;
+        *) die "$EXIT_USAGE" "several link files on this VM: ${found[*]}" "name the one to refresh: export-link --refresh <path>" ;;
+        esac
+    fi
     printf '%s\n' "$path"
 }
 
@@ -1301,8 +1327,25 @@ cmd_export_link() {
     _require_jq
     local path="${POSITIONAL[0]:-}" links='[]' count
     [[ "${#POSITIONAL[@]}" -le 1 ]] || die "$EXIT_USAGE" "export-link takes at most one path"
+    if ((REFRESH)); then
+        [[ -z "$LINK_VM$LINK_GENERATION$LINK_LINKS" ]] ||
+            die "$EXIT_USAGE" "export-link --refresh takes no --vm, --generation or --links: they come from the link file"
+        path="$(refresh_target)"
+    fi
     [[ -n "$path" ]] || path="$(link_file_path)"
     [[ "$path" == /* ]] || die "$EXIT_USAGE" "export-link: the path must be absolute: $path"
+    if ((REFRESH)); then
+        local old
+        require_root
+        old="$(root_path "$path")"
+        [[ -f "$old" ]] || die "$EXIT_PRECONDITION" "no link file at $path: it is written by the install script of this VM (easy-cs-ai-1-install-<vm>.sh); export-link --vm … --generation … --links … writes one by hand"
+        jq -e 'type == "object" and .schema_version == 1 and has("api_key") and has("proxy") and has("models")' "$old" >/dev/null 2>&1 ||
+            die "$EXIT_USAGE" "not a link file (schema_version 1): $path"
+        LINK_VM="$(jq -r '.vm // ""' "$old")"
+        LINK_GENERATION="$(jq -r '.generation // ""' "$old")"
+        LINK_LINKS=""
+        links="$(jq -c '.links // []' "$old")"
+    fi
     if [[ -n "$LINK_VM" && ! "$LINK_VM" =~ ^[a-z][a-z0-9-]*$ ]]; then
         die "$EXIT_USAGE" "invalid --vm '$LINK_VM' (lowercase letters, digits and dashes, starting with a letter)"
     fi

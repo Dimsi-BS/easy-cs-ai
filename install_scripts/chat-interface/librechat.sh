@@ -767,6 +767,7 @@ check_endpoint_model() {
 # failure restores the old files and exits 6, the state untouched. Returns 0 either way when nothing
 # failed. FILES_CHANGED is 1 when the caller changed a key file or a certificate.
 FILES_CHANGED=0
+API_RECREATED=0
 apply_endpoints() {
     local new="$1" old rc=0 rc2=0
     old="$(current_endpoints)"
@@ -776,6 +777,7 @@ apply_endpoints() {
     render_yaml "$new" || rc2=$?
     ((rc2 == 0 || rc2 == 10)) || exit "$rc2"
     ((rc == 0 || rc2 == 0 || FILES_CHANGED)) || return 0
+    API_RECREATED=1
     compose up -d --no-deps --force-recreate api
     if is_test_root; then
         return 0
@@ -886,7 +888,7 @@ do_add_endpoint() {
     apply_endpoints "$new"
     write_endpoints_state "$new"
     log_info "endpoint $name declared ($url)"
-    jq -n --arg u "$url" '{ url: $u }'
+    jq -n --arg u "$url" --argjson c "$((API_RECREATED))" '{ url: $u, changed: ($c == 1) }'
 }
 
 cmd_add_endpoint() {
