@@ -43,9 +43,9 @@ Rule (to implement in the template): the install script compares the installed v
 | none | any | downloads, verifies the checksum, installs |
 | equal | same | `already installed`, no download (as today) |
 | older | newer | downloads and installs the pinned one: this is the upgrade by script |
-| **newer** | older | **no download, no downgrade**: `[WARN]` naming both versions and saying to generate the scripts again with `easy-cs-ai script … --package-version <installed>` (or to install the pinned version by hand, which is a downgrade done knowingly); then goes on with `run-phase` on the installed package |
+| **newer** | older | **stops, exit 1**, nothing downloaded or installed, nothing run: `[ERROR]` naming both versions and saying to generate the scripts again with `easy-cs-ai script … --package-version <installed>`, or to install the pinned version by hand (a downgrade done knowingly) |
 
-Going on with the newer package is safe because a bundle is [versioned](spec-cli.md#run-phase) (`schema_version`) and a newer CLI reads the bundles of the version it knows; a bundle it does not know is exit 2, as today. If the installed version cannot be read, nothing is changed and the script stops with exit 1.
+An unreadable installed version stops the script the same way (exit 1, nothing changed).
 
 ## What is kept
 
@@ -89,7 +89,7 @@ The same holds for an update whose new package changes no component: `apply` rep
 | Case | What happens | What the administrator does |
 | --- | --- | --- |
 | Checksum of the package does not match | exit 5, nothing installed ([today](spec-vm-generator.md#generated-script)) | fix the source or the `--package-sha256`, run again |
-| Installed package newer than the pinned one | warning, no downgrade, goes on (see [the trap](#the-trap-to-close-an-old-script-must-not-downgrade)) | generate the scripts again for the installed version |
+| Installed package newer than the pinned one | the install script stops, exit 1, nothing changed (see [the trap](#the-trap-to-close-an-old-script-must-not-downgrade)) | generate the scripts again for the installed version |
 | A component fails to upgrade | `apply` stops at that step with the exit code of the script, naming it; the old component file stays, with a [pending manifest](spec-state-format.md#pending-manifest) of what the upgrade added; **no global rollback**, components already upgraded stay upgraded ([as for `apply`](spec-config.md#failure-and-resume)) | read the log of the step, fix the cause, run again: every step checks before acting |
 | The new package cannot read the state (`schema_version` higher than it knows, or a damaged file) | exit 1 before any change, naming the file | install the package that wrote it, or repair the file |
 | The configuration no longer validates with the new package (an option removed or renamed) | `apply` and `script` stop at the validation (exit 2, JSON path), **before any side effect** | edit the file (`config edit`), run again |
@@ -98,7 +98,7 @@ The same holds for an update whose new package changes no component: `apply` rep
 | A link file of another generation on the link phase | refused, exit 1, naming the two generations | run the install script of the engine VM of the same folder, copy its link file |
 | Machine stopped between packages (the engine VM updated, the web VM not) | each VM works with its own package; the link keeps working, since the API of the proxy does not change with a package | update the other VM when convenient |
 
-A **rollback to the previous package** is not an operation of its own: it is installing the previous package and running its scripts or `apply`, with the no-downgrade rule off because the administrator does it on purpose. The data kept is the same, but a state written by a newer CLI may be refused by an older one (row above): rc4 does not promise it.
+A **rollback to the previous package** is not an operation of its own: it is installing the previous package and running its scripts or `apply`, after installing that package by hand (the script of the old generation then finds the installed version equal to its pin). The data kept is the same, but a state written by a newer CLI may be refused by an older one (row above): rc4 does not promise it.
 
 ## Not covered
 
@@ -109,8 +109,8 @@ A **rollback to the previous package** is not an operation of its own: it is ins
 
 ## Open questions
 
-1. **Should a component with no pinned `version` move with the package?** Proposed: yes (point 3 of [what changes](#what-changes)), with `apply --dry-run` showing it, because pinning every component in every file is heavy and a stack that never moves its components is not updated at all. The alternative: an option `--keep-versions` of `apply`, or a rule "never move a component without `--upgrade`" (safer for an engine serving users, one more flag to remember). To decide at approval.
-2. **An installed package that is newer than the pinned one**: a warning and go on (proposed), or an error (exit 1) that makes the administrator choose. Going on keeps an update with a hand-installed package working without regenerating.
+1. **Should a component with no pinned `version` move with the package?** In plain words: the file says "install Ollama" without a version. Today the new package may bring a newer Ollama by default. Either `apply` upgrades it at the next run (proposed, `--dry-run` shows it first), or it keeps the old one until the administrator asks for the upgrade. Proposed: it upgrades (point 3 of [what changes](#what-changes)), with `apply --dry-run` showing it, because pinning every component in every file is heavy and a stack that never moves its components is not updated at all. The alternative: an option `--keep-versions` of `apply`, or a rule "never move a component without `--upgrade`" (safer for an engine serving users, one more flag to remember). To decide at approval.
+2. **Decided (2026-12-05): an installed package newer than the pinned one stops the script** (exit 1), instead of continuing: a script is a snapshot made for one version and does not run on another.
 
 ## Tests
 
@@ -122,14 +122,14 @@ A **rollback to the previous package** is not an operation of its own: it is ins
   - A component that fails to upgrade: exit code of the step, step named, old component file untouched, a pending manifest, the components already upgraded kept; a second run completes.
   - A state with a `schema_version` higher than known: exit 1 before any change; a state of the previous release (fixture of rc3) read and kept as it is.
   - A model removed with `remove` is not brought back by `apply`; a configuration whose option became invalid fails at the validation with no side effect.
-  - The install-script template with a fake package source and a fake `installed_version`: none, equal, older and **newer** (no download, no downgrade, a `WARN` naming both versions, `run-phase` still called), pre-release order (`rc3` < `rc4` < `0.1.0`), an unreadable installed version (exit 1), checksum mismatch (exit 5).
+  - The install-script template with a fake package source and a fake `installed_version`: none, equal, older and **newer** (exit 1, no download, nothing run, an `ERROR` naming both versions), pre-release order (`rc3` < `rc4` < `0.1.0`), an unreadable installed version (exit 1), checksum mismatch (exit 5).
   - `run-phase install` on a second run: the link file rewritten with the same content, atomically, the generation of the bundle used.
   - `--json` of `apply` and `run-phase`: the `unchanged`, `reconfigured` and `upgraded` statuses, with versions.
 - **A step of an integration scenario** (`tests/integration`, on real VMs, [as for the other scenarios](../tests/integration/README.md)): a new `update` step in `multi-vm.sh` and in `lifecycle.sh`, after the conversation through LibreChat and before the second run:
   1. build a second package (the working tree with its `CLI_VERSION` raised, or a package of the previous release for the other direction), install it by hand on each VM;
   2. record before: the models of the engine, an account created through the API of LibreChat, a marker written in a conversation, the state files, the secrets, the start times of the services;
   3. generate a new generation of the scripts with the new `--package-version`, run the install scripts and the link script (and, on the one-VM lifecycle, `apply`);
-  4. assert after: the same models, the same account (login through the API) and the conversation, the secrets and the certificate unchanged, a reply through LibreChat, the components at the versions of the new package where the file does not pin them, the old script of the old generation run once more **does not downgrade**;
+  4. assert after: the same models, the same account (login through the API) and the conversation, the secrets and the certificate unchanged, a reply through LibreChat, the components at the versions of the new package where the file does not pin them, the old script of the old generation run once more **stops with exit 1 and changes nothing**;
   5. run the new scripts a second time: nothing changes (state files and start times identical).
 
   The step is the proof asked by [exit criterion 3 of rc4](rc4.md#exit-criteria): it must be run on a VM before the tag.
