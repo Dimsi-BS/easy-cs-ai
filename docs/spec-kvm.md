@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It is the sibling of the [first CloudStack integration](spec-cloudstack-api.md) (PR 39, not yet on this branch): the same model, with a Linux machine running KVM and libvirt in place of the ACS API. **Decision (developer, 2026-12-05):** `easy-cs-ai kvm …` is run **on the hypervisor**; it creates the VMs of a configuration there, then runs the phase 1 and phase 2 scripts in them. The command is named `kvm` and **delivers the scripts through [`easy-cs-ai deliver`](spec-cloudstack-api.md#the-deliver-command)**, the command shared with the CloudStack integration (decisions 3 and 5 of that spec). The other decisions are in [decisions](#decisions); what is not settled is in [open questions](#open-questions). The work is done on the branch `kvm-v1`, the target of the pull requests of this subject, so that rc4 is not disturbed.
+**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It is the sibling of the [first CloudStack integration](spec-cloudstack-api.md) (on the branch `cloudstack-v1`): the same model, with a Linux machine running KVM and libvirt in place of the ACS API. **Decision (developer, 2026-12-05):** `easy-cs-ai kvm …` is run **on the hypervisor**; it creates the VMs of a configuration there, then runs the phase 1 and phase 2 scripts in them. The command is named `kvm` and **delivers the scripts through [`easy-cs-ai deliver`](spec-deliver.md)**, the command shared with the CloudStack integration, specified in its own document. The other decisions are in [decisions](#decisions); what is not settled is in [open questions](#open-questions). The work is done on the branch `kvm-v1`, the target of the pull requests of this subject, so that rc4 is not disturbed.
 
 ## Decisions
 
@@ -32,14 +32,14 @@ It reuses what the project already does for its own tests: [`tests/integration/v
 
 ## Principles
 
-1. **Same shape as the CloudStack integration.** `plan`, `apply`, `status`, `destroy`; a **target file** that holds everything the configuration must not hold; progress marks that make `apply` resumable; creation by the hypervisor's own interface, delivery by [`deliver`](spec-cloudstack-api.md#the-deliver-command). What is common is written once, in `deliver`.
+1. **Same shape as the CloudStack integration.** `plan`, `apply`, `status`, `destroy`; a **target file** that holds everything the configuration must not hold; progress marks that make `apply` resumable; creation by the hypervisor's own interface, delivery by [`deliver`](spec-deliver.md). What is common is written once, in [spec: deliver](spec-deliver.md).
 2. **The configuration stays cloud-agnostic.** Nothing about libvirt (network, pool, image, size) enters the file of [spec: config](spec-config.md). The target file holds it. The same configuration can be given to `kvm apply` and to `cloudstack apply`.
 3. **Run on the hypervisor, locally.** The command talks to the libvirt of the machine it runs on (`qemu:///system`). It does not reach a remote libvirt (see [not in this version](#not-in-this-version)). The VMs are reached over the virtual network, which the hypervisor sees.
 4. **No script runs through cloud-init.** The seed of cloud-init gives the VM its **name, its user and the public key** of the administrator, and nothing else (same rule as the CloudStack integration: one way to deliver a script, `deliver`). No user-data script, therefore no size limit and no secret in the seed.
 5. **Plan, then apply.** `plan` reads the hypervisor and changes nothing; `apply` shows the same plan and asks for confirmation (`--yes` to skip it for a program).
 6. **Idempotent and resumable.** `apply` creates only what is missing and runs only the phases that are not done for the generation (found by the [marks](#marks-and-progress)). A re-run after a failure at any step doubles nothing.
 7. **Only what it created, and it marks it.** `status` and `destroy` list and touch **only** domains that carry the topology mark. A domain made by hand is never changed, even with the same name: that is an error (exit 2), not an adoption.
-8. **No secret in what it writes.** The seed, the libvirt metadata, the plan and the logs hold none. The only secret in motion is the API key of an engine VM in phase 2, which `deliver` carries through a private temporary folder ([decision 2 of the CloudStack spec](spec-cloudstack-api.md#decisions)).
+8. **No secret in what it writes.** The seed, the libvirt metadata, the plan and the logs hold none. The only secret in motion is the API key of an engine VM in phase 2, which `deliver` carries through a private temporary folder ([decision 2 of spec: deliver](spec-deliver.md#decisions)).
 9. **A read of the state before any write.** The command checks the hypervisor (KVM available, network, pool, free memory and disk, image) and refuses a missing or ambiguous reference before creating anything.
 
 ## Commands
@@ -136,7 +136,7 @@ The same rules as the CloudStack tags: no secret, a new generation has another i
 
 - **Addresses.** libvirt's NAT networks hand out leases by MAC address and the lease of a domain is stable in practice, but nothing guarantees it. `apply` reads the address again each time and hands it to `deliver`; the **link file of an engine VM names the addresses its certificate covers**, which are the machine's own at install, so an engine VM whose address changes later is the case [`relink`](spec-maintenance-commands.md#4-easy-cs-ai-relink) is for. A fixed address (a DHCP reservation) is [later](#later-steps).
 - **The administrator's machine is the hypervisor**, so the key transit of phase 2 stays on it.
-- **Host keys**: trust on first use, as `deliver` does ([decision 1](spec-cloudstack-api.md#decisions)). A VM that is destroyed and made again gets a new key: `destroy` removes its line from the tool's `known_hosts`.
+- **Host keys**: trust on first use, as `deliver` does ([host keys](spec-deliver.md#rules-of-the-connection)). A VM that is destroyed and made again gets a new key: `destroy` removes its line from the tool's `known_hosts`.
 
 ## Tests
 
@@ -147,7 +147,7 @@ The same rules as the CloudStack tags: no secret, a new generation has another i
 ## What it relies on
 
 - The [configuration of version 2](spec-config.md) and `script` (one script per VM, the folder per generation): implemented.
-- **`easy-cs-ai deliver`** ([spec](spec-cloudstack-api.md#the-deliver-command), PR 39): **specified, not implemented**. `kvm apply` cannot deliver anything until it exists, so the order of the work is `deliver` first, then `kvm`. `kvm-v1` takes it from `main` (or from `cloudstack-v1`) when it is merged there; `kvm apply --create-only` and `plan` need nothing of it and can be written first.
+- **`easy-cs-ai deliver`** ([spec](spec-deliver.md)): **specified, not implemented**. `kvm apply` cannot deliver anything until it exists, so the order of the work is `deliver` first, then `kvm`. `kvm-v1` takes it from `kvm-cloudstack-common` (the branch of the common part) or from `main` when it is merged there; `kvm apply --create-only` and `plan` need nothing of it and can be written first.
 - The generation's [link script](spec-multi-vm.md#the-link-script) and `run-phase`: implemented.
 - No change to the install scripts, to `nginx.sh` or to the status document.
 
@@ -181,4 +181,4 @@ In this order, each can change the design:
 
 - **`--size-from-plan` details**: which quantisation and margin of `plan` it takes (the recommended one, with its estimated margin), and the vCPU count, which `plan` gives only when the `h` order of the generator does.
 - **DNS names** of the VMs (libvirt's dnsmasq resolves them on a NAT network) as an alternative to addresses, with the certificate's names, to look at after the first real run.
-- **A hosts document of `kvm`** is built like the CloudStack one; whether `kvm` and `cloudstack` share the code that turns a target's `ssh` and addresses into it, or only `deliver`'s input format, is settled when `deliver` is written.
+- **The hosts document of `kvm`** is built from `ssh` of the target and the addresses libvirt gives, in the [shape `deliver` reads](spec-deliver.md#the-hosts-document); whether `kvm` and `cloudstack` share the code that builds it or only that format is an [open question of `deliver`](spec-deliver.md#open-questions).
