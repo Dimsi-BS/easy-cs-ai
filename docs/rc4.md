@@ -56,6 +56,7 @@ Two decisions of the review change or add behaviour, so each needs a specificati
 
 - [x] **The copy of the link file removed by the link script.** The copy on the web VM is removed when the link script ends, unless the administrator asks to keep it. This changes the behaviour of #17, which keeps the copy and removes it only with `--remove-link-files` ([spec: several VMs](spec-multi-vm.md#the-link-script)): the option to keep it, the case of a failed run (the copy stays, so that the run can be repeated), the message, and the tests.
 - [x] **The update of a package on a running stack**, written in [spec: update](spec-update.md) (accepted): what the administrator runs, what is kept, what changes, a run with no change, the failures and the tests.
+- [x] **The commands of maintenance that are missing** (replace an engine VM, rotate the key, print the certificate, move a model), in [spec: maintenance commands](spec-maintenance-commands.md) (accepted), and the choice of the options of an install again, in [decision: reinstall](decision-reinstall-options.md) (accepted).
 
 ## Work
 
@@ -84,7 +85,7 @@ Written and unit-tested, never run on real VMs (see [TODO.md](../TODO.md)). Noth
 
 - [ ] A page `docs/maintenance.md`, task by task, each with the command and the state it leaves: see what runs, add and remove a model, change the options of a component, rotate the API key, link and unlink a chat interface, close the registration of LibreChat, update to a newer package, remove the stack of a VM, wipe the data.
 - [ ] **Update** is specified ([spec: update](spec-update.md), approved, to implement, [AGENTS.md](../AGENTS.md)) and tested: install the new package, run the scripts or `apply` again; models, accounts and data are kept.
-- [ ] **Replacing the engine VM** and **moving a model**: the commands that make the change exist (a missing one is a gap to close), and the sequence is run once.
+- [ ] **Replacing the engine VM** and **moving a model**: the commands that make the change exist (a missing one is a gap to close), and the sequence is run once. The missing commands and the sequences are specified in [spec: maintenance commands](spec-maintenance-commands.md) (`show-certificate`, `rotate-key`, `export-link --refresh`, `relink`; moving a model is a change of configuration), accepted, to implement; the reset of the options of an install again is [decided](decision-reinstall-options.md) (option C).
 - [ ] Each task of the page is tested (a bats test with fake components, or a step of an integration scenario) and has been run on a VM. A command that is documented and not tested is removed from the page.
 
 ### 5. Keep the documents true
