@@ -288,7 +288,7 @@ warn_linked_elsewhere() {
             [[ -n "$line" ]] || continue
             IFS='|' read -r endpoint vm comp <<<"$line"
             log_warn "$model is shown by other VMs: the endpoint $endpoint${vm:+ of the VM $vm} stops answering once it is removed."
-            log_warn "    Link the model elsewhere first (see the move of a model), or unlink it there: easy-cs-ai component chat-interface ${comp:-<chat interface>} remove-endpoint $endpoint"
+            log_warn "    Link the model elsewhere first, or unlink it there: easy-cs-ai component chat-interface ${comp:-<chat interface>} remove-endpoint $endpoint"
         done <<<"$lines"
     done
 }

@@ -57,16 +57,6 @@ sudo ./easy-cs-ai-2-link-web.sh ./link-gpu.json
 
 It checks that the link file is of the same folder, picks the address of the engine VM (the name the certificate covers and that answers; `--host gpu=<name-or-address>` forces one the certificate covers), and adds the models to the chat interface. Once everything is linked it removes the copy of the link file (`--keep-link-files` keeps it; a failed run keeps it, so the script can be run again). The copy on the engine VM stays. Until the script has run, the model list of the chat interface stays empty. The link file belongs to one folder: after a new `script`, run the install script of the engine VM again so that its link file follows.
 
-## Move a model to another engine VM
-
-Moving a model is a **change of the configuration**, never a command typed on the VMs: edit the file (`easy-cs-ai config edit`, `m <vm>` moves a model, `l` shows it in a chat interface), generate a new folder with `script`, then run, in this order so that the chat is never without the model:
-
-1. the install script of the **new** engine VM (it adds the model and writes its link file);
-2. on the web VM, copy that link file and run the link script of the new folder **with `--prune`**: it creates the endpoint of the new engine VM and removes the endpoint **a link script created** for the old one (an endpoint added by hand is never touched);
-3. on the **old** engine VM, `easy-cs-ai remove <model>` (it prints a warning if its link file still names the model for another VM), then its install script of the new folder so that its link file follows.
-
-The full table, with the state after each step, is in [maintenance](maintenance.md#move-a-model-to-another-engine-vm). This sequence has not been run on VMs yet.
-
 ## When a script fails
 
 A script that fails prints what to do. In short:

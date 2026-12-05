@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted (approved by the developer, 2026-12-05). **Implemented and unit-tested with fake components: [`show-certificate`](#1-component-proxy-nginx-show-certificate) and [`rotate-key`](#2-component-proxy-nginx-rotate-key)** (`nginx.bats`; the `multi-vm.sh` steps are not written and nothing is run on a VM). **Implemented and unit-tested: the guard of `remove`** (the warning when a link file names the model; the moving sequence is documented in [maintenance](maintenance.md#move-a-model-to-another-engine-vm), `--prune` of the link script already existed; not run on VMs). **Implemented and unit-tested with fake components: [`export-link --refresh`](#3-component-proxy-nginx-export-link---refresh) (the `install` warning of the stale link file is not written yet) and [`relink`](#4-easy-cs-ai-relink)** (`cli_relink.bats`, `nginx.bats`; not run on a VM). **Not implemented:** nothing else of this spec. Written for [rc4](rc4.md#4-update-and-maintenance-by-hand): the gaps of [TODO.md](../TODO.md#maintenance-by-hand-gaps) that [maintenance by hand](maintenance.md) cannot close with today's commands. The fifth gap (installing again resets the options it does not repeat) is a choice, not a command: [decision](decision-reinstall-options.md) (accepted). The update of a package is [its own spec](spec-update.md).
+**Status:** accepted (approved by the developer, 2026-12-05). **Implemented and unit-tested with fake components: [`show-certificate`](#1-component-proxy-nginx-show-certificate) and [`rotate-key`](#2-component-proxy-nginx-rotate-key)** (`nginx.bats`; the `multi-vm.sh` steps are not written and nothing is run on a VM). **Implemented and unit-tested: the guard of `remove`** (the warning when a link file names the model; the moving of a model is out of rc4; not run on VMs). **Implemented and unit-tested with fake components: [`export-link --refresh`](#3-component-proxy-nginx-export-link---refresh) (the `install` warning of the stale link file is not written yet) and [`relink`](#4-easy-cs-ai-relink)** (`cli_relink.bats`, `nginx.bats`; not run on a VM). **Not implemented:** nothing else of this spec. Written for [rc4](rc4.md#4-update-and-maintenance-by-hand): the gaps of [TODO.md](../TODO.md#maintenance-by-hand-gaps) that [maintenance by hand](maintenance.md) cannot close with today's commands. The fifth gap (installing again resets the options it does not repeat) is a choice, not a command: [decision](decision-reinstall-options.md) (accepted). The update of a package is [its own spec](spec-update.md).
 
 ## Purpose
 
@@ -14,7 +14,7 @@
 | Rotate the API key | the administrator invents a key and installs the proxy again (and loses the options they do not repeat) | [`proxy nginx rotate-key`](#2-component-proxy-nginx-rotate-key) |
 | Have the link file say what the engine VM is now | only the install script writes it, for the generation it was generated with | [`proxy nginx export-link --refresh`](#3-component-proxy-nginx-export-link---refresh) |
 | Give a web VM the new address, key or certificate of an engine VM | the link script of the **same generation**, with its bundle; or `add-endpoint` by hand with two files | [`easy-cs-ai relink`](#4-easy-cs-ai-relink) |
-| Move a model from one engine VM to another | `add`, `remove`, `add-endpoint` by hand | [no new command](#5-moving-a-model): the supported sequence, and a warning in `remove` |
+| Move a model from one engine VM to another | `add`, `remove`, `add-endpoint` by hand | [out of rc4](#5-moving-a-model): no command, no documented sequence; a warning in `remove` stays |
 
 **Principles.**
 
@@ -98,7 +98,7 @@ For each link file (copied to this VM by any means, mode 0600 or stricter: a fil
 1. **Which endpoints.** Each entry of the file's `links` names an `endpoint` (`<vm>-<engine>-<model>`, written by the generator) and a `model`; the endpoint of that name **must already exist** in the chat interface of this VM (`list-endpoints`). The file's `models` give the model's upstream name and URL path. With `--endpoint <name>=<model>` (repeatable) the command refreshes **those** endpoints instead, matching the model by the file's `models` (for an endpoint added by hand, or whose name the file does not know); a model that two engines of the file both give is exit 2 asking for the engine.
 2. **The host.** The link script's rule, unchanged ([spec: several VMs](spec-multi-vm.md#the-link-script)): `--host <engine-vm>=<host>` (it must be a name the certificate of the file covers, checked first), else the `server_name` of the file, else the first of `certificate_names` that answers on the HTTPS port within 5 seconds, verified against the certificate of the file. `<engine-vm>` is the `vm` of the file. For an endpoint selected with `--endpoint` whose file has no `vm` (a lone VM), `--host _=<host>`.
 3. **The update.** `add-endpoint <name> <new-url> --model <model> --api-key-file <tmp> --ca-file <tmp>` with the endpoint's current `created_by` kept (`link-script` or none). `<new-url>` is `https://<host>[:<port>]/<upstream>/v1`. The key goes through a temporary file (0600, removed at once), never on a command line.
-4. **`--as <new-name>`** (only with exactly one `--endpoint`) renames while it repoints: the new endpoint is declared, then the old one removed, so the chat interface sees **one change** (one recreation of its API container, the move of a model uses it, [below](#5-moving-a-model)). Without it the name stays, even if it names the old VM.
+4. **`--as <new-name>`** (only with exactly one `--endpoint`) renames while it repoints: the new endpoint is declared, then the old one removed, so the chat interface sees **one change** (one recreation of its API container, kept for the hand-made repoint of one endpoint). Without it the name stays, even if it names the old VM.
 5. **Never creates, never removes.** A link of the file whose endpoint does not exist here is **reported, not created**: creating the first link of a model is the work of the link script of a generation, which knows the configuration. No `--prune` either.
 6. **The copy of the link file** is removed when the whole run succeeded, kept with `--keep-link-files`, kept on any failure: the rules, the messages and the failing-removal warning of the [link script](spec-multi-vm.md#the-link-script) hold word for word.
 
@@ -137,25 +137,7 @@ An **engine VM with another name** (or a model on another engine) is a change of
 
 ## 5. Moving a model
 
-**Decision proposed: no command moves a model.** The supported sequence is a change of configuration, using commands that exist, plus one guard.
-
-Why not a command (`move <model> --from <vm> --to <vm>`, or `relink` creating endpoints): moving a model changes **which engine holds it**, and `models` and `links` of the configuration say it. A command that moves it on the VMs would make them disagree with the file, and the next run of the **old** install script (idempotent, it re-adds what its slice names) would put the model back on the old VM. The editor already does the work on the file (`m <vm>` moves a model, `l` shows it elsewhere).
-
-### The sequence, to document and to run once
-
-Move `llama3.2:3b` from the engine VM `a` to the engine VM `b`, shown in the web VM `w`:
-
-| # | Where | What | State after |
-| - | ----- | ---- | ----------- |
-| 1 | the administrator's machine | `easy-cs-ai config edit <file>`: take the model out of `a` (`m a`), add it to `b` (`m b`), say it is shown in `w` (`l`); then `easy-cs-ai script <file>` | a new folder (generation); nothing touched on the VMs |
-| 2 | VM `b` | its `easy-cs-ai-1-install-b.sh` (or `apply`): downloads and adds the model, fronts it, writes `link-b.json` | the model on `a` **and** `b` |
-| 3 | VM `w` | copy `link-b.json`, then `easy-cs-ai-2-link-w.sh --prune link-b.json` (and the file of every other engine VM the link script reads from) | endpoint `b-ollama-llama3.2-3b` created, the endpoint `a-ollama-llama3.2-3b` created by a link script removed; the chat shows the model from `b` |
-| 4 | VM `a` | `easy-cs-ai remove llama3.2:3b` | the model is gone from `a` |
-| 5 | VM `a` | run `easy-cs-ai-1-install-a.sh` of the new generation (idempotent), which rewrites its link file without the model; it removes nothing | the link file of `a` is true |
-
-- **The order matters and is the point of the sequence**: the model is **added where it goes (2) and shown there (3) before it is removed (4)**, so the chat is never without it. Step 4 last is also the only step that destroys data, and it is the one the administrator types.
-- **`apply --prune` is not the way to do step 4**: the install script runs `apply` without `--prune` (it never removes), and `apply --prune` also uninstalls the components the file does not name. `remove` removes exactly one model.
-- **Step 3 without a link script** (the folder is gone): [`relink --endpoint a-ollama-llama3.2-3b=llama3.2:3b --as b-ollama-llama3.2-3b link-b.json`](#4-easy-cs-ai-relink) repoints and renames the endpoint in one change. **The configuration must still be edited** (step 1), or the next generation will bring the model back to `a`; the command does not check it, and the page says so.
+**Out of rc4 (decided by the developer, 2026-12-05).** No command moves a model, and rc4 neither documents a sequence for it nor runs one. Moving a model changes **which engine holds it**, which `models` and `links` of the configuration say: a command that moved it on the VMs would make them disagree with the file, and the next run of the **old** install script would put the model back on the old VM. It is a change of configuration, so of a generation, with the commands that exist; the guard below is the only part kept.
 
 ### The guard in `remove`
 
@@ -163,12 +145,10 @@ Today `remove` unlinks the chat interface and the proxy **of this VM** and says 
 
 ```text
 [WARN] llama3.2:3b is shown by other VMs: the endpoint a-ollama-llama3.2-3b of the VM w stops answering once it is removed.
-       Link the model elsewhere first (see the move of a model), or unlink it there: easy-cs-ai component chat-interface librechat remove-endpoint a-ollama-llama3.2-3b
+       Link the model elsewhere first, or unlink it there: easy-cs-ai component chat-interface librechat remove-endpoint a-ollama-llama3.2-3b
 ```
 
 It does not stop and does not prompt (the CLI never prompts, [exit codes](spec-cli.md#exit-codes) unchanged), and is absent from `--json` except as a `warnings` entry (`model_linked_elsewhere`, with the `endpoints`). A model absent from the link file gets no warning. The file may be stale (written before the link was configured): the warning says what the file knows. Tests: bats (`cli_models.bats`): the warning with a link file naming the model, none without a file or for another model, the exit code and the removal unchanged.
-
-- **Test of the sequence.** Scenario `multi-vm.sh`, new step `move`: it needs **two engine VMs** and a web VM, so it runs on the three-VM form of the scenario that [rc4](rc4.md#decisions-of-the-review) reduced for the exit criteria; the step is marked as such. Steps 2 to 4 above, then the conversation through LibreChat is answered by `b`, `a` no longer lists the model, and a second run changes nothing.
 
 ## Open questions
 
@@ -179,11 +159,11 @@ It does not stop and does not prompt (the CLI never prompts, [exit codes](spec-c
 3. **Should `install proxy nginx` refresh the link file by itself** when its key, certificate or server name changes? **Recommended: no, warn** ([§3](#3-component-proxy-nginx-export-link---refresh)): the install does not write secret files it did not write before. If wanted, it is a flag (`--refresh-link`), not the default.
 4. **`show-certificate` without root?** A certificate is public, and `status` shows its names; reading it as a user would need the files readable by users. **Recommended: root**, like the other actions of the proxy; revisit when a non-root use appears.
 5. **One recreation of the API container for several endpoints.** `add-endpoint` recreates the container for each call; `relink` of N models would recreate it N times. The commands could take the endpoints together. **Recommended: do it if cheap in `librechat.sh`, else accept N recreations** (the link script has the same cost today).
-6. **`--endpoint` for hand-added endpoints**: is it worth its two forms (`=<model>`, `--as`)? Only the move without a link script needs `--as`. **Recommended: keep `--endpoint`, keep `--as` for the move**; both are removable without touching the rest.
+6. **`--endpoint` for hand-added endpoints**: is it worth its two forms (`=<model>`, `--as`)? Only a rename while repointing needs `--as`. **Recommended: keep `--endpoint` and `--as`**; both are removable without touching the rest.
 7. **Rotation of the key of the other components** (the database password of LibreChat, the secrets of another engine): out of scope here, which is the API key of the proxy only.
 
 ## Definition of done
 
 - Every command of this spec has its `describe` entry (`show-certificate`, `rotate-key`, `--refresh`), its `--help`, its row in the command table or the contract, and its bats tests as listed in each section, `shellcheck` clean.
-- The scenario `multi-vm.sh` has the steps `rotate` (401 of the old key, 200 of the new, the web VM answering after `relink`), `replace` (an engine VM replaced, `relink` with no new generation) and `move`, **run on VMs** before the rc4 tag ([exit criteria](rc4.md#exit-criteria), 4); until then [maintenance](maintenance.md) says **not run on a VM** for each.
-- [maintenance](maintenance.md) replaces the paragraph "Replace the engine VM, move a model" by the sequences above, and the three gap rows of the page by the commands; [TODO.md](../TODO.md) loses the matching lines; the `Status` of this spec and the [roadmap](../README.md#roadmap) follow.
+- The scenario `multi-vm.sh` has the steps `rotate` (401 of the old key, 200 of the new, the web VM answering after `relink`), and `replace` (an engine VM replaced, `relink` with no new generation), **run on VMs** before the rc4 tag ([exit criteria](rc4.md#exit-criteria), 4); until then [maintenance](maintenance.md) says **not run on a VM** for each.
+- [maintenance](maintenance.md) replaces the paragraph "Replace the engine VM" by the sequences above, and the three gap rows of the page by the commands; [TODO.md](../TODO.md) loses the matching lines; the `Status` of this spec and the [roadmap](../README.md#roadmap) follow.

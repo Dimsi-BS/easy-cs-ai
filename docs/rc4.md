@@ -43,7 +43,8 @@ Kept for later, and stated as such in the README:
 | Subject | Decision |
 | ------- | -------- |
 | Update of a package | The package install touches nothing (as today). The administrator then runs the scripts or `apply` again. rc4 guarantees that the models, the accounts and the data are kept, and that a run with no change changes nothing. |
-| Replacing an engine VM, moving a model | The commands of easy-cs-ai make the change (the link of the web VM redone with the new address, the model moved with `add` and `remove`); the sequence is documented and run once. |
+| Replacing an engine VM | The commands of easy-cs-ai make the change (the link of the web VM redone with the new address); the sequence is documented and run once. |
+| Moving a model to another engine VM | **Out of rc4** (decided 2026-12-05): no command, no documented sequence, no scenario step. The warning of `remove` when a link file names the model stays. |
 | Address of the engine VM | The administrator passes the address to use at the moment of the link (`--host` of the link script): they control their network. Tested on a network where no DNS knows the engine VM. |
 | List of the models of a link | The scripts always pass `--model`. `add-endpoint` typed by hand without `--model` stays as it is (LibreChat asks the engine at its start); it is documented as a known behaviour. |
 | Link file | Written on the engine VM at `/var/lib/easy-cs-ai/link-<vm>.json`, root, `0600`, last (its presence says that phase 1 is finished), rewritten at each run, removed by `uninstall`. The copy on the web VM **is removed by the link script when it ends**, unless the administrator asks to keep it; the key lives on in its own secret file (`/etc/easy-cs-ai/secrets/`, `0600`). |
@@ -56,7 +57,7 @@ Two decisions of the review change or add behaviour, so each needs a specificati
 
 - [x] **The copy of the link file removed by the link script.** The copy on the web VM is removed when the link script ends, unless the administrator asks to keep it. This changes the behaviour of #17, which keeps the copy and removes it only with `--remove-link-files` ([spec: several VMs](spec-multi-vm.md#the-link-script)): the option to keep it, the case of a failed run (the copy stays, so that the run can be repeated), the message, and the tests.
 - [x] **The update of a package on a running stack**, written in [spec: update](spec-update.md) (accepted): what the administrator runs, what is kept, what changes, a run with no change, the failures and the tests.
-- [x] **The commands of maintenance that are missing** (replace an engine VM, rotate the key, print the certificate, move a model), in [spec: maintenance commands](spec-maintenance-commands.md) (accepted), and the choice of the options of an install again, in [decision: reinstall](decision-reinstall-options.md) (accepted).
+- [x] **The commands of maintenance that are missing** (replace an engine VM, rotate the key, print the certificate), in [spec: maintenance commands](spec-maintenance-commands.md) (accepted), and the choice of the options of an install again, in [decision: reinstall](decision-reinstall-options.md) (accepted).
 
 ## Work
 
@@ -84,7 +85,7 @@ Written and unit-tested, never run on real VMs (see [TODO.md](../TODO.md)). Noth
 ### 4. Update and maintenance by hand
 
 - [ ] A page `docs/maintenance.md`, task by task, each with the command and the state it leaves: see what runs, add and remove a model, change the options of a component, rotate the API key, link and unlink a chat interface, close the registration of LibreChat, update to a newer package, remove the stack of a VM, wipe the data.
-- [ ] **Replacing the engine VM** and **moving a model**: the commands that make the change exist (a missing one is a gap to close), and the sequence is run once. The missing commands and the sequences are specified in [spec: maintenance commands](spec-maintenance-commands.md) (`show-certificate`, `rotate-key`, `export-link --refresh`, `relink`; moving a model is a change of configuration), accepted, to implement; the reset of the options of an install again is [decided](decision-reinstall-options.md) (option C).
+- [ ] **Replacing the engine VM**: the commands that make the change exist (a missing one is a gap to close), and the sequence is run once. The missing commands and the sequence are specified in [spec: maintenance commands](spec-maintenance-commands.md) (`show-certificate`, `rotate-key`, `export-link --refresh`, `relink`), accepted, to implement; the reset of the options of an install again is [decided](decision-reinstall-options.md) (option C).
 - [x] **Update** is specified ([spec: update](spec-update.md), approved), implemented and unit-tested with fake components: install the new package, run the scripts or `apply` again (`--upgrade` moves the components); models, accounts and data are kept. The `update` step of `multi-vm.sh` and `lifecycle.sh` is written and **not run on a VM** yet ([exit criterion 3](#exit-criteria), [TODO](../TODO.md#release-candidate-4)).
 - [ ] Each task of the page is tested (a bats test with fake components, or a step of an integration scenario) and has been run on a VM. A command that is documented and not tested is removed from the page.
 
