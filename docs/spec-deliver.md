@@ -24,6 +24,8 @@ An integration is **the creation of the VMs, followed by one call to `deliver`**
 3. **The SSH delivery is a command of its own**, `easy-cs-ai deliver`, because more than one integration uses it.
 4. **One way to deliver a script**: `scp` and `ssh`, as root, for phase 1 and phase 2 alike. **No user-data, no cloud-init to run a script**: a phase 2 script has to be delivered by SSH anyway, so phase 1 uses the same way instead of a second one. Cloud-init, where an integration uses it, only gives the VM its name, its user and the administrator's public key.
 5. **No secret in what is written.** The scripts hold none; the only secret in motion is the API key of an engine VM in phase 2, which never leaves the private temporary folder and is never printed.
+6. **Who builds the hosts document: only the format is shared** (settled with the developer, 2026-12-05). `cloudstack` and `kvm` each build their own document, since the sources of the addresses have nothing in common; `deliver` provides a function that validates the format.
+7. **No host key fingerprint in the first version** (settled with the developer, 2026-12-05): trust on first use is the only mode. An optional fingerprint per VM is a [later step](#later-steps), if a real case asks for it.
 
 ## The command
 
@@ -115,7 +117,7 @@ A **phase 2 that cannot be done is reported, not hidden** (`blocked`, exit 4), w
 
 ## Later steps
 
-Each a change of its own, after the first real run: (1) a bastion (`--jump`), which a remote hypervisor or a cloud with no public address needs; (2) an optional host key fingerprint per VM in the hosts document ([open question](#open-questions)).
+Each a change of its own, after the first real run: (1) a bastion (`--jump`), which a remote hypervisor or a cloud with no public address needs; (2) an optional host key fingerprint per VM in the hosts document ([decision 7](#decisions)).
 
 ## To verify on a real run
 
@@ -127,6 +129,4 @@ In this order, each can change the design:
 
 ## Open questions
 
-- **Who builds the hosts document**: `cloudstack` and `kvm` each turn their target's `ssh` section and the addresses of their cloud into it. Whether they share the code that does it, or only the **format** read by `deliver`, is to settle before the first of them is written. Proposal: share the format only (a validation function in `deliver`), since the sources of the addresses have nothing in common.
-- **Fingerprint option**: should the hosts document accept an optional host key fingerprint per VM for whoever wants to lock the first connection (trust on first use stays the default)?
-- **The skeleton of the integration commands** (`plan`, `apply`, `status`, `destroy`, the target file, the marks) is written once in [spec: the commands of an integration](spec-integration-commands.md).
+None for now: what stays to learn comes from a real run ([to verify](#to-verify-on-a-real-run)).
