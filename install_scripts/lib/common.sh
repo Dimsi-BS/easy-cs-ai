@@ -142,6 +142,16 @@ log_info() { _log INFO "$@"; }
 log_warn() { _log WARN "$@"; }
 log_error() { _log ERROR "$@"; }
 
+# record_warning <code> [<json object>]: a warning that the result document of the CLI
+# (--json) carries in its `warnings` array, next to the WARN line the caller logs. The
+# CLI exports EASY_CS_AI_WARNINGS_FILE for the run; outside it, this does nothing.
+record_warning() {
+    [[ -n "${EASY_CS_AI_WARNINGS_FILE:-}" ]] || return 0
+    local extra="${2:-}"
+    [[ -n "$extra" ]] || extra='{}'
+    jq -nc --arg c "$1" --argjson d "$extra" '{code: $c} + $d' >>"$EASY_CS_AI_WARNINGS_FILE" 2>/dev/null || true
+}
+
 log_debug() {
     if [[ "${EASY_CS_AI_VERBOSE:-0}" == "1" ]]; then
         _log DEBUG "$@"
@@ -380,6 +390,8 @@ options_reset_end() {
         new="$(get_option "$_RESET_COMP" "$opt")"
         if [[ -n "$old" && "$old" != "$new" ]]; then
             log_warn "$_RESET_COMP: $opt was $old and goes back to its default $new (not repeated on this command line)"
+            record_warning option_reset "$(jq -nc --arg c "$_RESET_COMP" --arg o "$opt" --arg old "$old" --arg new "$new" \
+                '{component: $c, option: $o, old: $old, new: $new}')"
             repeat+=" --$opt $old"
         fi
     done

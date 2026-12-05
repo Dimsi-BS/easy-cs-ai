@@ -627,20 +627,22 @@ record_step() {
 # stdout is dropped (the document is the only thing on stdout), stderr is kept.
 # With --dry-run the document holds the plan, taken from the plan lines.
 run_with_result() {
-    local command="$1" rc=0 steps errf doc
+    local command="$1" rc=0 steps errf doc warns
     shift
     steps="$(mktemp)"
     errf="$(mktemp)"
+    warns="$(mktemp)"
     export EASY_CS_AI_STEPS_FILE="$steps"
+    export EASY_CS_AI_WARNINGS_FILE="$warns"
     set +e
     { ("$@") 2>&1 >/dev/null | tee "$errf" >&2; rc=${PIPESTATUS[0]}; }
     set -e
     if ((DRY || PLAN_ONLY)); then
-        doc="$(jq -Rnc --argjson sv "$AI_SCHEMA_VERSION" --arg c "$command" --argjson exit "$rc" '
+        doc="$(jq -Rnc --argjson sv "$AI_SCHEMA_VERSION" --arg c "$command" --argjson exit "$rc" --slurpfile warns "$warns" '
             [inputs | select(test("^\\[INFO\\] (plan|dry run): ")) | sub("^\\[INFO\\] (plan: |dry run: )"; "") | {step: .}] as $p
-            | {schema_version: $sv, command: $c, dry_run: true, ok: ($exit == 0), exit: $exit, plan: $p}' <"$errf")"
+            | {schema_version: $sv, command: $c, dry_run: true, ok: ($exit == 0), exit: $exit, plan: $p, warnings: $warns}' <"$errf")"
     else
-        doc="$(jq -Rnc --argjson sv "$AI_SCHEMA_VERSION" --arg c "$command" --argjson exit "$rc" --rawfile steps "$steps" '
+        doc="$(jq -Rnc --argjson sv "$AI_SCHEMA_VERSION" --arg c "$command" --argjson exit "$rc" --rawfile steps "$steps" --slurpfile warns "$warns" '
             [inputs | select(startswith("[ERROR] ")) | sub("^\\[ERROR\\] "; "")] as $errors
             | ($steps | split("\n") | map(select(length > 0) | split("\t"))) as $rows
             | ([$rows[] | select(.[0] | startswith("~") | not) | {step: .[0], exit: (.[1] | tonumber)} + (if (.[2] // "") == "" then {} else {status: .[2]} end)]) as $s
@@ -654,11 +656,11 @@ run_with_result() {
                    (([$s[] | select(.exit != 0)] | last | .step)
                     // ([$errors[] | select(startswith("apply: ")) | capture("^apply: (?<s>.*) failed \\(exit") | .s] | first)) end),
                message: (if $exit == 0 then null else ($errors[0] // null) end),
-               steps: $s, rollback_complete: ($exit != 7)}
+               steps: $s, warnings: $warns, rollback_complete: ($exit != 7)}
               + (if ($comps | length) > 0 then {components: $comps} else {} end)' <"$errf")"
     fi
-    rm -f "$steps" "$errf"
-    unset EASY_CS_AI_STEPS_FILE
+    rm -f "$steps" "$errf" "$warns"
+    unset EASY_CS_AI_STEPS_FILE EASY_CS_AI_WARNINGS_FILE
     printf '%s\n' "$doc"
     return "$rc"
 }

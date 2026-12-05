@@ -292,6 +292,20 @@ missing_requirements() {
     done < <(bash "$(resolve_script "$1" "$2")" describe | jq -r '.requires[]?')
 }
 
+# warn_options_reset <type> <name> <install args…>: the plan of the CLI does not run the script,
+# which alone knows how it resolves its options. For a component that is installed, ask the
+# script's own dry run and keep its WARN lines only (the options an install again resets,
+# docs/decision-reinstall-options.md); whatever else it says or fails on (root, platform) is
+# the script's plan, not this one's. The entries of --json reach the result document as usual.
+warn_options_reset() {
+    local type="$1" name="$2" path out
+    shift 2
+    is_installed "$name" || return 0
+    path="$(resolve_script "$type" "$name")"
+    out="$(bash "$path" install "$@" "${GFLAGS[@]}" 2>&1 >/dev/null)" || true
+    grep -F '[WARN]' <<<"$out" >&2 || true
+}
+
 # install_one <type> <name> <with-defaults> <args…>
 install_one() {
     local type="$1" name="$2" defaults="$3" req rtype rname rc=0
@@ -317,6 +331,7 @@ install_one() {
     done < <(missing_requirements "$type" "$name")
     if ((DRY)); then
         log_info "dry run: would install $type $name $*"
+        warn_options_reset "$type" "$name" "$@"
         return 0
     fi
     run_script "$type" "$name" install "$@" || rc=$?

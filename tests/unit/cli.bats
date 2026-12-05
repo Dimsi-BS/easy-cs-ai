@@ -577,3 +577,69 @@ with_fit_stack() {
     grep -qx 'eng add-model llama-test.*' "$CALLS"
     run ! grep -q $'\r' "$CALLS"
 }
+
+# --- install again: the options it resets (docs/decision-reinstall-options.md) --------------
+
+# a fake engine that resolves its port as the real scripts do: eng3 has the option port (default 3000)
+make_fake_options() {
+    cat >"$EASY_CS_AI_HOME/engine/eng3.sh" <<'FAKE'
+#!/usr/bin/env bash
+source "$EASY_CS_AI_LIB/common.sh"
+parse_common_options "$@"
+set -- "${COMMON_REST[@]}"
+action="$1"; shift
+case "$action" in
+describe) jq -n '{name: "eng3", type: "engine", requires: [], actions: ["install", "describe"]}' ;;
+install)
+    while [[ $# -gt 0 ]]; do
+        case "$1" in --port) set_option eng3 port "$2"; shift ;; esac
+        shift
+    done
+    options_reset_begin eng3 port
+    set_option_default eng3 port 3000
+    options_reset_end
+    if is_dry_run; then exit 0; fi
+    state_write eng3 "$(jq -n --arg p "$(get_option eng3 port)" '{name: "eng3", type: "engine", version: "1.0", requires: [], params: {port: $p}, models: []}')"
+    ;;
+esac
+FAKE
+}
+
+@test "install --json carries the options an install again resets in warnings, and none on a first install or with --keep-options" {
+    make_fake_options
+    cli --json install engine eng3 --port 4000
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '.warnings' <<<"$output")" = "[]" ]
+    cli --json install engine eng3
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '.warnings' <<<"$output")" = '[{"code":"option_reset","component":"eng3","option":"port","old":"4000","new":"3000"}]' ]
+    [[ "$stderr" == *"[WARN] eng3: port was 4000 and goes back to its default 3000"* ]]
+    [ "$(jq -r '.params.port' "$STATE/components/eng3.json")" = 3000 ]
+    cli install engine eng3 --port 4000
+    cli --json install engine eng3 --keep-options
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '.warnings' <<<"$output")" = "[]" ]
+    [ "$(jq -r '.params.port' "$STATE/components/eng3.json")" = 4000 ]
+    cli --json install engine eng3 --port 4000
+    [ "$(jq -c '.warnings' <<<"$output")" = "[]" ]
+}
+
+@test "install --dry-run shows the warning of the options it would reset, changes nothing, and warns of nothing on a first install" {
+    make_fake_options
+    cli --dry-run install engine eng3
+    [ "$status" -eq 0 ]
+    [[ "$stderr" != *"WARN"* ]]
+    cli install engine eng3 --port 4000
+    cli --dry-run install engine eng3
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"would install engine eng3"* ]]
+    [[ "$stderr" == *"[WARN] eng3: port was 4000 and goes back to its default 3000"* ]]
+    [[ "$stderr" == *"use --keep-options to keep the recorded options, or repeat --port 4000"* ]]
+    [ "$(jq -r '.params.port' "$STATE/components/eng3.json")" = 4000 ]
+    cli --dry-run install engine eng3 --keep-options
+    [[ "$stderr" != *"WARN"* ]]
+    cli --dry-run --json install engine eng3
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.dry_run' <<<"$output")" = true ]
+    [ "$(jq -c '.warnings | map([.code, .option, .old, .new])' <<<"$output")" = '[["option_reset","port","4000","3000"]]' ]
+}
