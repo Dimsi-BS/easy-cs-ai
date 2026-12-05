@@ -13,6 +13,7 @@ bats_require_minimum_version 1.5.0
 SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
 setup() {
+    export EASY_CS_AI_CHARSET=ascii
     GEN="${BATS_TEST_DIRNAME}/../../vm_script/config.sh"
     SCRIPT="${BATS_TEST_DIRNAME}/../../vm_script/script.sh"
     OUTFILE=""
@@ -26,11 +27,13 @@ setup() {
     ln -s "$REAL/guide.txt" "$EASY_CS_AI_HOME/guide.txt"
     printf 'engine eng\nproxy prox\nchat-interface chat\n' >"$EASY_CS_AI_HOME/ranks.conf"
     make_fake proxy prox '[]' '[{"name":"tls","default":"self-signed","secret":false,"description":"certificate"},{"name":"server-name","default":"","secret":false,"description":"name"}]' \
-        '{"actions":["install","status","show-key","list-upstreams"]}'
+        '{"actions":["install","status","show-key","list-upstreams","export-link"]}'
     make_fake engine eng '[]' '[{"name":"port","default":"11434","secret":false,"description":"Listening port"}]' '{}'
     make_fake engine prot '[]' '[]' '{"endpoint":{"protected":true}}'
     make_fake chat-interface chat '["proxy"]' '[]' '{"action_options":{"add-endpoint":[{"name":"model"},{"name":"api-key-file"},{"name":"ca-file"}]}}'
     cd "$BATS_TEST_TMPDIR"
+    mkdir -p out
+    GENN=0
     PKG=(--package-version 0.1.0 --package-sha256 "$SHA")
 }
 
@@ -42,7 +45,13 @@ jq -n '{name: "$2", type: "$1", component_version: "9.9", requires: $3, platform
 FAKE
 }
 
-gen() { run --separate-stderr bash "$SCRIPT" "$@"; }
+gen() {
+    GENN=$((GENN + 1))
+    export EASY_CS_AI_GENERATION_TIME="20261204-10$(printf '%02d%02d' $((GENN / 60)) $((GENN % 60)))"
+    run --separate-stderr bash "$SCRIPT" "$@"
+}
+# gdir: the folder of the last generation written in out.
+gdir() { ls -d out/easy-cs-ai-* | tail -1; }
 # _join_lines <answers…>: one line per answer; unlike "$(printf …)", a trailing empty answer is
 # kept (command substitution would strip it, dropping a default taken at the end of the session).
 _join_lines() {
@@ -50,24 +59,24 @@ _join_lines() {
     REPLY_LINES=""
     for a in "$@"; do REPLY_LINES+="$a"$'\n'; done
 }
-# ask <answers…>: the generator with one answer per line on stdin.
+# ask <answers…>: the generator with one answer per line on stdin. A session ends on the editor of the
+# whole configuration, where `y` writes, then the file to write (default ./easy-cs-ai.json), and the
+# confirmation of an overwrite when the file exists already.
 ask() {
     _join_lines "$@"
     ANSWERS="$REPLY_LINES"
-    export ANSWERS
-    # the last question of the session is the file to write (default ./easy-cs-ai.json), and the
-    # confirmation of an overwrite when the file exists already
     if [[ -n "$OUTFILE" ]]; then
-        ANSWERS+="$OUTFILE"$'\n'
+        ANSWERS+=$'y\n'"$OUTFILE"$'\n'
         [[ ! -e "$OUTFILE" ]] || ANSWERS+=$'y\n'
+    else
+        ANSWERS+=$'y\n'
     fi
     export ANSWERS
-    run --separate-stderr bash -c 'bash "$0" "${@:1}" <<<"$ANSWERS"' "$GEN" "${GEN_ARGS[@]}"
+    run --separate-stderr bash -c 'bash "$0" new "${@:1}" <<<"$ANSWERS"' "$GEN" "${GEN_ARGS[@]}"
 }
 
 # ask_script <answers…>: the session writes a configuration (session.json), then `script` makes the
-# scripts from it, with GEN_ARGS as its options. Two commands since the split of generate: the
-# session writes no script. A session that writes nothing (cancelled) stops here, status 0.
+# scripts from it, with GEN_ARGS as its options. A session that writes nothing (cancelled) stops here.
 ask_script() {
     local script_args=("${GEN_ARGS[@]}") session_err
     GEN_ARGS=()
@@ -80,142 +89,143 @@ ask_script() {
     stderr="$session_err$stderr"
     OUTFILE=""
 }
-embedded() { sed -n "/<<'EASY_CS_AI_CONFIG'/,/^EASY_CS_AI_CONFIG\$/p" "$1" | sed '1d;$d'; }
+# bundle <script>: the bundle of a script. embedded <script>: the slice of an install script.
+bundle() { sed -n "/<<'EASY_CS_AI_BUNDLE'/,/^EASY_CS_AI_BUNDLE\$/p" "$1" | sed '1d;$d'; }
+embedded() { bundle "$1" | jq .slice; }
 
-# two_vm_file [<models-json>]: an engine VM (proxy, engine, a model by default) and a web VM
-# (proxy, chat-interface), linked web -> engine.
+# two_vm_file [<file> [<models-json>]]: an engine VM (proxy, engine, a model by default) and a web VM
+# (proxy, chat-interface), the model shown in the chat interface: the file the session below writes.
 two_vm_file() {
-    local models='[ { "name": "m1", "force": true, "vm": "engine", "engine": "eng" } ]'
+    local models='[ { "model": "m1", "name": "m1", "force": true } ]'
     (($# < 2)) || models="$2"
     cat >"$1" <<JSON
 {
-  "schema_version": 1,
-  "components": [
-    { "type": "proxy", "name": "prox", "vm": "engine" },
-    { "type": "engine", "name": "eng", "vm": "engine" },
-    { "type": "proxy", "name": "prox", "vm": "web" },
-    { "type": "chat-interface", "name": "chat", "vm": "web" }
+  "schema_version": 2,
+  "vms": [
+    { "name": "engine", "components": [
+        { "component": "proxy/prox" },
+        { "component": "engine/eng", "name": "eng", "models": $models } ] },
+    { "name": "web", "components": [
+        { "component": "proxy/prox" },
+        { "component": "chat-interface/chat", "name": "chat" } ] }
   ],
-  "models": $models,
-  "links": [ { "web_vm": "web", "engine_vm": "engine" } ]
+  "links": [ { "model": { "vm_ref": "engine", "component_ref": "eng", "model_ref": "m1" },
+               "chat_interface": { "vm_ref": "web", "component_ref": "chat" } } ]
 }
 JSON
 }
 
-# --- a two-VM session: the first VM plain, then a role, a name and a pass for the second --------
+# --- a two-VM session: role and name first, for every VM ------------------------------------------
 #
-# VM1 (the plain pass, no role): proxy and engine kept at their default, chat-interface declined,
-# their options kept, a model, confirm. Then: add another VM (y), name it "engine", role "web",
-# name it (default "web"), its pass (proxy and chat-interface kept, options kept, confirm, no
-# models step), no more VMs, the links question (default: web -> engine), write.
-VM1_ANSWERS=("" "" none "" "" "" m1 y)
-VM2_ANSWERS=("" "" "" "" y)
-TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y engine web "" "${VM2_ANSWERS[@]}" n "" y)
+# VM1: role engine, name (default "engine"), proxy and engine kept, their options kept (tls, server-name,
+# port), a model, confirm. Another VM (y); VM2: role web, name (default "web"), proxy and chat-interface
+# kept, the options of the proxy kept, confirm. No more VMs (n); where m1 is shown (default: web).
+VM1_ANSWERS=(engine "" "" "" "" "" "" m1 y)
+VM2_ANSWERS=(web "" "" "" "" "" y)
+TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 
 # --- the question of another VM, and the three roles ---------------------------------------------
 
-@test "the question of another VM is asked after the first pass, n (default) keeps one VM" {
+@test "the question of another VM is asked after the first pass, n (default) keeps one VM, named vm-1" {
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "${VM1_ANSWERS[@]}" ""
+    # role custom, name vm-1, proxy and engine, no chat interface, options, a model
+    ask "" "" y "" y "" n "" "" "" m1 y ""
     [ "$status" -eq 0 ]
+    [[ "$stderr" == *"Role of the new VM: engine, web or custom [custom]:"*"Name of the VM [vm-1]:"* ]]
     [[ "$stderr" == *"Add another VM? (y/n) [n]:"* ]]
-    [ "$(jq -c '[.components[] | .type]' cfg.json)" = '["proxy","engine"]' ]
-    [ "$(jq 'has("vm")' cfg.json)" = "false" ]
+    [ "$(jq -c '[.vms[] | .name]' cfg.json)" = '["vm-1"]' ]
+    [ "$(jq -c '.vms[0].components | map(.component)' cfg.json)" = '["proxy/prox","engine/eng"]' ]
     [ "$(jq 'has("links")' cfg.json)" = "false" ]
 }
 
 @test "the question is not asked when nothing can be split" {
     rm "$EASY_CS_AI_HOME/chat-interface/chat.sh"
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "" "" "" "" "" m1 y
+    ask "" "" y "" y "" "" "" "" m1 y
     [ "$status" -eq 0 ]
     [[ "$stderr" != *"Add another VM?"* ]]
 }
 
-@test "y names the first VM and builds a second, asking its role and its name, for any number of VMs" {
+@test "y builds a second VM, role and name first again, and where the model is shown is asked at the end" {
     GEN_ARGS=(); OUTFILE=cfg.json
     ask "${TWO_VM_SESSION[@]}"
     [ "$status" -eq 0 ]
-    [[ "$stderr" == *"Name of the VM [vm-1]:"* ]]
-    [[ "$stderr" == *"Role of the new VM: engine, web or custom [custom]:"* ]]
-    [[ "$stderr" == *"Name of the VM [web]:"* ]]
-    [ "$(jq -c '[.components[] | [.vm, .type, .name]]' cfg.json)" = '[["engine","proxy","prox"],["engine","engine","eng"],["web","proxy","prox"],["web","chat-interface","chat"]]' ]
-    [ "$(jq -c '.models' cfg.json)" = '[{"name":"m1","force":true,"vm":"engine","engine":"eng"}]' ]
-    [ "$(jq -c '.links' cfg.json)" = '[{"web_vm":"web","engine_vm":"engine"}]' ]
+    [[ "$stderr" == *"Name of the VM [engine]:"* && "$stderr" == *"Name of the VM [web]:"* ]]
+    [[ "$stderr" == *"Which chat interface shows m1 (on engine)? (a VM with a chat interface, none) [web]:"* ]]
+    [ "$(jq -c '[.vms[] | [.name, (.components | map(.component))]]' cfg.json)" = '[["engine",["proxy/prox","engine/eng"]],["web",["proxy/prox","chat-interface/chat"]]]' ]
+    [ "$(jq -c '.vms[0].components[1].models' cfg.json)" = '[{"model":"m1","name":"m1","force":true}]' ]
+    [ "$(jq -c '.links' cfg.json)" = '[{"model":{"vm_ref":"engine","component_ref":"eng","model_ref":"m1"},"chat_interface":{"vm_ref":"web","component_ref":"chat"}}]' ]
     [ "$(grep -c '^Summary' <<<"$stderr")" -eq 2 ]
-    [[ "$stderr" == *"VM web"* ]]
+    [[ "$stderr" == *"m1 on engine, shown in web"* ]]
     bash "$CLI" config validate cfg.json --target fresh --json | jq -e '.ok'
 }
 
-@test "three VMs: the question and the role are asked again after each pass" {
+@test "three VMs: the question, the role and the name are asked again after each pass" {
     GEN_ARGS=(); OUTFILE=cfg.json
-    # engine, then a second engine-role VM "eng2" (its own proxy and engine, no model), then a web
-    # VM linked to both (the default of the links question)
-    ask "${VM1_ANSWERS[@]}" y engine \
+    ask "${VM1_ANSWERS[@]}" y \
         engine eng2 "" "" "" "" "" "" y \
         y \
         web "" "" "" "" "" y \
-        n "" y
+        n ""
     [ "$status" -eq 0 ]
-    [ "$(jq -r '[.components[].vm] | unique | join(",")' cfg.json)" = "eng2,engine,web" ]
-    [ "$(jq -c '.links' cfg.json)" = '[{"web_vm":"web","engine_vm":"engine"},{"web_vm":"web","engine_vm":"eng2"}]' ]
+    [ "$(jq -r '[.vms[].name] | join(",")' cfg.json)" = "engine,eng2,web" ]
+    [ "$(jq -c '.links | length' cfg.json)" = 1 ]
 }
 
 @test "role engine or web must select the component that defines it: none is refused and asked again" {
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "${VM1_ANSWERS[@]}" y engine \
-        engine "" "" none "" "" "" "" "" y \
+    ask "${VM1_ANSWERS[@]}" y \
+        engine eng2 "" none "" "" "" "" "" y \
         y \
         web "" "" none "" "" "" y \
-        n "" y
+        n ""
     [ "$status" -eq 0 ]
     [ "$(grep -c 'is defined by its engine' <<<"$stderr")" -eq 1 ]
     [ "$(grep -c 'is defined by its chat-interface' <<<"$stderr")" -eq 1 ]
 }
 
-@test "role custom: every type one at a time, Add a <type>?, nothing required, restarts if empty" {
+@test "role custom: every type one at a time, Add a <type>?, y by default, restarts if empty" {
     GEN_ARGS=(); OUTFILE=cfg.json
-    # the second VM, custom: decline every type (nothing yet, the walk restarts), then decline
-    # proxy and engine again but accept chat-interface (which pulls proxy in as a dependency)
-    ask "${VM1_ANSWERS[@]}" y engine \
-        custom "" n n n n n y "" y "" "" y \
-        n "" y
+    # the second VM, custom: decline every type (nothing yet, the walk restarts), then decline proxy and
+    # engine again but accept the chat interface (which pulls the proxy in as a dependency)
+    ask "${VM1_ANSWERS[@]}" y \
+        custom "" n n n  n n y "" y "" "" y \
+        n ""
     [ "$status" -eq 0 ]
-    [[ "$stderr" == *"Add a proxy on vm-1? (y/n) [n]:"* ]]
+    [[ "$stderr" == *"Add a proxy on vm-1? (y/n) [y]:"* ]]
     [[ "$stderr" == *"this VM has no component yet, choose again"* ]]
-    [ "$(jq -r '[.components[] | select(.vm == "vm-1") | .type] | sort | join(",")' cfg.json)" = "chat-interface,proxy" ]
+    [ "$(jq -r '.vms[] | select(.name == "vm-1") | [.components[].component] | sort | join(",")' cfg.json)" = "chat-interface/chat,proxy/prox" ]
 }
 
 @test "role custom: y then the choice of the component, rank 1 preselected" {
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "${VM1_ANSWERS[@]}" y engine \
+    ask "${VM1_ANSWERS[@]}" y \
         custom "" y "" n y "" "" "" y \
-        n "" y
+        n ""
     [ "$status" -eq 0 ]
-    [ "$(jq -r '[.components[] | select(.vm == "vm-1") | .name] | sort | join(",")' cfg.json)" = "chat,prox" ]
+    [ "$(jq -r '.vms[] | select(.name == "vm-1") | [.components[].component] | sort | join(",")' cfg.json)" = "chat-interface/chat,proxy/prox" ]
 }
 
-@test "models in every pass that has an engine, each with its vm and engine; m offered only there" {
+@test "models in every pass that has an engine, each in the models of its engine; m offered only there" {
     GEN_ARGS=(); OUTFILE=cfg.json
     # VM2 (engine role, named eng2): proxy, engine, tls, server-name, port, a model, confirm
-    ask "${VM1_ANSWERS[@]}" y engine \
+    ask "${VM1_ANSWERS[@]}" y \
         engine eng2 "" "" "" "" "" m2 y \
         y \
         web "" "" "" "" "" y \
-        n "" y
+        n "" ""
     [ "$status" -eq 0 ]
-    [ "$(jq -c '[.models[] | [.name, .vm, .engine]]' cfg.json)" = '[["m1","engine","eng"],["m2","eng2","eng"]]' ]
+    [ "$(jq -c '[.vms[] | .name as $v | .components[] | select(.component == "engine/eng") | .models[] | [.model, $v]]' cfg.json)" = '[["m1","engine"],["m2","eng2"]]' ]
+    [ "$(jq -c '.links | map(.model.model_ref)' cfg.json)" = '["m1","m2"]' ]
 }
 
 @test "m is offered at the summary of an engine-role pass and not at a web-role one" {
     GEN_ARGS=(); OUTFILE=cfg.json
-    # VM2 (engine role): proxy, engine, tls, server-name, port, no model, m (redo models), no
-    # model again, confirm. VM3 (web role): proxy, chat, tls, server-name, m (invalid), confirm
-    ask "${VM1_ANSWERS[@]}" y engine \
-        engine "" "" "" "" "" "" "" m "" y \
+    ask "${VM1_ANSWERS[@]}" y \
+        engine eng2 "" "" "" "" "" "" m "" y \
         y \
         web "" "" "" "" "" m y \
-        n "" y
+        n "" ""
     [[ "$stderr" == *"redo a step: components (c), options (o), models (m)"* ]]
     [[ "$stderr" == *"redo a step: components (c), options (o)"* ]]
     [[ "$stderr" == *"'m' is not a valid answer"* ]]
@@ -223,7 +233,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y engine web "" "${VM2_ANSWERS[@]}" n "" y)
 
 @test "cancelling after a pass writes nothing" {
     GEN_ARGS=("${PKG[@]}" --output vm.sh)
-    ask_script "${VM1_ANSWERS[@]}" y engine web "" "" "" "" "" n
+    ask_script "${VM1_ANSWERS[@]}" y web "" "" "" "" n
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"cancelled, nothing written"* ]]
     [ -z "$(ls vm*.sh 2>/dev/null)" ]
@@ -231,17 +241,16 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y engine web "" "${VM2_ANSWERS[@]}" n "" y)
 
 @test "the engine role proposes a proxy even with no model: refusing goes back to the components" {
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "${VM1_ANSWERS[@]}" y engine \
-        engine "" none "" "" "" n "" "" "" "" "" "" y \
-        n
+    ask "${VM1_ANSWERS[@]}" y \
+        engine eng2 none "" "" "" n "" "" "" "" "" "" y \
+        n "" ""
     [[ "$stderr" == *"Other VMs reach eng through a proxy (it listens on the loopback only). Add prox? (y/n) [y]:"* ]]
     [[ "$stderr" == *"other VMs could not reach eng without a proxy, choose the components again"* ]]
 }
 
 @test "no proxy is proposed for a protected engine, not even on an engine-role pass" {
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "${VM1_ANSWERS[@]}" y engine \
-        engine "" none prot "" y \
+    ask engine "" none prot "" y \
         n
     [[ "$stderr" != *"reaches prot through a proxy"* ]]
     [[ "$stderr" == *"engine prot"* ]]
@@ -249,165 +258,265 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y engine web "" "${VM2_ANSWERS[@]}" n "" y)
 
 @test "each pass is sized from its own components: a web-role pass has no model and no share of the engine's" {
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "${VM1_ANSWERS[@]/m1/}" y engine \
+    ask engine "" "" "" "" "" "" "" y y \
         web "" "" "" "" "" y \
-        n "" y
+        n
     [ "$status" -eq 0 ]
     [ "$(grep -c 'no recommendation: this package ships no sizing component' <<<"$stderr")" -eq 2 ]
 }
 
-# --- one script per VM ---------------------------------------------------------------------------
+# --- where each model is shown -------------------------------------------------------------------------
 
-@test "a session of two VMs writes one script per VM, named from --output, each with its slice and its header" {
-    GEN_ARGS=("${PKG[@]}" --output vm.sh)
-    ask_script "${TWO_VM_SESSION[@]}"
+@test "the question names the models one by one, refuses a VM with no chat interface, none writes no link" {
+    GEN_ARGS=(); OUTFILE=cfg.json
+    ask "${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n ghost engine none
     [ "$status" -eq 0 ]
-    [ -x vm-engine.sh ] && [ -x vm-web.sh ]
-    [ ! -e vm.sh ]
-    grep -q '^# VM: engine (1 of 2)$' vm-engine.sh
-    grep -q '^# VM: web (2 of 2)$' vm-web.sh
-    [ "$(embedded vm-engine.sh | jq -c '[.components[] | .name]')" = '["prox","eng"]' ]
-    [ "$(embedded vm-web.sh | jq -c '[.components[] | .name]')" = '["prox","chat"]' ]
-    [ "$(embedded vm-engine.sh | jq -c '[.components[] | has("vm")] | any')" = "false" ]
-    [ "$(embedded vm-engine.sh | jq -c '.models')" = '[{"name":"m1","force":true,"engine":"eng"}]' ]
-    [ "$(embedded vm-web.sh | jq 'has("models")')" = "false" ]
-    [ "$(embedded vm-engine.sh | jq 'has("links")')" = "false" ]
-    bash -n vm-engine.sh && bash -n vm-web.sh
-    [[ "$stderr" == *"Two scripts written, one per VM:"*"vm-engine.sh   VM engine"*"vm-web.sh   VM web"* ]]
+    [[ "$stderr" == *"a model is installed on an engine and shown in a chat interface"* ]]
+    [[ "$stderr" == *"'ghost' is not a VM with a chat interface (web)"* ]]
+    [[ "$stderr" == *"'engine' is not a VM with a chat interface (web)"* ]]
+    [ "$(jq 'has("links")' cfg.json)" = "false" ]
+    [[ "$stderr" == *"m1 on engine, shown nowhere"* ]]
 }
 
-@test "without --output the scripts are ./easy-cs-ai-vm-engine.sh and ./easy-cs-ai-vm-web.sh" {
+@test "with one VM and one chat interface it is a yes or no, never linked without the answer" {
+    GEN_ARGS=(); OUTFILE=cfg.json
+    # role custom, name, proxy, engine, chat; options; a model; confirm; no other VM; the link
+    ask "" "" y "" y "" y "" "" "" "" m1 y "" n
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"Show m1 (on vm-1) in chat? (y/n) [y]:"* ]]
+    [ "$(jq 'has("links")' cfg.json)" = "false" ]
+}
+
+@test "a link written by the session designates by name: the engine, the instance and the chat interface get theirs" {
+    GEN_ARGS=(); OUTFILE=cfg.json
+    ask "" "" y "" y "" y "" "" "" "" m1 y "" ""
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '.links' cfg.json)" = '[{"model":{"vm_ref":"vm-1","component_ref":"eng","model_ref":"m1"},"chat_interface":{"vm_ref":"vm-1","component_ref":"chat"}}]' ]
+    [ "$(jq -r '.vms[0].components | map(.name) | join(",")' cfg.json)" = ",eng,chat" ]
+}
+
+@test "the default is the engine's own VM when it holds a chat interface" {
+    GEN_ARGS=(); OUTFILE=cfg.json
+    ask "${VM1_ANSWERS[@]}" y \
+        custom own y "" y "" y "" "" "" "" m2 y \
+        y \
+        web "" "" "" "" "" y \
+        n web ""
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"Which chat interface shows m2 (on own)? (a VM with a chat interface, none) [own]:"* ]]
+    [[ "$stderr" == *"Which chat interface shows m1 (on engine)? (a VM with a chat interface, none) [none]:"* ]]
+    [ "$(jq -c '.links | map([.model.vm_ref, .chat_interface.vm_ref])' cfg.json)" = '[["engine","web"],["own","own"]]' ]
+}
+
+# --- the scripts of a generation --------------------------------------------------------------------
+
+@test "a session of two VMs writes a generation: the install script of each VM and the link script of the web VM" {
+    GEN_ARGS=("${PKG[@]}" --output out)
+    ask_script "${TWO_VM_SESSION[@]}"
+    [ "$status" -eq 0 ]
+    d=out/easy-cs-ai-20261204-100001
+    [ -x $d/easy-cs-ai-1-install-engine.sh ] && [ -x $d/easy-cs-ai-1-install-web.sh ] && [ -x $d/easy-cs-ai-2-link-web.sh ]
+    [ ! -e $d/easy-cs-ai-2-link-engine.sh ]
+    [ "$(ls $d | wc -l)" -eq 3 ]
+    [ "$(ls -A out | wc -l)" -eq 1 ]
+    grep -q '^# VM: engine (1 of 2)$' $d/easy-cs-ai-1-install-engine.sh
+    grep -q '^# VM: web (2 of 2)$' $d/easy-cs-ai-1-install-web.sh
+    grep -q '^# Phase: 1 install$' $d/easy-cs-ai-1-install-engine.sh
+    grep -q '^# Generation: easy-cs-ai-20261204-100001$' $d/easy-cs-ai-1-install-engine.sh
+    grep -q '^# VM: web (2 of 2)$' $d/easy-cs-ai-2-link-web.sh
+    grep -q '^# Phase: 2 link (run once phase 1 has finished on every VM it reads from)$' $d/easy-cs-ai-2-link-web.sh
+    grep -q '^# Generation: easy-cs-ai-20261204-100001$' $d/easy-cs-ai-2-link-web.sh
+    [ "$(embedded $d/easy-cs-ai-1-install-engine.sh | jq -c '[.vms[0].components[].component]')" = '["proxy/prox","engine/eng"]' ]
+    [ "$(embedded $d/easy-cs-ai-1-install-web.sh | jq -c '[.vms[0].components[].component]')" = '["proxy/prox","chat-interface/chat"]' ]
+    [ "$(embedded $d/easy-cs-ai-1-install-engine.sh | jq -c '.vms | length')" = 1 ]
+    [ "$(embedded $d/easy-cs-ai-1-install-engine.sh | jq -c '.vms[0].components[1].models | map(.model)')" = '["m1"]' ]
+    [ "$(embedded $d/easy-cs-ai-1-install-web.sh | jq '[.vms[0].components[] | has("models")] | any')" = "false" ]
+    # the link of two machines is in no slice: it is in the bundle, apart from the slice
+    [ "$(embedded $d/easy-cs-ai-1-install-engine.sh | jq 'has("links")')" = "false" ]
+    [ "$(embedded $d/easy-cs-ai-1-install-web.sh | jq 'has("links")')" = "false" ]
+    [ "$(bundle $d/easy-cs-ai-1-install-engine.sh | jq -c '[.schema_version, .phase, .generation, .vm, .links]')" = '[1,"install","easy-cs-ai-20261204-100001","engine",[{"model":{"engine":"eng","model":"m1"},"to":{"vm":"web","component":"chat"},"endpoint":"web-eng-m1"}]]' ]
+    [ "$(bundle $d/easy-cs-ai-1-install-web.sh | jq -c '.links')" = '[]' ]
+    [ "$(bundle $d/easy-cs-ai-2-link-web.sh | jq -c '[.phase, .vm, .links]')" = '["link","web",[{"from":{"vm":"engine"},"model":{"engine":"eng","model":"m1"},"chat_interface":{"component":"chat","implementation":"chat"},"endpoint":"web-eng-m1"}]]' ]
+    for f in $d/*.sh; do bash -n "$f"; done
+    # each script ends on one call of run-phase, the link script handing over its link files
+    grep -q '^easy-cs-ai run-phase install "$bundle" || rc=$?$' $d/easy-cs-ai-1-install-engine.sh
+    grep -q '^easy-cs-ai run-phase link "$bundle" "$@" || rc=$?$' $d/easy-cs-ai-2-link-web.sh
+    [[ "$stderr" == *"Three scripts written in the folder $d:"*"phase 1 install"*"VM engine"*"easy-cs-ai-1-install-engine.sh"*"phase 2 link"*"VM web"*"easy-cs-ai-2-link-web.sh"* ]]
+}
+
+@test "the report of the scripts aligns its columns, and colours the VMs and the commands when colour is on" {
+    export EASY_CS_AI_COLOR=always
+    GEN_ARGS=("${PKG[@]}" --output out)
+    ask_script "${TWO_VM_SESSION[@]}"
+    [ "$status" -eq 0 ]
+    esc=$'\033'
+    [[ "$stderr" == *"${esc}[36mVM engine"* ]]
+    [[ "$stderr" == *"${esc}[36mVM web   "* ]]
+    [[ "$stderr" == *"${esc}[2m1."* ]]
+    plain="$(sed "s/${esc}\[[0-9;]*m//g" <<<"$stderr")"
+    [[ "$plain" == *"phase 1 install  VM engine  "*"easy-cs-ai-1-install-engine.sh"* ]]
+    [[ "$plain" == *"  1. "* ]]
+}
+
+@test "without --output the generation is a folder of ./" {
     GEN_ARGS=("${PKG[@]}")
     ask_script "${TWO_VM_SESSION[@]}"
     [ "$status" -eq 0 ]
-    [ -x easy-cs-ai-vm-engine.sh ] && [ -x easy-cs-ai-vm-web.sh ]
+    [ -x easy-cs-ai-20261204-100001/easy-cs-ai-1-install-engine.sh ]
+    [ -x easy-cs-ai-20261204-100001/easy-cs-ai-2-link-web.sh ]
 }
 
-@test "--dry-run writes nothing and prints every script, --output with no extension appends the VM" {
-    GEN_ARGS=("${PKG[@]}" --output out/vm --dry-run)
-    mkdir out
+@test "--dry-run writes nothing and prints every script, --output must be an existing folder" {
+    GEN_ARGS=("${PKG[@]}" --output out --dry-run)
     ask_script "${TWO_VM_SESSION[@]}"
     [ "$status" -eq 0 ]
     [ -z "$(ls out)" ]
-    [[ "$stderr" == *"would write out/vm-engine"*"would write out/vm-web"* ]]
-    GEN_ARGS=("${PKG[@]}" --output out/vm)
-    ask_script "${TWO_VM_SESSION[@]}"
-    [ -x out/vm-engine ] && [ -x out/vm-web ]
+    two_vm_file f.json
+    gen f.json "${PKG[@]}" --output out --dry-run
+    [[ "$stderr" == *"would write out/easy-cs-ai-"*"/easy-cs-ai-1-install-engine.sh"*"would write out/easy-cs-ai-"*"/easy-cs-ai-1-install-web.sh"*"would write out/easy-cs-ai-"*"/easy-cs-ai-2-link-web.sh"* ]]
+    [ -z "$(ls out)" ]
+    gen f.json "${PKG[@]}" --output nodir
+    [ "$status" -eq 2 ]
+    [ ! -e nodir ]
 }
 
-@test "one script that cannot be written keeps none" {
-    GEN_ARGS=("${PKG[@]}" --output nodir/vm.sh)
-    ask_script "${TWO_VM_SESSION[@]}"
+@test "a folder that exists already (two runs in the same second) is exit 1, and nothing is written" {
+    two_vm_file f.json
+    export EASY_CS_AI_GENERATION_TIME=20261204-111111
+    run --separate-stderr bash "$SCRIPT" f.json "${PKG[@]}" --output out
+    [ "$status" -eq 0 ]
+    before="$(ls -R out | md5sum)"
+    run --separate-stderr bash "$SCRIPT" f.json "${PKG[@]}" --output out
     [ "$status" -eq 1 ]
-    [ ! -e nodir ] && [ -z "$(ls vm*.sh 2>/dev/null)" ]
+    [[ "$stderr" == *"exists already"* ]]
+    [ "$(ls -R out | md5sum)" = "$before" ]
 }
 
-@test "the session of a several-VM stack writes one file, with the vm fields and links" {
+@test "an earlier generation is never touched, and no temporary folder is left behind" {
+    two_vm_file f.json
+    gen f.json "${PKG[@]}" --output out
+    first="$(gdir)"
+    sum="$(cat $first/*.sh | md5sum)"
+    gen f.json "${PKG[@]}" --output out
+    [ "$(ls -d out/easy-cs-ai-* | wc -l)" -eq 2 ]
+    [ "$(cat $first/*.sh | md5sum)" = "$sum" ]
+    [ -z "$(ls -A out | grep '^\.')" ]
+}
+
+@test "the session of several VMs writes one file, the VMs with their components and the links" {
     GEN_ARGS=(); OUTFILE=only.json
     ask "${TWO_VM_SESSION[@]}"
     [ -s only.json ]
-    [ "$(jq -r '[.components[].vm] | unique | join(",")' only.json)" = "engine,web" ]
-    [ "$(jq -c '.links' only.json)" = '[{"web_vm":"web","engine_vm":"engine"}]' ]
+    [ "$(jq -r '[.vms[].name] | join(",")' only.json)" = "engine,web" ]
+    [ "$(jq -c '.links | length' only.json)" = 1 ]
 }
 
-# --- the links question ---------------------------------------------------------------------------
+# --- a file of VMs ---------------------------------------------------------------------------------
 
-@test "the links question: refused for an unknown VM, the web VM itself, a VM with no engine, a protected engine" {
-    GEN_ARGS=(); OUTFILE=cfg.json
-    ask "${VM1_ANSWERS[@]}" y engine \
-        web "" "" "" "" "" y \
-        n ghost web engine y
-    [ "$status" -eq 0 ]
-    [[ "$stderr" == *"no component is on VM"* ]]
-    [[ "$stderr" == *"cannot link its own engine"* ]]
-    [ "$(jq -c '.links' cfg.json)" = '[{"web_vm":"web","engine_vm":"engine"}]' ]
-}
-
-@test "the links default is the other VMs with an engine, or none when the web VM has one of its own" {
-    GEN_ARGS=(); OUTFILE=cfg.json
-    ask "${VM1_ANSWERS[@]}" y engine \
-        custom "" y "" n y "" "" "" y \
-        n "" y
-    [[ "$stderr" == *"Which VMs hold the engines whose models vm-1 lists? (names separated by spaces, none) [engine]:"* ]]
-}
-
-# --- the proposal of a proxy for a linked engine VM with none ------------------------------------
-
-@test "a linked engine VM with no proxy: the error blocks, nothing is written" {
-    GEN_ARGS=(); OUTFILE=cfg.json
-    # engine (named "engine"), then chatvm (a chat interface, custom role), then bare (an engine
-    # with no proxy, custom role); chatvm is explicitly linked to the unreachable "bare"
-    ask "${VM1_ANSWERS[@]}" y engine \
-        custom chatvm n n y "" y "" "" y \
-        y \
-        custom bare n y "" n "" "" y \
-        n bare y
-    [ "$status" -ne 0 ]
-    [ ! -e cfg.json ]
-}
-
-# --- a file with vm ----------------------------------------------------------------------------
-
-@test "script on a file with vm gives the scripts of the session and the same configuration" {
+@test "script on a file gives the scripts of the session and the same configuration" {
     two_vm_file f.json
-    gen f.json "${PKG[@]}" --output file.sh
+    mkdir fo so
+    gen f.json "${PKG[@]}" --output fo
     [ "$status" -eq 0 ]
     file_err="$stderr"
-    GEN_ARGS=("${PKG[@]}" --output ses.sh)
+    GEN_ARGS=("${PKG[@]}" --output so)
     ask_script "${TWO_VM_SESSION[@]}"
     [ "$status" -eq 0 ]
-    diff <(embedded file-engine.sh | jq -S .) <(embedded ses-engine.sh | jq -S .)
-    diff <(embedded file-web.sh | jq -S .) <(embedded ses-web.sh | jq -S .)
-    diff <(grep -v '^# easy-cs-ai VM' file-engine.sh) <(grep -v '^# easy-cs-ai VM' ses-engine.sh)
+    f="$(ls -d fo/easy-cs-ai-*)"
+    t="$(ls -d so/easy-cs-ai-*)"
+    for n in easy-cs-ai-1-install-engine.sh easy-cs-ai-1-install-web.sh; do
+        diff <(embedded $f/$n | jq -S .) <(embedded $t/$n | jq -S .)
+    done
+    # the same scripts but for the date and the identifier of the generation
+    norm() { grep -v '^# easy-cs-ai VM\|^# Generation' "$1" | sed 's/easy-cs-ai-20[0-9-]*"/GEN"/'; }
+    for n in easy-cs-ai-1-install-engine.sh easy-cs-ai-1-install-web.sh easy-cs-ai-2-link-web.sh; do
+        diff <(norm $f/$n) <(norm $t/$n)
+    done
     [[ "$file_err" != *"Confirm ("* ]]
     [[ "$file_err" == *"VM engine"*"VM web"* ]]
 }
 
-@test "script --json: script is null, scripts has one entry per VM, next_steps the instructions" {
+@test "script --json: script is null, scripts has an entry per script with its phase, the generation and its folder" {
     two_vm_file f.json
-    gen f.json --json "${PKG[@]}" --output j.sh
+    gen f.json --json "${PKG[@]}" --output out
     [ "$status" -eq 0 ]
-    [ "$(jq -c '[.ok, .script, (.scripts | map(.vm)), (.scripts | map(.path)), (.scripts | map(.written))]' <<<"$output")" = '[true,null,["engine","web"],["j-engine.sh","j-web.sh"],[true,true]]' ]
+    [ "$(jq -c '[.ok, .script, .generation, .directory]' <<<"$output")" = '[true,null,"easy-cs-ai-20261204-100001","out/easy-cs-ai-20261204-100001"]' ]
+    [ "$(jq -c '.scripts | map([.phase, .kind, .vm, .path, .written])' <<<"$output")" = '[[1,"install","engine","out/easy-cs-ai-20261204-100001/easy-cs-ai-1-install-engine.sh",true],[1,"install","web","out/easy-cs-ai-20261204-100001/easy-cs-ai-1-install-web.sh",true],[2,"link","web","out/easy-cs-ai-20261204-100001/easy-cs-ai-2-link-web.sh",true]]' ]
     [ "$(jq '.next_steps | length' <<<"$output")" -eq 4 ]
-    [ "$(jq -r '.plan.vms | map(.vm) | join(",")' <<<"$output")" = "engine,web" ]
-    [ "$(jq -c '.plan.links' <<<"$output")" = '[{"web_vm":"web","engine_vm":"engine"}]' ]
-    jq 'del(.components[0].vm)' f.json >bad.json
-    gen bad.json --json "${PKG[@]}" --output k.sh
+    [ "$(jq -r '.plan.vms | map(.name) | join(",")' <<<"$output")" = "engine,web" ]
+    [ "$(jq -c '.plan.links | map([.model.vm_ref, .chat_interface.vm_ref])' <<<"$output")" = '[["engine","web"]]' ]
+    jq 'del(.vms[0].name)' f.json >bad.json
+    gen bad.json --json "${PKG[@]}" --output out
     [ "$status" -eq 2 ]
     [ "$(jq -c '[.ok, .script, .scripts, .next_steps]' <<<"$output")" = '[false,null,[],[]]' ]
-    [ ! -e k-engine.sh ]
+    [ "$(ls out | wc -l)" -eq 1 ]
 }
 
 @test "a model on an engine VM with no proxy is refused before any script is written" {
     two_vm_file f.json
-    jq 'del(.components[0])' f.json >np.json
-    gen np.json "${PKG[@]}" --output n.sh
+    jq 'del(.vms[0].components[0])' f.json >np.json
+    gen np.json "${PKG[@]}" --output out
     [ "$status" -eq 2 ]
     [[ "$stderr" == *"needs a proxy"* ]]
-    [ -z "$(ls n*.sh 2>/dev/null)" ]
+    [ -z "$(ls -A out)" ]
+}
+
+@test "a lone VM with no name gives easy-cs-ai-1-install.sh, with no VM line, no link script and a first step alone" {
+    printf '%s' '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"engine/eng"}]}]}' >one.json
+    gen one.json --json "${PKG[@]}" --output out
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '[.script, (.scripts | map([.phase, .kind, .vm, (.path | split("/")[-1])])), .next_steps]' <<<"$output")" = '[null,[[1,"install",null,"easy-cs-ai-1-install.sh"]],[{"id":"run-install","vm_ref":null,"script":{"phase":1,"kind":"install"},"link":null,"text":"Run each script as root on its VM."}]]' ]
+    d="$(gdir)"
+    [ -z "$(grep '^# VM:' $d/easy-cs-ai-1-install.sh)" ]
+    [ "$(bundle $d/easy-cs-ai-1-install.sh | jq -c '[.vm, .links]')" = '[null,[]]' ]
+    [ "$(ls $d)" = "easy-cs-ai-1-install.sh" ]
+}
+
+@test "a file that names one VM: its install script carries the name, the phase number is in the name" {
+    printf '%s' '{"schema_version":2,"vms":[{"name":"a","components":[{"component":"proxy/prox"},{"component":"engine/eng"}]}]}' >one.json
+    gen one.json --json "${PKG[@]}" --output out
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '[.script, (.scripts | map(.vm)), (.scripts | map(.path | split("/")[-1]))]' <<<"$output")" = '[null,["a"],["easy-cs-ai-1-install-a.sh"]]' ]
+    grep -q '^# VM: a (1 of 1)$' "$(gdir)/easy-cs-ai-1-install-a.sh"
+    # a file of one VM needs no --vm
+    run --separate-stderr bash "$CLI" apply one.json --dry-run
+    [ "$status" -eq 0 ]
+}
+
+@test "VMs that work apart have no link script, and a link inside one VM needs none either" {
+    printf '%s' '{"schema_version":2,"vms":[{"name":"a","components":[{"component":"proxy/prox"},{"component":"engine/eng"}]},{"name":"b","components":[{"component":"proxy/prox"},{"component":"engine/eng"}]}]}' >apart.json
+    gen apart.json "${PKG[@]}" --output out
+    [ "$status" -eq 0 ]
+    [ "$(ls "$(gdir)")" = "$(printf 'easy-cs-ai-1-install-a.sh\neasy-cs-ai-1-install-b.sh')" ]
+    two_vm_file own.json
+    jq '.links[0].chat_interface.vm_ref = "engine" | .links[0].chat_interface.component_ref = "chat" | .vms[0].components += [{"component":"chat-interface/chat","name":"chat"}]' own.json >own2.json
+    gen own2.json "${PKG[@]}" --output out
+    [ "$status" -eq 0 ]
+    [ ! -e "$(gdir)/easy-cs-ai-2-link-web.sh" ] && [ ! -e "$(gdir)/easy-cs-ai-2-link-engine.sh" ]
+    [ "$(bundle "$(gdir)/easy-cs-ai-1-install-engine.sh" | jq -c '.links')" = '[]' ]
 }
 
 # --- the next steps ----------------------------------------------------------------------------
 
-@test "two VMs, an engine behind a proxy with a model: the four steps of the administrator, models filled in" {
-    two_vm_file f.json
-    jq '.models += [{"name": "m2", "force": true, "vm": "engine"}]' f.json >g.json
-    gen g.json "${PKG[@]}" --output s.sh
+@test "two VMs, an engine behind a proxy with a model: the four steps of the administrator" {
+    two_vm_file f.json '[{"model":"m1","name":"m1","force":true},{"model":"m2","name":"m2","force":true}]'
+    jq '.links += [{"model":{"vm_ref":"engine","component_ref":"eng","model_ref":"m2"},"chat_interface":{"vm_ref":"web","component_ref":"chat"}}]' f.json >g.json
+    gen g.json "${PKG[@]}" --output out
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"What is left to do once the VMs are up:"* ]]
-    [[ "$stderr" == *"1. Run each script as root on its VM, the engine VM first."* ]]
-    [[ "$stderr" == *"2. On the engine VM, read the API key, the URL of each model and the names"* ]]
-    [[ "$stderr" == *"sudo easy-cs-ai component proxy prox show-key"* && "$stderr" == *"easy-cs-ai component proxy prox list-upstreams"* ]]
-    [[ "$stderr" == *"3. Let the web VM reach the engine VM on the HTTPS port of its proxy"* ]]
-    [[ "$stderr" == *"4. On the web VM, link each model of the engine VM:"* ]]
-    [[ "$stderr" == *"add-endpoint engine-m1"*"--model m1 --api-key-file <file>"*"add-endpoint engine-m2"*"--model m2 --api-key-file <file>"* ]]
-    [[ "$stderr" == *"sudo easy-cs-ai install proxy prox <the options it was installed with>"* ]]
+    [[ "$stderr" == *"1. Run each script as root on its VM, the engine VMs first."* ]]
+    [[ "$stderr" == *"sudo out/easy-cs-ai-20261204-"*"/easy-cs-ai-1-install-engine.sh   (VM engine)"* ]]
+    [[ "$stderr" == *"2. Let the VM web reach the VM engine on the HTTPS port of its proxy"* ]]
+    [[ "$stderr" == *"3. Copy the link file of the VM engine to the VM web:"*"/var/lib/easy-cs-ai/link-engine.json"* ]]
+    [[ "$stderr" == *"4. On the VM web, run its link script as root"* ]]
+    [[ "$stderr" == *"/easy-cs-ai-2-link-web.sh <link-file>...   (VM web)"* ]]
+    [[ "$stderr" != *"show-key"* && "$stderr" != *"add-endpoint"* ]]
     [[ "$stderr" == *"Until step 4 is done, the model list of the chat interface stays empty."* ]]
-    gen g.json --json "${PKG[@]}" --output s.sh
+    gen g.json --json "${PKG[@]}" --output out
     [ "$(jq '.next_steps | length' <<<"$output")" -eq 4 ]
-    [[ "$(jq -r '.next_steps | join(" ")' <<<"$output")" != *"s-engine.sh"* ]]
-    [ "$(jq -r '.next_steps[0]' <<<"$output")" = "Run each script as root on its VM, the engine VM first." ]
-    [[ "$(jq -r '.next_steps[1]' <<<"$output")" != "2."* ]]
+    [ "$(jq -c '.next_steps | map(.id)' <<<"$output")" = '["run-install","allow-network","copy-link-file","run-link"]' ]
+    [ "$(jq -r '.next_steps[0].text' <<<"$output")" = "Run each script as root on its VM, the engine VMs first." ]
+    [[ "$(jq -r '.next_steps | map(.text) | join(" ")' <<<"$output")" != *"s-engine.sh"* ]]
 }
 
 @test "the steps are the validation's: config validate gives the same ones, with no script written" {
@@ -415,7 +524,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y engine web "" "${VM2_ANSWERS[@]}" n "" y)
     run --separate-stderr bash "$CLI" config validate f.json --target fresh --json
     [ "$status" -eq 0 ]
     doc="$output"
-    gen f.json --json "${PKG[@]}" --output t.sh
+    gen f.json --json "${PKG[@]}" --output out
     [ "$(jq -c '.next_steps' <<<"$output")" = "$(jq -c '.next_steps' <<<"$doc")" ]
     run --separate-stderr bash "$CLI" config validate f.json --target fresh
     [[ "$stderr" == *"What is left to do once the VMs are up:"* ]]
@@ -423,53 +532,34 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y engine web "" "${VM2_ANSWERS[@]}" n "" y)
 
 @test "step 1 alone when a condition of the steps 2 to 4 is broken, one case per condition" {
     two_vm_file f.json
-    one='["Run each script as root on its VM."]'
-    jq 'del(.models)' f.json >c1.json
+    one='[{"id":"run-install","vm_ref":null,"script":{"phase":1,"kind":"install"},"link":null,"text":"Run each script as root on its VM."}]'
+    jq 'del(.links)' f.json >c1.json
     run --separate-stderr bash "$CLI" config validate c1.json --target fresh --json
     [ "$(jq -c '.next_steps' <<<"$output")" = "$one" ]
-    # no model and no proxy on the engine VM is engine_unreachable: no step at all
-    jq 'del(.models) | del(.components[0])' f.json >c2.json
-    run --separate-stderr bash "$CLI" config validate c2.json --target fresh --json
-    [ "$status" -eq 2 ]
-    [ "$(jq -c '.next_steps' <<<"$output")" = "[]" ]
-    # a link to a protected engine is link_protected_engine, not a steps link: no step at all
-    jq '(.components[] | select(.name == "eng") | .name) = "prot"' f.json | jq '.models[0].engine = "prot"' >c3.json
+    # a link to a model of a protected engine to another VM is an error: no step at all
+    jq '.vms[0].components[1].component = "engine/prot"' f.json >c3.json
     run --separate-stderr bash "$CLI" config validate c3.json --target fresh --json
     [ "$status" -eq 2 ]
     [ "$(jq -c '.next_steps' <<<"$output")" = "[]" ]
-    # a third VM, properly linked but irrelevant to the pair, changes nothing of its steps
-    jq '.components += [{"type": "proxy", "name": "prox", "vm": "extra"}, {"type": "engine", "name": "eng", "vm": "extra"}]
-      | .links += [{"web_vm": "web", "engine_vm": "extra"}]' f.json >c4.json
-    run --separate-stderr bash "$CLI" config validate c4.json --target fresh --json
-    [ "$status" -eq 0 ]
-    [ "$(jq '.next_steps | length' <<<"$output")" -eq 4 ]
     make_fake proxy prox '[]' '[{"name":"tls","default":"self-signed","secret":false,"description":"certificate"}]' '{"actions":["install","status"]}'
     run --separate-stderr bash "$CLI" config validate f.json --target fresh --json
     [ "$(jq -c '.next_steps' <<<"$output")" = "$one" ]
-    make_fake proxy prox '[]' '[{"name":"tls","default":"self-signed","secret":false,"description":"certificate"}]' '{"actions":["install","status","show-key","list-upstreams"]}'
+    make_fake proxy prox '[]' '[{"name":"tls","default":"self-signed","secret":false,"description":"certificate"}]' '{"actions":["install","status","show-key","list-upstreams","export-link"]}'
     run --separate-stderr bash "$CLI" config validate f.json --target fresh --vm engine --json
-    [ "$(jq -c '.next_steps' <<<"$output")" = "[]" ]
-}
-
-@test "a file with no vm has no next_steps and a one-VM file prints nothing after its script" {
-    cat >one.json <<'JSON'
-{ "schema_version": 1, "components": [ { "type": "engine", "name": "eng" } ] }
-JSON
-    gen one.json --json "${PKG[@]}" --output one.sh
-    [ "$(jq 'has("next_steps")' <<<"$output")" = "false" ]
-    [ "$(jq -r '.script.path' <<<"$output")" = "one.sh" ]
-    [[ "$stderr" != *"What is left to do"* ]]
+    [ "$(jq -c '.next_steps' <<<"$output")" = "$one" ]
 }
 
 # --- the warnings and errors between the VMs ------------------------------------------------------
 
-@test "engine_address_unknown: a self-signed proxy with no server name, a model, one chat interface VM" {
+@test "engine_address_unknown: a self-signed proxy with no server name, a model shown on another VM" {
     two_vm_file f.json
     run --separate-stderr bash "$CLI" config validate f.json --target fresh --json
-    [ "$(jq -c '[.warnings[] | select(.code == "engine_address_unknown") | .vm]' <<<"$output")" = '["engine"]' ]
+    [ "$(jq -c '[.warnings[] | select(.code == "engine_address_unknown") | .vm_ref]' <<<"$output")" = '["engine"]' ]
     [ "$status" -eq 0 ]
-    jq '(.components[0].options) = {"server-name": "llm.example.org"}' f.json >w1.json
-    jq '(.components[0].options) = {"tls": "letsencrypt"}' f.json >w2.json
+    # the warning points to the address the administrator gives the link script when no DNS knows the engine VM
+    [[ "$(jq -r '[.warnings[] | select(.code == "engine_address_unknown")][0].message' <<<"$output")" == *"--host <engine-vm>=<address>"* ]]
+    jq '(.vms[0].components[0].options) = {"server-name": "llm.example.org"}' f.json >w1.json
+    jq '(.vms[0].components[0].options) = {"tls": "letsencrypt"}' f.json >w2.json
     for f in w1 w2; do
         run --separate-stderr bash "$CLI" config validate $f.json --target fresh --json
         [ "$(jq -c '[.warnings[] | select(.code == "engine_address_unknown")] | length' <<<"$output")" = 0 ]
@@ -478,35 +568,21 @@ JSON
     [ "$(jq -c '[.warnings[] | select(.code == "engine_address_unknown")] | length' <<<"$output")" = 0 ]
 }
 
-@test "engine_unreachable: a linked engine with no proxy and no model" {
-    two_vm_file f.json
-    jq 'del(.models) | del(.components[0])' f.json >u.json
-    run --separate-stderr bash "$CLI" config validate u.json --target fresh --json
-    [ "$status" -eq 2 ]
-    [ "$(jq -c '[.errors[] | select(.code == "engine_unreachable") | .vm]' <<<"$output")" = '["engine"]' ]
-    [ "$(jq -c '[.warnings[] | select(.code == "engine_address_unknown")] | length' <<<"$output")" = 0 ]
-    run --separate-stderr bash "$CLI" config validate u.json --target fresh --vm engine --json
-    [ "$(jq -c '[.errors[] | select(.code == "engine_unreachable")] | length' <<<"$output")" = 0 ]
-    gen u.json "${PKG[@]}" --output u.sh
-    [ "$status" -eq 2 ]
-    [[ "$stderr" == *"The engine listens on the loopback"* ]]
-    [ -z "$(ls u*.sh 2>/dev/null)" ]
-}
-
 @test "models_not_checked is judged per VM and shown once, in the summary of the VM that holds the model" {
     two_vm_file f.json
-    gen f.json "${PKG[@]}" --output m.sh
+    gen f.json "${PKG[@]}" --output out
     [ "$(grep -c 'models not checked for fit on the VM' <<<"$stderr")" -eq 1 ]
     run --separate-stderr bash "$CLI" config validate f.json --target fresh --json
-    [ "$(jq -c '[.warnings[] | select(.code == "models_not_checked") | .vm]' <<<"$output")" = '["engine"]' ]
+    [ "$(jq -c '[.warnings[] | select(.code == "models_not_checked") | .vm_ref]' <<<"$output")" = '["engine"]' ]
 }
 
-@test "the guide names the commands of the next steps" {
+@test "the guide tells the agent to hand the next steps to the user, never to read a link file, and names no command of a link" {
     run bash "$CLI" guide
     [ "$status" -eq 0 ]
-    for w in "proxy NAME show-key" "proxy NAME list-upstreams" "proxy NAME status" "add-endpoint" "install proxy NAME" "--server-name" '"vm"' "next_steps"; do
+    for w in "ONE NEW FOLDER" "next_steps" "link script" "never read or copy a link file" "export-link"; do
         [[ "$output" == *"$w"* ]] || { echo "the guide does not name: $w"; false; }
     done
+    [[ "$output" != *"add-endpoint"* && "$output" != *"list-upstreams"* ]]
 }
 
 # --- with the shipped scripts ---------------------------------------------------------------
@@ -515,26 +591,25 @@ JSON
     export EASY_CS_AI_HOME="$REAL"
     cat >real.json <<'JSON'
 {
-  "schema_version": 1,
-  "components": [
-    { "type": "proxy", "name": "nginx", "vm": "engine" },
-    { "type": "engine", "name": "ollama", "vm": "engine" },
-    { "type": "proxy", "name": "nginx", "vm": "web" },
-    { "type": "chat-interface", "name": "librechat", "vm": "web" }
+  "schema_version": 2,
+  "vms": [
+    { "name": "engine", "components": [
+        { "component": "proxy/nginx" },
+        { "component": "engine/ollama", "name": "ollama", "models": [ { "model": "llama3.2:3b", "name": "llama3.2:3b", "force": true } ] } ] },
+    { "name": "web", "components": [
+        { "component": "proxy/nginx" },
+        { "component": "chat-interface/librechat", "name": "librechat" } ] }
   ],
-  "models": [ { "name": "llama3.2:3b", "force": true, "vm": "engine", "engine": "ollama" } ],
-  "links": [ { "web_vm": "web", "engine_vm": "engine" } ]
+  "links": [ { "model": { "vm_ref": "engine", "component_ref": "ollama", "model_ref": "llama3.2:3b" },
+               "chat_interface": { "vm_ref": "web", "component_ref": "librechat" } } ]
 }
 JSON
     run --separate-stderr bash "$CLI" config validate real.json --target fresh --json
     [ "$status" -eq 0 ]
     [ "$(jq '.next_steps | length' <<<"$output")" -eq 4 ]
-    text="$(jq -r '.next_steps | join("\n")' <<<"$output")"
-    [[ "$text" == *"easy-cs-ai component proxy nginx list-upstreams"* && "$text" == *"component chat-interface librechat add-endpoint"* ]]
-    [[ "$text" == *"--model llama3.2:3b --api-key-file <file>"* && "$text" == *"--ca-file <file>"* ]]
     nginx="$(bash "$REAL/proxy/nginx.sh" describe)"
     librechat="$(bash "$REAL/chat-interface/librechat.sh" describe)"
-    for a in show-key list-upstreams status install; do
+    for a in export-link install; do
         jq -e --arg a "$a" '.actions | index($a)' <<<"$nginx" >/dev/null
     done
     jq -e '.options | map(.name) | index("server-name")' <<<"$nginx" >/dev/null
@@ -542,17 +617,7 @@ JSON
         jq -e --arg o "$o" '.action_options["add-endpoint"] | map(.name) | index($o)' <<<"$librechat" >/dev/null
     done
     jq -e '.actions | index("add-endpoint")' <<<"$librechat" >/dev/null
-    [ "$(jq -c '[.warnings[] | select(.code == "engine_address_unknown") | .vm]' <<<"$(bash "$CLI" config validate real.json --target fresh --json)")" = '["engine"]' ]
-}
-
-@test "the command of step 4 is on two lines: a backslash, then a real new line" {
-    two_vm_file f.json
-    run --separate-stderr bash "$CLI" config validate f.json --target fresh --json
-    step4="$(jq -r '.next_steps[3]' <<<"$output")"
-    [[ "$step4" != *'\n'* ]]
-    grep -qxF '  sudo easy-cs-ai component chat-interface chat add-endpoint engine-m1 <url> \' <<<"$step4"
-    grep -qx '    --model m1 --api-key-file <file>' <<<"$step4"
-    grep -qx '    --server-name <name or address>' <<<"$step4"
+    [ "$(jq -c '[.warnings[] | select(.code == "engine_address_unknown") | .vm_ref]' <<<"$(bash "$CLI" config validate real.json --target fresh --json)")" = '["engine"]' ]
 }
 
 # --- the sizing of each pass, with a llmfit that is there --------------------------------------
@@ -577,15 +642,14 @@ FAKE
 @test "each pass is sized from its own components, and the cores given for the engine VM stay with it" {
     make_llmfit
     GEN_ARGS=(); OUTFILE=cfg.json
-    # VM1 (plain, named "engine"): llmfit, proxy, engine, no chat-interface, hardware first, no
-    # spec, no model. VM2 (engine role, "engine-2"): same, but 16 GB RAM, no GPU and 4 cores.
-    # VM3 (web role): proxy and chat-interface, linked to both engine VMs (the default)
-    ask "" "" "" none "" "" "" "" "" "" "" "" y \
-        y engine \
-        engine "" "" "" "" "" "" "" "" 16 "" 4 "" y \
+    # VM1 (engine role, "engine"): llmfit, proxy, engine, hardware first, no spec, no model.
+    # VM2 (engine role, "engine-2"): same, but 16 GB RAM, no GPU and 4 cores. VM3 (web role).
+    ask engine "" "" "" "" "" "" "" h "" "" "" "" y \
+        y \
+        engine "" "" "" "" "" "" "" h 16 "" 4 none y \
         y \
         web "" "" "" "" "" y \
-        n "" y
+        n
     [ "$status" -eq 0 ]
     grep -qx 'plan --component provisioning/llmfit --component proxy/prox --component engine/eng' "$CALLS"
     grep -qx 'plan --component provisioning/llmfit --component proxy/prox --component engine/eng --target-cpu-cores 4' "$CALLS"
@@ -597,62 +661,11 @@ FAKE
 @test "in the m order the engine role asks for its models as <model>@<engine>, with its own components and no chat interface" {
     make_llmfit
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "" "" "" none "" "" "" m "m1, m2" y \
-        y engine \
+    ask engine "" "" "" "" "" "" "" m "m1, m2" y \
+        y \
         web "" "" "" "" "" y \
-        n "" y
+        n "" ""
     [ "$status" -eq 0 ]
     grep -qx 'plan m1@eng m2@eng --component provisioning/llmfit --component proxy/prox --component engine/eng' "$CALLS"
-    [ "$(jq -c '.models | map([.name, .vm, .engine])' cfg.json)" = '[["m1","engine","eng"],["m2","engine","eng"]]' ]
-}
-
-# --- a file that names one VM only ---------------------------------------------------------------
-
-@test "a file that names one VM only takes the path of several: a script named after the VM, its header, scripts with one entry" {
-    cat >one.json <<'JSON'
-{ "schema_version": 1, "components": [ { "type": "proxy", "name": "prox", "vm": "a" }, { "type": "engine", "name": "eng", "vm": "a" } ] }
-JSON
-    gen one.json --json "${PKG[@]}" --output o.sh
-    [ "$status" -eq 0 ]
-    [ "$(jq -c '[.script, (.scripts | map(.vm)), (.scripts | map(.path)), .next_steps]' <<<"$output")" = '[null,["a"],["o-a.sh"],[]]' ]
-    grep -q '^# VM: a (1 of 1)$' o-a.sh
-    [ ! -e o.sh ]
-    [ "$(embedded o-a.sh | jq -c '[.components[] | has("vm")] | any')" = "false" ]
-    run --separate-stderr bash "$CLI" config validate one.json --target fresh --json
-    [ "$(jq -c '.next_steps' <<<"$output")" = "[]" ]
-    run --separate-stderr bash "$CLI" apply one.json --dry-run
-    [ "$status" -eq 2 ]
-    [[ "$stderr" == *"select one with --vm"* ]]
-}
-
-@test "the same file without its vm fields gives today's script, with no VM line" {
-    cat >one.json <<'JSON'
-{ "schema_version": 1, "components": [ { "type": "proxy", "name": "prox", "vm": "a" }, { "type": "engine", "name": "eng", "vm": "a" } ] }
-JSON
-    jq 'del(.components[].vm)' one.json >none.json
-    gen none.json "${PKG[@]}" --output n.sh
-    [ "$status" -eq 0 ]
-    [ -x n.sh ]
-    [ -z "$(grep '^# VM:' n.sh)" ]
-    gen one.json "${PKG[@]}" --output o.sh
-    diff <(embedded n.sh | jq -S .) <(embedded o-a.sh | jq -S .)
-    diff <(grep -v '^# VM:\|^# easy-cs-ai VM' n.sh) <(grep -v '^# VM:\|^# easy-cs-ai VM' o-a.sh)
-}
-
-# --- engine_address_unknown, the cases that do not give it -------------------------------------
-
-@test "engine_address_unknown is not given for a protected engine, for an unreached VM, or when no model is on the engine VM" {
-    two_vm_file f.json
-    jq '(.components[] | select(.name == "eng") | .name) = "prot" | .models[0].engine = "prot"' f.json >p.json
-    run --separate-stderr bash "$CLI" config validate p.json --target fresh --json
-    [ "$status" -eq 2 ]
-    [ "$(jq -c '[.warnings[] | select(.code == "engine_address_unknown")] | length' <<<"$output")" = 0 ]
-    # an engine VM that no link targets (linked only as a web_vm elsewhere) is not checked either
-    jq '.components += [{"type": "proxy", "name": "prox", "vm": "extra"}, {"type": "engine", "name": "eng", "vm": "extra"}]
-      | .links += [{"web_vm": "extra", "engine_vm": "engine"}]' f.json >t.json
-    run --separate-stderr bash "$CLI" config validate t.json --target fresh --json
-    [ "$(jq -c '[.warnings[] | select(.code == "engine_address_unknown") | .vm] | sort' <<<"$output")" = '["engine"]' ]
-    jq 'del(.models)' f.json >m.json
-    run --separate-stderr bash "$CLI" config validate m.json --target fresh --json
-    [ "$(jq -c '[.warnings[] | select(.code == "engine_address_unknown")] | length' <<<"$output")" = 0 ]
+    [ "$(jq -c '[.vms[0].components[] | .models[]? | .model]' cfg.json)" = '["m1","m2"]' ]
 }

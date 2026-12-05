@@ -102,6 +102,8 @@ mkdir "$WORK/x" && tar xzf "$DIST/$TARBALL" -C "$WORK/x"
 TREE="$WORK/x/easy-cs-ai-$VERSION"
 check "the tarball holds the CLI and the scripts tree" test -x "$TREE/bin/easy-cs-ai" -a -f "$TREE/lib/easy-cs-ai/vm_script/script.sh" -a -f "$TREE/lib/easy-cs-ai/vm_script/config.sh" -a -f "$TREE/lib/easy-cs-ai/ranks.conf"
 check "no documentation is shipped" bash -c "! find '$TREE' -name '*.md' | grep -q ."
+check "no file or directory writable by group or others" bash -c "! find '$TREE' ! -type l -perm /022 | grep -q ."
+check "the entry scripts are executable and the sourced libraries are not" bash -c "test -x '$TREE/lib/easy-cs-ai/engine/ollama.sh' -a -x '$TREE/lib/easy-cs-ai/vm_script/script.sh' -a ! -x '$TREE/lib/easy-cs-ai/lib/common.sh' -a ! -x '$TREE/lib/easy-cs-ai/ranks.conf'"
 check "no CRLF in the shipped files" bash -c "! grep -rlI \$'\\r' '$TREE' | grep -q ."
 expect "the extracted CLI reports the version" "$VERSION" "$("$TREE/bin/easy-cs-ai" --version 2>/dev/null | sed 's/ ([0-9a-f]*)$//')"
 check "the short name ecsai is a link to the CLI" test "$(readlink "$TREE/bin/ecsai")" = easy-cs-ai
@@ -131,6 +133,7 @@ if command -v dpkg-deb >/dev/null 2>&1; then
     expect "deb: same files as the tarball" "$want" "$got"
     check "deb: the CLI is executable" bash -c "dpkg-deb -c '$DIST/$DEB' | grep -E '^-rwxr-xr-x .* \./usr/bin/easy-cs-ai\$'"
     check "deb: ecsai is a link to easy-cs-ai" bash -c "dpkg-deb -c '$DIST/$DEB' | grep -E '^l.* \./usr/bin/ecsai -> easy-cs-ai\$'"
+    check "deb: nothing writable by group or others" bash -c "! dpkg-deb -c '$DIST/$DEB' | awk '\$1 !~ /^l/ {print \$1}' | grep -Eq '^.{5}w|^.{8}w'"
     check "deb: no maintainer script" bash -c "! dpkg-deb -I '$DIST/$DEB' | grep -Eq '(postinst|preinst|prerm|postrm)'"
 else
     skip "deb inspection (no dpkg-deb)"
@@ -153,12 +156,13 @@ if "$PRE/package/build.sh" --output "$PRE/dist" >/dev/null 2>&1 && "$PRE/package
     if command -v dpkg-deb >/dev/null 2>&1; then
         expect "the deb metadata carry the tilde form" "${PREV/-/"~"}" "$(dpkg-deb -f "$PRE/dist/easy-cs-ai_${PREV}_all.deb" Version)"
     fi
-    echo '{"schema_version":1,"components":[{"type":"engine","name":"ollama"}]}' >"$PRE/config.json"
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"engine/ollama"}]}]}' >"$PRE/config.json"
     for f in deb:easy-cs-ai_${PREV}_all.deb rpm:easy-cs-ai-$PREV-1.noarch.rpm; do
+        mkdir -p "$PRE/gen-${f%%:*}"
         EASY_CS_AI_CLI_VERSION="$PREV" bash "$PRE/vm_script/script.sh" "$PRE/config.json" --package-format "${f%%:*}" \
-            --package-version "$PREV" --package-file "$PRE/dist/${f#*:}" --output "$PRE/vm-${f%%:*}.sh" >/dev/null 2>&1
+            --package-version "$PREV" --package-file "$PRE/dist/${f#*:}" --output "$PRE/gen-${f%%:*}" >/dev/null 2>&1
         check "the script generated for the ${f%%:*} downloads ${f#*:} from the release of the tag" \
-            grep -q "releases/download/v$PREV/${f#*:}" "$PRE/vm-${f%%:*}.sh"
+            grep -q "releases/download/v$PREV/${f#*:}" "$PRE/gen-${f%%:*}"/easy-cs-ai-*/easy-cs-ai-1-install.sh
     done
 else
     cat "$WORK/pre.log" >&2
@@ -178,10 +182,12 @@ $install
 easy-cs-ai --version
 ecsai --version
 easy-cs-ai status
-echo '{"schema_version":1,"components":[{"type":"engine","name":"ollama","default":true}]}' >/tmp/config.json
-easy-cs-ai script /tmp/config.json --package-file "/pkgs/$pkg" --package-format $format --output /tmp/vm.sh
-bash -n /tmp/vm.sh
-grep -q "\$(sha256sum "/pkgs/$pkg" | cut -d' ' -f1)" /tmp/vm.sh
+echo '{"schema_version":2,"vms":[{"components":[{"component":"engine/ollama","default":true}]}]}' >/tmp/config.json
+mkdir /tmp/gen
+easy-cs-ai script /tmp/config.json --package-file "/pkgs/$pkg" --package-format $format --output /tmp/gen
+vm=\$(ls /tmp/gen/easy-cs-ai-*/easy-cs-ai-1-install.sh)
+bash -n "\$vm"
+grep -q "\$(sha256sum "/pkgs/$pkg" | cut -d' ' -f1)" "\$vm"
 test -f /usr/lib/easy-cs-ai/engine/ollama.sh
 $remove
 test ! -e /usr/bin/easy-cs-ai

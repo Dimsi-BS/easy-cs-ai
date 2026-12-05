@@ -8,6 +8,7 @@ bats_require_minimum_version 1.5.0
 SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
 setup() {
+    export EASY_CS_AI_CHARSET=ascii
     GEN="${BATS_TEST_DIRNAME}/../../vm_script/config.sh"
     SCRIPT="${BATS_TEST_DIRNAME}/../../vm_script/script.sh"
     OUTFILE=""
@@ -23,8 +24,15 @@ setup() {
     make_fake engine eng '[]' '[{"name":"port","default":"11434","secret":false,"description":"Listening port"},{"name":"api-key","default":"","secret":true,"description":"Key"}]'
     make_fake chat-interface chat '["proxy"]' '[]'
     cd "$BATS_TEST_TMPDIR"
+    mkdir -p out outa outb
+    GENN=0
     PKG=(--package-version 0.1.0 --package-sha256 "$SHA")
 }
+
+# inst [<folder>]: the install script of the last generation written in the folder (default out).
+inst() { ls -d "${1:-out}"/easy-cs-ai-*/easy-cs-ai-1-install*.sh | tail -1; }
+# slice_of <script>: the slice of the VM that the bundle of an install script carries.
+slice_of() { sed -n "/<<'EASY_CS_AI_BUNDLE'/,/^EASY_CS_AI_BUNDLE\$/p" "$1" | sed '1d;$d' | jq .slice; }
 
 make_fake() {
     cat >"$EASY_CS_AI_HOME/$1/$2.sh" <<FAKE
@@ -33,7 +41,11 @@ jq -n '{name: "$2", type: "$1", component_version: "9.9", requires: $3, platform
 FAKE
 }
 
-gen() { run --separate-stderr bash "$SCRIPT" "$@"; }
+gen() {
+    GENN=$((GENN + 1))
+    export EASY_CS_AI_GENERATION_TIME="20261204-10$(printf '%02d%02d' $((GENN / 60)) $((GENN % 60)))"
+    run --separate-stderr bash "$SCRIPT" "$@"
+}
 # session <answers…>: run the generator with one answer per line on stdin.
 session() {
     local answers
@@ -45,7 +57,7 @@ session() {
         [[ ! -e "$OUTFILE" ]] || ANSWERS+=$'y\n'
     fi
     export ANSWERS
-    run --separate-stderr bash -c 'bash "$0" "${@:1}" <<<"$ANSWERS"' "$GEN" "${GEN_ARGS[@]}"
+    run --separate-stderr bash -c 'bash "$0" new "${@:1}" <<<"$ANSWERS"' "$GEN" "${GEN_ARGS[@]}"
 }
 ANSWERS=""
 # _join_lines <answers…>: one line per answer, a trailing empty one kept (unlike "$(printf …)",
@@ -55,11 +67,49 @@ _join_lines() {
     REPLY_LINES=""
     for a in "$@"; do REPLY_LINES+="$a"$'\n'; done
 }
-# ask <answers…>: appends the answer to the question of another VM, left to its default (one VM
-# only), since this package ships an engine and a chat interface (docs/spec-multi-vm.md#principles).
-ask() { _join_lines "$@" ""; ANSWERS="$REPLY_LINES"; export ANSWERS; session; }
-# ask_raw <answers…>: no answer is added, the last one is the answer to the question of another VM.
-ask_raw() { _join_lines "$@"; ANSWERS="$REPLY_LINES"; export ANSWERS; session; }
+# _expand <answers…>: the answers of a one-VM session, written as the types of the pass were chosen
+# before (a component name, "" for the default, none), in the questions of the session: the role and
+# the name of the VM (defaults), then for each type the package ships "Add a <type> on vm-1? (y/n)"
+# and the choice, the other answers unchanged (docs/spec-multi-vm.md#creating).
+_expand() {
+    local n=0 t a i=0
+    for t in provisioning proxy engine chat-interface; do
+        compgen -G "$EASY_CS_AI_HOME/$t/*.sh" >/dev/null && n=$((n + 1))
+    done
+    REPLY_LINES=$'\n\n'
+    for a in "$@"; do
+        if ((i < n)); then
+            if [[ "$a" == none ]]; then REPLY_LINES+=$'n\n'; else REPLY_LINES+="y"$'\n'"$a"$'\n'; fi
+        else
+            REPLY_LINES+="$a"$'\n'
+        fi
+        i=$((i + 1))
+    done
+}
+# ask <answers…>: the one-VM session, then the question of another VM left to its default, the
+# questions of where each model is shown left to theirs (more empty answers than there are questions
+# are refused by the editor, harmlessly), and `y` to write (docs/spec-multi-vm.md#creating).
+ask() { _expand "$@"; ANSWERS="$REPLY_LINES"$'\n\n\n\ny\n'; export ANSWERS; session; }
+# ask_new <answers…>: the answers as the session asks them (the role and the name of the VM left to
+# their defaults), then the tail of `ask`.
+ask_new() {
+    local a
+    REPLY_LINES=$'
+
+'
+    for a in "$@"; do REPLY_LINES+="$a"$'
+'; done
+    ANSWERS="$REPLY_LINES"$'
+
+
+
+y
+'
+    export ANSWERS
+    session
+}
+# ask_raw <answers…>: the same, with nothing added after the answers.
+ask_raw() { _expand "$@"; ANSWERS="$REPLY_LINES"; export ANSWERS; session; }
 
 # ask_script <answers…>: the session writes a configuration (session.json), then `script` makes the
 # scripts from it, with GEN_ARGS as its options. Two commands since the split of generate: the
@@ -87,7 +137,7 @@ ask_script() {
     [ "$status" -eq 0 ]
     gen </dev/null
     [ "$status" -eq 2 ]
-    [[ "$stderr" == *"easy-cs-ai config edit"* ]]
+    [[ "$stderr" == *"easy-cs-ai config new"* ]]
     gen a.json b.json
     [ "$status" -eq 2 ]
     gen --bogus
@@ -104,44 +154,46 @@ ask_script() {
     GEN_ARGS=(); OUTFILE=cfg.json
     ask none "" chat y 9999 "m1, m2" y
     [ "$status" -eq 0 ]
-    run jq -c '.components | map(.type + ":" + .name)' cfg.json
-    [ "$output" = '["proxy:prox","engine:eng","chat-interface:chat"]' ]
-    [ "$(jq -r '.components[1].options.port' cfg.json)" = "9999" ]
-    [ "$(jq -r '.components[1].options["api-key"] // "none"' cfg.json)" = "none" ]
-    [ "$(jq -c '[.models[].name]' cfg.json)" = '["m1","m2"]' ]
-    [[ "$stderr" == *"api-key is a secret, it is generated at run time"* ]]
-    [[ "$stderr" == *"chat requires proxy: add proxy prox?"* ]]
+    err="$stderr"
+    run jq -c '.vms[0].components | map(.component)' cfg.json
+    [ "$output" = '["proxy/prox","engine/eng","chat-interface/chat"]' ]
+    [ "$(jq -r '.vms[0].components[1].options.port' cfg.json)" = "9999" ]
+    [ "$(jq -r '.vms[0].components[1].options["api-key"] // "none"' cfg.json)" = "none" ]
+    [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["m1","m2"]' ]
+    [[ "$err" == *"api-key is a secret, it is generated at run time"* ]]
+    [[ "$err" == *"chat requires proxy: add proxy prox?"* ]]
 }
 
 @test "options left at their default are not written" {
     GEN_ARGS=(); OUTFILE=cfg.json
     ask none eng none "" "" y
     [ "$status" -eq 0 ]
-    [ "$(jq -c '.components' cfg.json)" = '[{"type":"engine","name":"eng"}]' ]
-    [ "$(jq 'has("models")' cfg.json)" = "false" ]
+    [ "$(jq -c '.vms[0].components' cfg.json)" = '[{"component":"engine/eng"}]' ]
 }
 
 @test "an invalid answer asks again instead of aborting" {
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask none zzz eng none "" "" y
+    ask_new n y zzz eng n "" "" y
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"'zzz' is not one of"* ]]
-    [ "$(jq -r '.components[0].name' cfg.json)" = "eng" ]
+    [ "$(jq -r '.vms[0].components[0].component' cfg.json)" = "engine/eng" ]
 }
 
-@test "refusing a dependency goes back to the component choice" {
+@test "refusing a dependency goes back to the component choice, which can be changed" {
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask none none chat n none none none y
+    # proxy n, engine n, chat y chat, the proxy it requires refused; again: no component (asked again), then the engine
+    ask_new n n y chat n  n n n  n y eng n "" "" y
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"chat cannot work without proxy"* ]]
-    [ "$(jq -c '.components' cfg.json)" = '[]' ]
+    [[ "$stderr" == *"this VM has no component yet, choose again"* ]]
+    [ "$(jq -c '.vms[0].components | map(.component)' cfg.json)" = '["engine/eng"]' ]
 }
 
 @test "the summary can be redone from a step, or cancelled" {
     GEN_ARGS=(); OUTFILE=cfg.json
     ask none eng none "" m1 y m m2 y
     [ "$status" -eq 0 ]
-    [ "$(jq -c '[.models[].name]' cfg.json)" = '["m2"]' ]
+    [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["m2"]' ]
     rm cfg.json
     ask none eng none "" m1 y n
     [ "$status" -eq 0 ]
@@ -161,7 +213,7 @@ ask_script() {
     ask none eng none "" "" y
     [ "$status" -eq 0 ]
     [ ! -e cfg.json ]
-    [[ "$stderr" == *'"name": "eng"'* ]]
+    [[ "$stderr" == *'"component": "engine/eng"'* ]]
 }
 
 # --- warnings of the options -----------------------------------------------------------------
@@ -182,29 +234,29 @@ make_warning_chat() {
 
 @test "script shows the warning of a default, and of an explicit value that matches" {
     make_warning_chat
-    echo '{"schema_version":1,"components":[{"type":"proxy","name":"prox"},{"type":"chat-interface","name":"chat"}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output vm.sh </dev/null
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"chat-interface/chat"}]}]}' >cfg.json
+    gen cfg.json "${PKG[@]}" --output out </dev/null
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"chat --allow-registration=true: registration is open"* ]]
-    echo '{"schema_version":1,"components":[{"type":"proxy","name":"prox"},{"type":"chat-interface","name":"chat","options":{"allow-registration":"true"}}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output vm.sh </dev/null
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"chat-interface/chat","options":{"allow-registration":"true"}}]}]}' >cfg.json
+    gen cfg.json "${PKG[@]}" --output out </dev/null
     [[ "$stderr" == *"chat --allow-registration=true: registration is open"* ]]
 }
 
 @test "no warning when the option has another value, whatever its type" {
     make_warning_chat
-    echo '{"schema_version":1,"components":[{"type":"proxy","name":"prox"},{"type":"chat-interface","name":"chat","options":{"allow-registration":"false"}}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output vm.sh </dev/null
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"chat-interface/chat","options":{"allow-registration":"false"}}]}]}' >cfg.json
+    gen cfg.json "${PKG[@]}" --output out </dev/null
     [ "$status" -eq 0 ]
     [[ "$stderr" != *"to read before creating the VM"* ]]
-    echo '{"schema_version":1,"components":[{"type":"proxy","name":"prox"},{"type":"chat-interface","name":"chat","options":{"allow-registration":false}}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output vm.sh </dev/null
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"chat-interface/chat","options":{"allow-registration":false}}]}]}' >cfg.json
+    gen cfg.json "${PKG[@]}" --output out </dev/null
     [[ "$stderr" != *"to read before creating the VM"* ]]
 }
 
 @test "no warning section for components without a warning" {
-    echo '{"schema_version":1,"components":[{"type":"proxy","name":"prox"},{"type":"engine","name":"eng"},{"type":"chat-interface","name":"chat"}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output vm.sh </dev/null
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"engine/eng"},{"component":"chat-interface/chat"}]}]}' >cfg.json
+    gen cfg.json "${PKG[@]}" --output out </dev/null
     [ "$status" -eq 0 ]
     [[ "$stderr" != *"to read before creating the VM"* ]]
 }
@@ -214,12 +266,12 @@ make_warning_chat() {
     cp "$REAL/chat-interface/librechat.sh" "$EASY_CS_AI_HOME/chat-interface/librechat.sh"
     cp "$REAL/proxy/nginx.sh" "$EASY_CS_AI_HOME/proxy/nginx.sh"
     ln -s "$REAL/templates" "$EASY_CS_AI_HOME/templates"
-    echo '{"schema_version":1,"components":[{"type":"proxy","name":"nginx"},{"type":"chat-interface","name":"librechat"}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output vm.sh </dev/null
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/nginx"},{"component":"chat-interface/librechat"}]}]}' >cfg.json
+    gen cfg.json "${PKG[@]}" --output out </dev/null
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"librechat --allow-registration=true: registration is open: the first account created becomes the administrator"* ]]
-    echo '{"schema_version":1,"components":[{"type":"proxy","name":"nginx"},{"type":"chat-interface","name":"librechat","options":{"allow-registration":"false"}}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output vm.sh </dev/null
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/nginx"},{"component":"chat-interface/librechat","options":{"allow-registration":"false"}}]}]}' >cfg.json
+    gen cfg.json "${PKG[@]}" --output out </dev/null
     [[ "$stderr" != *"registration is open"* ]]
 }
 
@@ -227,24 +279,24 @@ make_warning_chat() {
 
 valid_config() {
     cat >cfg.json <<'JSON'
-{"schema_version":1,"components":[{"type":"proxy","name":"prox"},{"type":"engine","name":"eng","options":{"port":"9"}},{"type":"chat-interface","name":"chat"}],"models":[{"name":"m1","force":true}]}
+{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"engine/eng","options":{"port":"9"},"models":[{"model":"m1","force":true}]},{"component":"chat-interface/chat"}]}]}
 JSON
 }
 
 @test "script: no prompt, summary on stderr, script written" {
     valid_config
-    gen cfg.json "${PKG[@]}" --output vm.sh </dev/null
+    gen cfg.json "${PKG[@]}" --output out </dev/null
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"components, in install order"* ]]
-    [ -x vm.sh ]
+    [ -x "$(inst)" ]
 }
 
 @test "script: each validation problem exits 2 with its path, an incomplete file too" {
-    echo '{"schema_version":1,"components":[{"type":"engine","name":"nope"}]}' >cfg.json
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"engine/nope"}]}]}' >cfg.json
     gen cfg.json "${PKG[@]}"
     [ "$status" -eq 2 ]
-    [[ "$stderr" == *'$.components[0].name: unknown engine "nope"'* ]]
-    echo '{"schema_version":1,"components":[{"type":"chat-interface","name":"chat"}]}' >cfg.json
+    [[ "$stderr" == *'$.vms[0].components[0].component: unknown engine "nope"'* ]]
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"chat-interface/chat"}]}]}' >cfg.json
     gen cfg.json "${PKG[@]}"
     [ "$status" -eq 2 ]
     [[ "$stderr" == *"proxy is required by chat"* ]]
@@ -258,38 +310,40 @@ JSON
 @test "script ignores what is installed on the generator machine" {
     mkdir -p "$EASY_CS_AI_ROOT/var/lib/easy-cs-ai/components"
     echo '{"name":"prox","type":"proxy"}' >"$EASY_CS_AI_ROOT/var/lib/easy-cs-ai/components/prox.json"
-    echo '{"schema_version":1,"components":[{"type":"chat-interface","name":"chat"}]}' >cfg.json
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"chat-interface/chat"}]}]}' >cfg.json
     gen cfg.json "${PKG[@]}"
     [ "$status" -eq 2 ]
 }
 
 @test "a configuration written by the session gives the same script as the session" {
-    GEN_ARGS=("${PKG[@]}" --output a.sh)
+    GEN_ARGS=("${PKG[@]}" --output outa)
     ask_script none eng none "" "m1" y y
     [ "$status" -eq 0 ]
     GEN_ARGS=(); OUTFILE=cfg.json
     ask none eng none "" "m1" y y
-    gen cfg.json "${PKG[@]}" --output b.sh
+    gen cfg.json "${PKG[@]}" --output outb
     [ "$status" -eq 0 ]
-    diff <(grep -v '^# easy-cs-ai VM' a.sh) <(grep -v '^# easy-cs-ai VM' b.sh)
+    # the same scripts but for the date, the generation and its identifier in the bundle
+    norm() { grep -v '^# easy-cs-ai VM\|^# Generation' "$1" | sed 's/easy-cs-ai-20[0-9-]*"/GEN"/'; }
+    diff <(norm "$(inst outa)") <(norm "$(inst outb)")
 }
 
 # --- the file written by the session ---------------------------------------------------------------
 
 @test "the session asks the file to write, default ./easy-cs-ai.json, and writes no script" {
     GEN_ARGS=()
-    ask_raw none eng none "" "m1" y y "" ""
+    ask_raw none eng none "" "m1" y y "" y ""
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"File to write (overwritten, or created if it does not exist) [./easy-cs-ai.json]:"* ]]
     [ -s easy-cs-ai.json ]
-    [ -z "$(ls easy-cs-ai-vm*.sh 2>/dev/null)" ]
+    [ -z "$(ls -d easy-cs-ai-* 2>/dev/null | grep -v json)" ]
     [[ "$stderr" == *"to generate the scripts: easy-cs-ai script ./easy-cs-ai.json"* ]]
 }
 
 @test "the session asks again for another name when the file exists and the overwrite is refused" {
     GEN_ARGS=()
     echo '{"keep":1}' >easy-cs-ai.json
-    ask_raw none eng none "" "m1" y y "" "" n mine.json
+    ask_raw none eng none "" "m1" y y "" y "" n mine.json
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"./easy-cs-ai.json exists. Overwrite? (y/n) [n]:"* ]]
     [ "$(cat easy-cs-ai.json)" = '{"keep":1}' ]
@@ -299,9 +353,9 @@ JSON
 @test "the session overwrites an existing file once it is confirmed" {
     GEN_ARGS=()
     echo '{"keep":1}' >easy-cs-ai.json
-    ask_raw none eng none "" "m1" y y "" "" y
+    ask_raw none eng none "" "m1" y y "" y "" y
     [ "$status" -eq 0 ]
-    [ "$(jq -r '.schema_version' easy-cs-ai.json)" = 1 ]
+    [ "$(jq -r '.schema_version' easy-cs-ai.json)" = 2 ]
 }
 
 @test "the end of input at the question of the file writes nothing" {
@@ -322,87 +376,87 @@ JSON
 
 # --- generated script ---------------------------------------------------------------------------
 
-embedded_config() { sed -n "/<<'EASY_CS_AI_CONFIG'/,/^EASY_CS_AI_CONFIG\$/p" "$1" | sed '1d;$d'; }
+embedded_config() { slice_of "$1"; }
 
 @test "the script pins the package, records the build and embeds the configuration untouched" {
     valid_config
-    gen cfg.json "${PKG[@]}" --output vm.sh
-    bash -n vm.sh
-    grep -q "^PACKAGE_VERSION='0.1.0'" vm.sh
-    grep -q "^PACKAGE_SHA256='$SHA'" vm.sh
-    grep -q "^PACKAGE_URL='https://github.com/Dimsi-BS/easy-cs-ai/releases/download/v0.1.0/easy-cs-ai_0.1.0_all.deb'" vm.sh
-    grep -q '^# component: engine eng 9.9 --port=9' vm.sh
-    grep -q '^# package: easy-cs-ai 0.1.0 (deb)' vm.sh
-    diff <(embedded_config vm.sh) <(jq . cfg.json)
+    gen cfg.json "${PKG[@]}" --output out
+    bash -n "$(inst)"
+    grep -q "^PACKAGE_VERSION='0.1.0'" "$(inst)"
+    grep -q "^PACKAGE_SHA256='$SHA'" "$(inst)"
+    grep -q "^PACKAGE_URL='https://github.com/Dimsi-BS/easy-cs-ai/releases/download/v0.1.0/easy-cs-ai_0.1.0_all.deb'" "$(inst)"
+    grep -q '^# component: engine eng 9.9 --port=9' "$(inst)"
+    grep -q '^# package: easy-cs-ai 0.1.0 (deb)' "$(inst)"
+    diff <(embedded_config "$(inst)") <(jq . cfg.json)
 }
 
 @test "nothing in the configuration is expanded" {
-    printf '%s' '{"schema_version":1,"components":[{"type":"engine","name":"eng","options":{"port":"$(touch pwned) `id` & \\ $HOME"}}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output vm.sh
-    diff <(embedded_config vm.sh) <(jq . cfg.json)
+    printf '%s' '{"schema_version":2,"vms":[{"components":[{"component":"engine/eng","options":{"port":"$(touch pwned) `id` & \\ $HOME"}}]}]}' >cfg.json
+    gen cfg.json "${PKG[@]}" --output out
+    diff <(embedded_config "$(inst)") <(jq . cfg.json)
 }
 
 @test "package formats and options set the URL and the file type" {
     valid_config
-    gen cfg.json "${PKG[@]}" --package-format rpm --output vm.sh
-    grep -q "easy-cs-ai-0.1.0-1.noarch.rpm'" vm.sh
-    grep -q "^PACKAGE_FORMAT='rpm'" vm.sh
-    gen cfg.json "${PKG[@]}" --package-format tarball --package-url https://mirror.local/x.tgz --output vm.sh
-    grep -q "^PACKAGE_URL='https://mirror.local/x.tgz'" vm.sh
-    grep -q "^PACKAGE_FORMAT='tar.gz'" vm.sh
+    gen cfg.json "${PKG[@]}" --package-format rpm --output out
+    grep -q "easy-cs-ai-0.1.0-1.noarch.rpm'" "$(inst)"
+    grep -q "^PACKAGE_FORMAT='rpm'" "$(inst)"
+    gen cfg.json "${PKG[@]}" --package-format tarball --package-url https://mirror.local/x.tgz --output out
+    grep -q "^PACKAGE_URL='https://mirror.local/x.tgz'" "$(inst)"
+    grep -q "^PACKAGE_FORMAT='tar.gz'" "$(inst)"
 }
 
 @test "the checksum comes from a local file, else it is an error (exit 5), never omitted" {
     valid_config
     printf 'pkg' >pkg.deb
-    gen cfg.json --package-version 0.1.0 --package-file pkg.deb --output vm.sh
+    gen cfg.json --package-version 0.1.0 --package-file pkg.deb --output out
     [ "$status" -eq 0 ]
-    grep -q "^PACKAGE_SHA256='$(sha256sum pkg.deb | cut -d' ' -f1)'" vm.sh
-    gen cfg.json --package-version 0.1.0 --package-url file:///nonexistent/x.deb --output vm2.sh
+    grep -q "^PACKAGE_SHA256='$(sha256sum pkg.deb | cut -d' ' -f1)'" "$(inst)"
+    gen cfg.json --package-version 0.1.0 --package-url file:///nonexistent/x.deb --output out
     [ "$status" -eq 5 ]
-    [ ! -e vm2.sh ]
-    gen cfg.json --package-version 0.1.0 --package-sha256 zz --output vm2.sh
+    [ ! -e out/easy-cs-ai-20261204-100002 ]
+    gen cfg.json --package-version 0.1.0 --package-sha256 zz --output out
     [ "$status" -eq 5 ]
 }
 
 @test "the checksum is read from <url>.sha256 when it exists" {
     valid_config
     printf '%s  x.deb\n' "$SHA" >x.deb.sha256
-    gen cfg.json --package-version 0.1.0 --package-url "file://$PWD/x.deb" --output vm.sh
+    gen cfg.json --package-version 0.1.0 --package-url "file://$PWD/x.deb" --output out
     [ "$status" -eq 0 ]
-    grep -q "^PACKAGE_SHA256='$SHA'" vm.sh
+    grep -q "^PACKAGE_SHA256='$SHA'" "$(inst)"
 }
 
 @test "the package version is required when the CLI does not give it" {
     valid_config
     gen cfg.json --package-sha256 "$SHA"
     [ "$status" -eq 2 ]
-    EASY_CS_AI_CLI_VERSION=0.3.0 gen cfg.json --package-sha256 "$SHA" --output vm.sh
+    EASY_CS_AI_CLI_VERSION=0.3.0 gen cfg.json --package-sha256 "$SHA" --output out
     [ "$status" -eq 0 ]
-    grep -q "^PACKAGE_VERSION='0.3.0'" vm.sh
+    grep -q "^PACKAGE_VERSION='0.3.0'" "$(inst)"
 }
 
 @test "the generated script is shellcheck clean" {
     command -v shellcheck >/dev/null || skip "shellcheck not installed"
     valid_config
-    gen cfg.json "${PKG[@]}" --output vm.sh
-    shellcheck vm.sh
+    gen cfg.json "${PKG[@]}" --output out
+    shellcheck "$(inst)"
 }
 
 @test "the generated script refuses to run as a normal user, and stays small" {
     valid_config
-    gen cfg.json "${PKG[@]}" --output vm.sh
-    [ "$(wc -c <vm.sh)" -lt 8192 ]
+    gen cfg.json "${PKG[@]}" --output out
+    [ "$(wc -c <"$(inst)")" -lt 8192 ]
     [ "$(id -u)" -ne 0 ] || skip "running as root"
-    run bash vm.sh
+    run bash "$(inst)"
     [ "$status" -eq 4 ]
 }
 
 @test "--dry-run prints the script and writes nothing" {
     valid_config
-    gen cfg.json "${PKG[@]}" --output vm.sh --dry-run
+    gen cfg.json "${PKG[@]}" --output out --dry-run
     [ "$status" -eq 0 ]
-    [ ! -e vm.sh ]
+    [ -z "$(ls out)" ]
     [[ "$stderr" == *"PACKAGE_VERSION='0.1.0'"* ]]
 }
 
@@ -411,35 +465,36 @@ embedded_config() { sed -n "/<<'EASY_CS_AI_CONFIG'/,/^EASY_CS_AI_CONFIG\$/p" "$1
 @test "easy-cs-ai script hands over to the generator with the CLI version" {
     ln -s "${BATS_TEST_DIRNAME}/../../vm_script" "$BATS_TEST_TMPDIR/vm_script"
     valid_config
-    run --separate-stderr bash "$CLI" script cfg.json --package-sha256 "$SHA" --output vm.sh
+    run --separate-stderr bash "$CLI" script cfg.json --package-sha256 "$SHA" --output out
     [ "$status" -eq 0 ]
-    grep -q "^PACKAGE_VERSION='$(sed -n 's/^readonly CLI_VERSION=//p' "$CLI")'" vm.sh
-    run --separate-stderr bash "$CLI" --dry-run script cfg.json --package-sha256 "$SHA" --output vm2.sh
-    [ ! -e vm2.sh ]
+    grep -q "^PACKAGE_VERSION='$(sed -n 's/^readonly CLI_VERSION=//p' "$CLI")'" "$(inst)"
+    before="$(ls out)"
+    run --separate-stderr bash "$CLI" --dry-run script cfg.json --package-sha256 "$SHA" --output out
+    [ "$(ls out)" = "$before" ]
 }
 
-@test "easy-cs-ai script with no file is exit 2 and points to config edit" {
+@test "easy-cs-ai script with no file is exit 2 and points to config new" {
     ln -s "${BATS_TEST_DIRNAME}/../../vm_script" "$BATS_TEST_TMPDIR/vm_script"
     run --separate-stderr bash "$CLI" script </dev/null
     [ "$status" -eq 2 ]
-    [[ "$stderr" == *"easy-cs-ai config edit"* ]]
+    [[ "$stderr" == *"easy-cs-ai config new"* ]]
 }
 
-@test "easy-cs-ai generate is no longer a command: exit 2, the hint names config edit and script" {
+@test "easy-cs-ai generate is no longer a command: exit 2, the hint names config new, config edit and script" {
     run --separate-stderr bash "$CLI" generate --config x.json
     [ "$status" -eq 2 ]
     [[ "$stderr" == *"unknown command 'generate'"* ]]
-    [[ "$stderr" == *"easy-cs-ai config edit"* && "$stderr" == *"easy-cs-ai script"* ]]
+    [[ "$stderr" == *"easy-cs-ai config new"* && "$stderr" == *"easy-cs-ai config edit"* && "$stderr" == *"easy-cs-ai script"* ]]
 }
 
-@test "easy-cs-ai config edit hands over to the session; config alone lists its subcommands" {
+@test "easy-cs-ai config new and config edit hand over to the session; config alone lists its subcommands" {
     ln -s "${BATS_TEST_DIRNAME}/../../vm_script" "$BATS_TEST_TMPDIR/vm_script"
-    run --separate-stderr bash "$CLI" config edit --json
+    run --separate-stderr bash "$CLI" config new --json
     [ "$status" -eq 2 ]
     run --separate-stderr bash "$CLI" config
     [ "$status" -eq 2 ]
-    [[ "$stderr" == *"config edit"*"config validate"*"config schema"* ]]
-    printf '{"schema_version":1,"components":[{"type":"engine","name":"eng"}]}' >cfg.json
+    [[ "$stderr" == *"config new"*"config edit"*"config validate"*"config schema"* ]]
+    printf '{"schema_version":2,"vms":[{"components":[{"component":"engine/eng"}]}]}' >cfg.json
     run --separate-stderr bash "$CLI" config edit cfg.json <<<"q"
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"cancelled, nothing written"* ]]
@@ -448,36 +503,40 @@ embedded_config() { sed -n "/<<'EASY_CS_AI_CONFIG'/,/^EASY_CS_AI_CONFIG\$/p" "$1
 # --- --json (docs/spec-capabilities.md) ---------------------------------------------------
 
 @test "--json is refused by the session: it is interactive" {
-    run --separate-stderr bash "$GEN" --json
+    run --separate-stderr bash "$GEN" new --json
     [ "$status" -eq 2 ]
     [ -z "$output" ]
 }
 
 @test "script --json: the validation document extended with the script, one document on stdout" {
     valid_config
-    gen cfg.json --json "${PKG[@]}" --output vm.sh </dev/null
+    gen cfg.json --json "${PKG[@]}" --output out </dev/null
     [ "$status" -eq 0 ]
     [ "$(jq -s 'length' <<<"$output")" = 1 ]
-    run jq -c '[.ok, .target, .errors, .script.path, .script.written, .script.package_version, .script.package_format, (.script.bytes > 0), (.plan.components | length > 0)]' <<<"$output"
-    [ "$output" = '[true,"fresh",[],"vm.sh",true,"0.1.0","deb",true,true]' ]
-    [ -x vm.sh ]
+    doc="$output"
+    run jq -c '[.ok, .target, .errors, .script, (.scripts | length), .scripts[0].phase, .scripts[0].kind, .scripts[0].vm, .scripts[0].written, .scripts[0].package_version, .scripts[0].package_format, (.scripts[0].bytes > 0), (.plan.vms[0].components | length > 0)]' <<<"$doc"
+    [ "$output" = '[true,"fresh",[],null,1,1,"install",null,true,"0.1.0","deb",true,true]' ]
+    [ "$(jq -r '.generation' <<<"$doc")" = "easy-cs-ai-20261204-100001" ]
+    [ "$(jq -r '.directory' <<<"$doc")" = "out/easy-cs-ai-20261204-100001" ]
+    [ "$(jq -r '.scripts[0].path' <<<"$doc")" = "out/easy-cs-ai-20261204-100001/easy-cs-ai-1-install.sh" ]
+    [ -x "$(inst)" ]
 }
 
 @test "script --json --dry-run writes nothing and says so" {
     valid_config
-    gen cfg.json --json --dry-run "${PKG[@]}" --output vm.sh </dev/null
+    gen cfg.json --json --dry-run "${PKG[@]}" --output out </dev/null
     [ "$status" -eq 0 ]
-    [ "$(jq -r '.script.written' <<<"$output")" = "false" ]
-    [ ! -e vm.sh ]
+    [ "$(jq -r '.scripts[0].written' <<<"$output")" = "false" ]
+    [ -z "$(ls out)" ]
 }
 
 @test "script --json of an invalid or incomplete file: the document with its errors, exit 2, no script" {
-    echo '{"schema_version":1,"components":[{"type":"chat-interface","name":"chat"}]}' >cfg.json
-    gen cfg.json --json "${PKG[@]}" --output vm.sh
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"chat-interface/chat"}]}]}' >cfg.json
+    gen cfg.json --json "${PKG[@]}" --output out
     [ "$status" -eq 2 ]
     run jq -c '[.ok, .errors[0].code, .script, .plan]' <<<"$output"
     [ "$output" = '[false,"missing_requirement",null,null]' ]
-    [ ! -e vm.sh ]
+    [ -z "$(ls out)" ]
     echo '{nope' >cfg.json
     gen cfg.json --json "${PKG[@]}"
     [ "$status" -eq 2 ]
@@ -492,7 +551,7 @@ embedded_config() { sed -n "/<<'EASY_CS_AI_CONFIG'/,/^EASY_CS_AI_CONFIG\$/p" "$1
     [ "$(jq -r '.ok' <<<"$output")" = "true" ]
     run --separate-stderr bash "$CLI" script cfg.json --json --dry-run "${PKG[@]}"
     [ "$status" -eq 0 ]
-    [ "$(jq -r '.script.written' <<<"$output")" = "false" ]
+    [ "$(jq -r '.scripts[0].written' <<<"$output")" = "false" ]
 }
 
 # --- models: llmfit is optional ------------------------------------------------------------------
@@ -551,12 +610,12 @@ FAKE
     make_llmfit
     GEN_ARGS=(); OUTFILE=cfg.json
     # llmfit, proxy, engine, chat; specs (RAM, GPU, cores); models: the first suggestion, then two typed names
-    ask "" none ollama none "" 16 "" 4 "1, big, unknown" y y
+    ask "" none ollama none h 16 "" 4 "1, big, unknown" y y
     [ "$status" -eq 0 ]
     # best score first, only the Ollama tags, nothing that is Too Tight
     [[ "$stderr" == *" 1) llama3.2:3b"*" 2) small:1b"* ]]
     [[ "$stderr" != *"huge:70b"* ]]
-    [ "$(jq -c '[.models[].name]' cfg.json)" = '["llama3.2:3b","big","unknown"]' ]
+    [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["llama3.2:3b","big","unknown"]' ]
     grep -qx 'suggest --target-ram 16 --target-cpu-cores 4' "$CALLS"
     grep -qx 'check big --target-ram 16 --target-cpu-cores 4' "$CALLS"
     grep -qx 'check unknown --target-ram 16 --target-cpu-cores 4' "$CALLS"
@@ -567,24 +626,40 @@ FAKE
     [[ "$stderr" == *"may not fit the VM, big: big: fit Too Tight"* ]]
     [[ "$stderr" == *"may not fit the VM, unknown: not known to llmfit"* ]]
     # llmfit is in the stack: no force, no warning about it
-    [ "$(jq '[.models[] | has("force")] | any' cfg.json)" = "false" ]
+    [ "$(jq '[.vms[0].components[].models[]? | has("force")] | any' cfg.json)" = "false" ]
     [[ "$stderr" != *"not checked for fit"* ]]
+}
+
+@test "the fit level of a suggestion has its colour when colour is on, and the text is the action's otherwise" {
+    make_llmfit
+    GEN_ARGS=(); OUTFILE=cfg.json
+    export EASY_CS_AI_COLOR=always
+    ask "" none ollama none h 16 "" 4 "1" y y
+    [ "$status" -eq 0 ]
+    esc=$'\033'
+    [[ "$stderr" == *"${esc}[32mGood"* ]]
+    [[ "$stderr" == *"${esc}[32mPerfect"* ]]
+    plain="$(sed "s/${esc}\[[0-9;]*m//g" <<<"$stderr")"
+    [[ "$plain" == *"   1) llama3.2:3b                  Good, needs 2.4 GB"* ]]
+    export EASY_CS_AI_COLOR=never
+    ask "" none ollama none h 16 "" 4 "1" y y
+    [[ "$stderr" == *"   1) llama3.2:3b                  Good, needs 2.4 GB"* && "$stderr" != *"$esc"* ]]
 }
 
 @test "the specs are optional, and without any there is no suggestion and no check" {
     make_llmfit
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "" none ollama none "" "" "" "" m1 y y
+    ask "" none ollama none h "" "" "" m1 y y
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"no spec given"* ]]
     ! grep -q -e suggest -e check -e plan "$CALLS"
-    [ "$(jq -c '[.models[].name]' cfg.json)" = '["m1"]' ]
+    [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["m1"]' ]
 }
 
 @test "a spec that is not a positive whole number is asked again" {
     make_llmfit
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "" none ollama none "" abc 0 8 "" "" "" y
+    ask "" none ollama none h abc 0 8 "" "" none y
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"'abc' is not a positive whole number"* ]]
     [[ "$stderr" == *"'0' is not a positive whole number"* ]]
@@ -594,37 +669,37 @@ FAKE
 @test "redoing the models offers the specs given before as defaults" {
     make_llmfit
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "" none ollama none "" 16 "" 4 "" m "" "" "" "" m1 y y
+    ask "" none ollama none h 16 "" 4 none m h "" "" "" m1 y y
     [ "$status" -eq 0 ]
     [ "$(grep -c '^suggest --target-ram 16 --target-cpu-cores 4$' "$CALLS")" -eq 2 ]
     [[ "$stderr" == *"RAM of the VM in GB [16]"* ]]
 }
 
-@test "llmfit shipped but not installed here: it is offered, declined by default, then typed names" {
+@test "llmfit shipped but not installed here: it is offered, with no default, declined, then typed names" {
     make_llmfit
     export FAKE_LLMFIT=missing
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "" none ollama none "" m1 y y
+    ask "" none ollama none n m1 y y
     [ "$status" -eq 0 ]
-    [[ "$stderr" == *"llmfit is not installed here: install it now"*"(y/n) [n]"* ]]
+    [[ "$stderr" == *"llmfit is not installed here: install it now"*"fit check? (y/n): "* ]]
     [[ "$stderr" == *"sudo easy-cs-ai install provisioning llmfit"* ]]
     ! grep -q -e suggest -e check -e install "$CALLS"
-    [ "$(jq -c '[.models[].name]' cfg.json)" = '["m1"]' ]
+    [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["m1"]' ]
     # a redo of the step does not ask again
     ask "" none ollama none n m1 y m m2 y
     [ "$(grep -o 'install it now' <<<"$stderr" | wc -l)" -eq 1 ]
-    [ "$(jq -c '[.models[].name]' cfg.json)" = '["m2"]' ]
+    [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["m2"]' ]
 }
 
 @test "llmfit installed on the spot: the session goes on with the specs and the suggestions" {
     make_llmfit
     export FAKE_LLMFIT=missing
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "" none ollama none y "" 16 "" "" 1 y y
+    ask "" none ollama none y h 16 "" "" 1 y y
     [ "$status" -eq 0 ]
     grep -qx install "$CALLS"
     grep -qx 'suggest --target-ram 16' "$CALLS"
-    [ "$(jq -c '[.models[].name]' cfg.json)" = '["llama3.2:3b"]' ]
+    [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["llama3.2:3b"]' ]
 }
 
 @test "llmfit that cannot be installed: a warning, then typed names" {
@@ -636,7 +711,7 @@ FAKE
     [[ "$stderr" == *"llmfit could not be installed, type the model names"* ]]
     [[ "$stderr" != *"Recommended VM"* ]]
     ! grep -q -e suggest -e plan "$CALLS"
-    [ "$(jq -c '[.models[].name]' cfg.json)" = '["m1"]' ]
+    [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["m1"]' ]
 }
 
 @test "a package that ships no llmfit offers nothing to install" {
@@ -651,10 +726,10 @@ FAKE
     make_llmfit
     GEN_ARGS=(); OUTFILE=cfg.json
     # llmfit is installed on this machine whatever the stack: the specs are still asked
-    ask none none ollama none "" "" "" "" m1 y y
+    ask none none ollama none h "" "" "" m1 y y
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"with none, the models are added unchecked"* ]]
-    [ "$(jq -c '.models' cfg.json)" = '[{"name":"m1","force":true}]' ]
+    [ "$(jq -c '.vms[0].components[] | select(.component == "engine/ollama") | .models' cfg.json)" = '[{"model":"m1","force":true}]' ]
     [[ "$stderr" == *"[WARN] to read before creating the VM"* ]]
     [[ "$stderr" == *"models not checked for fit on the VM: llmfit is not part of the stack"* ]]
 }
@@ -662,19 +737,20 @@ FAKE
 @test "no llmfit in the stack and no model: no force, no warning" {
     make_llmfit
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask none none ollama none "" "" "" "" "" y
+    ask none none ollama none h "" "" "" "" y
     [ "$status" -eq 0 ]
-    [ "$(jq 'has("models")' cfg.json)" = "false" ]
+    [ "$(jq '[.vms[0].components[] | has("models")] | any' cfg.json)" = "false" ]
     [[ "$stderr" != *"not checked for fit"* ]]
 }
 
-@test "the order is asked first, hardware first by default, and a wrong answer is asked again" {
+@test "the order is asked first, with no default, and a wrong or an empty answer is asked again" {
     make_llmfit
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "" none ollama none x "" "" "" "" m1 y y
+    ask "" none ollama none x "" h "" "" "" m1 y y
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"'x' is not h or m"* ]]
-    [[ "$stderr" == *"Order, hardware first (h) or models first (m) [h]"* ]]
+    [[ "$stderr" == *"Order, hardware first (h) or models first (m): "* && "$stderr" != *"(m) [h]"* ]]
+    [[ "$stderr" == *"Enter alone is not an answer"* ]]
     [[ "$stderr" == *"RAM of the VM in GB"* ]]
     [[ "$stderr" != *"Recommended VM"* ]]
 }
@@ -696,8 +772,8 @@ FAKE
     [ "$(grep -o 'FAKE RECOMMENDATION' <<<"$stderr" | wc -l)" -eq 1 ]
     [[ "${stderr##*Summary}" == *"FAKE RECOMMENDATION"* ]]
     # the configuration is valid for any VM: models only
-    [ "$(jq -c 'keys' cfg.json)" = '["components","models","schema_version"]' ]
-    [ "$(jq -c '.models' cfg.json)" = '[{"name":"m1"}]' ]
+    [ "$(jq -c 'keys' cfg.json)" = '["schema_version","vms"]' ]
+    [ "$(jq -c '.vms[0].components[] | select(.component == "engine/ollama") | .models' cfg.json)" = '[{"model":"m1"}]' ]
 }
 
 @test "models first: all the models are given to the plan, in one call" {
@@ -722,11 +798,11 @@ FAKE
 @test "models first: the cores given before are passed to the plan as the vCPU" {
     make_llmfit
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "" none ollama none "" "" "" 4 "" m m "m1, unknown" y y
+    ask "" none ollama none h "" "" 4 none m m "m1, unknown" y y
     [ "$status" -eq 0 ]
     grep -qx 'plan m1@ollama unknown@ollama --component provisioning/llmfit --component proxy/prox --component engine/ollama --target-cpu-cores 4' "$CALLS"
     [[ "$stderr" == *"vcpu: 4"* ]]
-    [ "$(jq -c '[.models[].name]' cfg.json)" = '["m1","unknown"]' ]
+    [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["m1","unknown"]' ]
 }
 
 @test "models first: no model, the stack is sized from its components alone" {
@@ -743,38 +819,38 @@ FAKE
 @test "models first: the order is offered again when the step is redone, and the recommendation follows the models" {
     make_llmfit
     GEN_ARGS=(); OUTFILE=cfg.json
-    ask "" none ollama none m m1 y m "" m2 y
+    ask "" none ollama none m m1 y m m m2 y
     [ "$status" -eq 0 ]
-    [[ "$stderr" == *"Order, hardware first (h) or models first (m) [m]"* ]]
+    [[ "$stderr" == *"Order, hardware first (h) or models first (m): "* ]]
     grep -qx 'plan m1@ollama --component provisioning/llmfit --component proxy/prox --component engine/ollama' "$CALLS"
     grep -qx 'plan m2@ollama --component provisioning/llmfit --component proxy/prox --component engine/ollama' "$CALLS"
     # the summary shows the second one only
     [[ "${stderr##*Summary}" == *"FAKE RECOMMENDATION for m2 "* ]]
     [[ "${stderr##*Summary}" != *"FAKE RECOMMENDATION for m1 "* ]]
-    [ "$(jq -c '[.models[].name]' cfg.json)" = '["m2"]' ]
+    [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["m2"]' ]
 }
 
 @test "script: no session, so no recommendation" {
     make_llmfit
-    echo '{"schema_version":1,"components":[{"type":"proxy","name":"prox"},{"type":"engine","name":"ollama"},{"type":"provisioning","name":"llmfit"}],"models":[{"name":"m1"}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output vm.sh </dev/null
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"engine/ollama","models":[{"model":"m1"}]},{"component":"provisioning/llmfit"}]}]}' >cfg.json
+    gen cfg.json "${PKG[@]}" --output out </dev/null
     [ "$status" -eq 0 ]
     [[ "$stderr" != *"Recommended VM"* ]]
     ! grep -q '^plan' "$CALLS"
 }
 
 @test "script: the warning follows a model with force and no llmfit, and nothing else changes" {
-    echo '{"schema_version":1,"components":[{"type":"proxy","name":"prox"},{"type":"engine","name":"eng"}],"models":[{"name":"m1","force":true}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output vm.sh </dev/null
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"engine/eng","models":[{"model":"m1","force":true}]}]}]}' >cfg.json
+    gen cfg.json "${PKG[@]}" --output out </dev/null
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"models not checked for fit on the VM: llmfit is not part of the stack"* ]]
     # without force, a model needs a provisioning component: the file is refused, not warned about
-    rm -f vm.sh
-    echo '{"schema_version":1,"components":[{"type":"proxy","name":"prox"},{"type":"engine","name":"eng"}],"models":[{"name":"m1"}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output vm.sh </dev/null
+    rm -rf out/*
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"engine/eng","models":[{"model":"m1"}]}]}]}' >cfg.json
+    gen cfg.json "${PKG[@]}" --output out </dev/null
     [ "$status" -eq 2 ]
     [[ "$stderr" == *"needs a provisioning component"* ]]
-    [ ! -e vm.sh ]
+    [ -z "$(ls out)" ]
 }
 
 # --- the proxy a model needs ----------------------------------------------------------------
@@ -785,9 +861,9 @@ FAKE
     ask none eng none "" m1 y llm.example.org y
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"m1 needs a proxy to be reached from outside the VM (the engine listens on the loopback only). Add prox? (y/n) [y]"* ]]
-    [ "$(jq -c '.components | map(.name)' cfg.json)" = '["prox","eng"]' ]
-    [ "$(jq -c '.components[0].options' cfg.json)" = '{"server-name":"llm.example.org"}' ]
-    [ "$(jq -c '[.models[].name]' cfg.json)" = '["m1"]' ]
+    [ "$(jq -c '.vms[0].components | map(.component)' cfg.json)" = '["proxy/prox","engine/eng"]' ]
+    [ "$(jq -c '.vms[0].components[0].options' cfg.json)" = '{"server-name":"llm.example.org"}' ]
+    [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["m1"]' ]
 }
 
 @test "refusing the proxy takes the models out of the list, with a message" {
@@ -796,8 +872,8 @@ FAKE
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"m1, m2 needs a proxy"* ]]
     [[ "$stderr" == *"without a proxy the models cannot be reached from outside the VM: none is added"* ]]
-    [ "$(jq -c '.components | map(.name)' cfg.json)" = '["eng"]' ]
-    [ "$(jq 'has("models")' cfg.json)" = "false" ]
+    [ "$(jq -c '.vms[0].components | map(.component)' cfg.json)" = '["engine/eng"]' ]
+    [ "$(jq '[.vms[0].components[] | has("models")] | any' cfg.json)" = "false" ]
 }
 
 @test "no proxy is proposed for a protected engine, with no model, or by a package that ships none" {
@@ -809,7 +885,7 @@ FAKE
     ask none eng none m1 y
     [ "$status" -eq 0 ]
     [[ "$stderr" != *"needs a proxy"* ]]
-    [ "$(jq -c '.components | map(.name)' cfg.json)" = '["eng"]' ]
+    [ "$(jq -c '.vms[0].components | map(.component)' cfg.json)" = '["engine/eng"]' ]
     make_fake engine eng '[]' '[]'
     ask none eng none "" y
     [[ "$stderr" != *"needs a proxy"* ]]
@@ -850,4 +926,37 @@ FAKE
     [ "$status" -eq 0 ]
     [ -s cfg.json ]
     [[ "$stderr" != *"[ERROR]"* ]]
+}
+
+@test "after a slow step the question has no default, Enter alone is refused, and none says nothing" {
+    make_llmfit
+    GEN_ARGS=(); OUTFILE=cfg.json
+    # the suggestions are slow: the models question that follows is asked again on an empty answer
+    ask "" none ollama none h 16 "" 4 "" none y
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"Enter alone is not an answer"* ]]
+    [[ "$stderr" == *"empty for none"* || "$stderr" == *"none for none"* ]]
+    [[ "$stderr" != *"comma separated, empty for none)"* ]]
+    [ "$(jq '[.vms[0].components[] | has("models")] | any' cfg.json)" = "false" ]
+}
+
+@test "a number outside the list of suggestions is refused and asked again, it is never a model name" {
+    make_llmfit
+    GEN_ARGS=(); OUTFILE=cfg.json
+    ask "" none ollama none h 16 "" 4 44 0 1 y y
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"'44' is not in the list: a number from 1 to "* ]]
+    [[ "$stderr" == *"'0' is not in the list"* ]]
+    [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["llama3.2:3b"]' ]
+    ! grep -q 'check 44' "$CALLS"
+}
+
+@test "without a list a bare number is not a model name either" {
+    make_llmfit
+    export FAKE_LLMFIT=missing
+    GEN_ARGS=(); OUTFILE=cfg.json
+    ask "" none ollama none n 7 m1 y y
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"'7' is not a model name: there is no list to pick a number from"* ]]
+    [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["m1"]' ]
 }

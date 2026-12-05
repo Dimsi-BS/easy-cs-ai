@@ -15,12 +15,11 @@ Procedure
                                              ranks, default models
                easy-cs-ai host --json       this machine (CPU, RAM, disk, GPU)
     For another machine (a VM to provision), ask the user for its specs.
-    Ask which VMs, and what each holds. Several VMs: a "vm" on every
-    component, on every model its "vm" and "engine", and "links":
-    [{"web_vm": VM, "engine_vm": VM}] (the chat interface of web_vm lists
-    the models of engine_vm: ask, never deduce; no VM stays alone). Do
-    steps 3 to 5 per VM (an engine VM that others reach needs a proxy). To change a
-    file, edit it and validate again (step 5).
+    Ask which VMs, and what each holds: a list of "vms" (a "name" each),
+    their "components", the "models" in their engine, and "links" saying
+    which chat interface shows which model, by name, every field written:
+    ask, never deduce. Do steps 3 to 5 per VM (an engine VM that others
+    reach needs a proxy). To change a file, edit it and validate again.
  3. Choose the models. There are TWO ORDERS: ask the user which one applies.
     a) HARDWARE FIRST, a VM is imposed: which models fit it?
          easy-cs-ai component provisioning llmfit suggest --json --target-ram GB
@@ -58,21 +57,20 @@ Procedure
  6. Show the user the "plan" and EVERY entry of "warnings" (open registration,
     ...) and get a yes before going further.
  7. Produce, as the user chose:
-      - a VM post-install script:
-          easy-cs-ai script FILE --output SCRIPT [--package-version V ...]
-        the user reviews it and runs it on the VM;
-        with several VMs it writes one script per VM ("scripts") and gives
-        "next_steps" per link (config validate too): what the user does by
-        hand once the VMs are up. Never run `component proxy NAME show-key`
-        yourself (a secret); the link uses `component proxy NAME list-upstreams`,
-        `component proxy NAME status`, `component chat-interface NAME
-        add-endpoint` and `install proxy NAME --server-name HOST`.
+      - VM scripts: easy-cs-ai script FILE [--output DIR] [--package-version V]
+        writes ONE NEW FOLDER easy-cs-ai-<date-time> in DIR ("scripts": phase,
+        kind, path). The user reviews them and runs the install script of each
+        VM (phase 1). Where "next_steps" say so, the user lets the VMs reach one
+        another, copies the link file of an engine VM to the VM that shows its
+        models, and runs its link script (phase 2). Give the user the "text" of
+        the "next_steps"; do not run them, and never read or copy a link file
+        (it holds the API key).
       - or the change on this machine, only with the user's explicit
         agreement: sudo easy-cs-ai apply FILE --json
  8. Read the result document of the command and `easy-cs-ai status --json`,
     and report in plain words. A failure is reported with its "message" and
     "failed_step"; a second apply resumes where it stopped, do not retry blindly.
  9. Never run uninstall, remove, apply --prune, --purge, `exec` or
-    `component proxy nginx show-key` on your own initiative: exec runs any
-    command of a component's program, aimed at the installed instance,
+    `component proxy nginx show-key` or `export-link` on your own initiative:
+    exec runs any command of a component's program, aimed at the installed instance,
     outside the state, the lock and the journal.

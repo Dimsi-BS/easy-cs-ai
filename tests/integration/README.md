@@ -20,7 +20,7 @@ Network access is needed from the VM (Ubuntu mirrors, Docker, GitHub, `ghcr.io`)
 ## The VM: `vm.sh`
 
 ```text
-tests/integration/vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] | destroy [--all | --net]
+tests/integration/vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] [--reuse] | link <config.json> --vm <name> <link-file>... | destroy [--all | --net]
 ```
 
 | Command | What it does |
@@ -28,12 +28,13 @@ tests/integration/vm.sh create | start | stop | status | ssh [command] | run <co
 | `create` | downloads the Ubuntu 24.04 cloud image (checked against the published SHA256SUMS, cached), makes a NAT network of its own and the VM `ecsai-test` (4 vCPU, 6 GB, 40 GB), waits for SSH |
 | `start`, `stop`, `status` | power and address |
 | `ssh [command]` | a shell on the VM as `tester` (passwordless sudo); commands as arguments or on stdin |
-| `run <config> [--vm <name>]` | builds the package from **this working tree**, generates the VM script from the configuration with `easy-cs-ai script`, serves the package to the VM over HTTP, runs the script as root, prints its log lines and exits with its exit code. A configuration that names several VMs gives one script per VM: `--vm` says which one this VM runs |
+| `run <config> [--vm <name>] [--reuse]` | builds the package from **this working tree**, generates the VM script from the configuration with `easy-cs-ai script`, serves the package to the VM over HTTP, runs the script as root, prints its log lines and exits with its exit code. A configuration that names several VMs gives one script per VM: `--vm` says which one this VM runs |
+| `link <config> --vm <name> [--host <vm>=<host>]... <link-file>...` | runs the link script (phase 2) of that VM from the last generation, with the link files of the engine VMs copied to it (and removed by the script). `run --reuse` runs a script of that generation without building or generating again, so that all the VMs of a scenario run the same generation (the link script refuses a link file of another one). Used by `multi-vm.sh` |
 | `destroy [--all \| --net]` | removes the VM, its disk and its network (a network shared through `ECSAI_VM_NETWORK` stays, unless `--net`); `--all` also removes the image cache |
 
 `run` removes the installed package in the VM first: the generated script skips the download when the pinned version is installed, and the code that runs must be the one you just edited. The components installed by an earlier run stay, so a second `run` is also a test of the re-run.
 
-Settings, by environment variable: `ECSAI_VM_DIR` (work directory, default `~/.cache/easy-cs-ai-vm`), `ECSAI_VM_NAME`, `ECSAI_VM_NETWORK` (the libvirt network, the VM's own by default, one shared with other VMs when set), `ECSAI_VM_MEMORY` (MB), `ECSAI_VM_VCPUS`, `ECSAI_VM_DISK` (GB), `ECSAI_VM_IMAGE_BASE` and `ECSAI_VM_IMAGE_FILE` (another image), `ECSAI_VM_HTTP_PORT`, `ECSAI_VM_RUN_TIMEOUT` (seconds, default 2400).
+Settings, by environment variable: `ECSAI_VM_DIR` (work directory, default `~/.cache/easy-cs-ai-vm`), `ECSAI_VM_NAME`, `ECSAI_VM_NETWORK` (the libvirt network, the VM's own by default, one shared with other VMs when set), `ECSAI_VM_MEMORY` (MB), `ECSAI_VM_VCPUS`, `ECSAI_VM_DISK` (GB), `ECSAI_VM_IMAGE_BASE` and `ECSAI_VM_IMAGE_FILE` (another image), `ECSAI_VM_HTTP_PORT`, `ECSAI_VM_RUN_TIMEOUT` (seconds, default 2400), `ECSAI_VM_GPU` (PCI addresses handed to the VM) and `ECSAI_VM_REMOTE` (a machine you manage instead of a VM, with `ECSAI_VM_REMOTE_PORT` and `ECSAI_VM_REMOTE_KEY`), see [vLLM on a GPU](#vllm-on-a-gpu-vllm-gpush-written-not-run).
 
 The network is separate from libvirt's `default` one and numbered (`192.168.151.0/24`, then 152…): a bridge that survives a restart of `libvirtd` makes libvirt refuse the same address, and `vm.sh` then moves to the next number by itself.
 
@@ -68,15 +69,92 @@ The inference engine and **two** web interfaces on **three** VMs (`ecsai-engine`
 
 With assertions (`ok` / `FAIL`, exit 1 if anything fails):
 
-0. one configuration names the three VMs (llmfit, nginx, Ollama and the model on the engine VM, nginx and LibreChat on each web VM) and links both web VMs to the engine VM: it is valid, and its validation gives the five steps left to do (one engine VM, two links) and the warning that the address of the engine VM is not known yet;
-1. the script of the engine VM, then the one of each web VM, run as root: each VM is healthy, nothing of another VM is on it, the header of each script says its VM, and each LibreChat comes up with no model in its list;
-2. the steps 2 and 3 of the instructions, read once on the engine VM (the API key, the URL and the names of the certificate; the host of the URL is one the certificate covers, an address of the VM is among them; when the name of the engine VM is not known to the DNS of the network, which is the case on the libvirt network of the test, the address replaces the host in the URL, as the instructions say), then step 3 checked from each web VM (401 without the key, 200 with it, the self-signed certificate refused without its copy);
-3. the step 4, once per link: `add-endpoint` with the key and the certificate on each web VM. LibreChat lists the endpoint, the key is a secret of its own (mode 600, nowhere else), and the api container, with the key from its environment and the certificate from its bundle, gets a message answered by the engine VM; without the bundle the certificate is refused;
+0. one configuration names the three VMs (llmfit, nginx, Ollama and the model on the engine VM, nginx and LibreChat on each web VM) and links the first web VM to the engine VM (the second is linked by hand, to keep the commands of the component tested): it is valid, and its validation gives the four steps left to do and the warning that the address of the engine VM is not known yet;
+1. the install script (phase 1) of the engine VM, then the one of each web VM, run as root from **one generation** (`vm.sh run` generates once, the others `run --reuse`): each VM is healthy, nothing of another VM is on it, the header of each script says its VM, and each LibreChat comes up with no model in its list;
+2. the link file written by the install script of the engine VM, copied to the machine that runs the test (mode 600 on the VM, the generation of the scripts, the model and the link it holds; the host of the URL is one the certificate covers, an address of the VM is among them; when the name of the engine VM is not known to the DNS of the network, which is the case on the libvirt network of the test, the address replaces the host and is given to the link script with `--host`), then the network step checked from each web VM (401 without the key, 200 with it, the self-signed certificate refused without its copy);
+3. the link, once per web VM: on the first the **link script** (phase 2, `vm.sh link`) with the link file, which names the endpoint `web-ollama-<model>` and marks it `link-script` (read with `list-endpoints`); on the second `add-endpoint` by hand with the key and the certificate. LibreChat lists the endpoint, the key is a secret of its own (mode 600, nowhere else), and the api container, with the key from its environment and the certificate from its bundle, gets a message answered by the engine VM; without the bundle the certificate is refused;
 4. the three scripts again change nothing (the same files, key and certificate included, on every VM), and both links survive;
-5. `uninstall --all --purge` on all three VMs leaves nothing of the project.
+5. `uninstall --all --purge` on all three VMs leaves nothing of the project, the link file included.
 
 It leaves all three machines empty, unless `--keep` or a failure. It takes about an hour the first time (three images, Docker, Ollama, the model and, twice, the three images of LibreChat) and 20 minutes when everything is cached.
 
+## The scenario of the certificates: `certificates.sh`
+
+```text
+tests/integration/certificates.sh [--keep] [provided|letsencrypt|all]
+```
+
+> **Status: run once on an Ubuntu 24.04 VM (libvirt under WSL2), 65 checks, 0 failed** (4 December 2026, after fixing the scenario itself in earlier runs: the Pebble download, the Pebble restart and the stale certbot account). That is one run on one machine, not a release gate yet. The Let's Encrypt part ran against Pebble only, see below.
+
+Only the proxy is installed (no engine, no chat interface) on the VM of `vm.sh`: the health path of nginx answers 401 without the API key and 200 with it. With assertions (`ok` / `FAIL`, exit 1 if anything fails):
+
+**`provided`**: a test CA and a certificate for `provided.test` signed by it are made on the VM (the VM does not trust that CA, as with a customer's internal CA).
+
+1. a generated script installs it with `tls-cert` and `tls-key` (`{ "file": … }`): the certificate is copied as given, the key too (mode 600), the state says `provided` and holds no key; nginx serves that very certificate (SHA-256 fingerprint); 401 without the API key and 200 with it, the certificate verified against the test CA; a client without that CA refuses it;
+2. the same script again changes nothing; `install --tls provided` without files keeps the installed certificate;
+3. the refusals, exit 2 and nothing changed: an expired certificate, a key that is not the certificate's, an encrypted key, a key readable by everyone, a certificate without its key, a certificate option with another strategy;
+4. a new pair replaces the first (the key on stdin), then a pair with the key in the environment;
+5. `--tls self-signed` replaces the certificate; `uninstall --all --purge` leaves nothing.
+
+**`letsencrypt`**: needs a public domain name that points to the VM, which a test does not have, so the **mechanics** are run against [Pebble](https://github.com/letsencrypt/pebble), the ACME test server of Let's Encrypt, started on the VM (the binary is downloaded from its GitHub releases, `ECSAI_PEBBLE_URL` to change it; no checksum is published). The name `le.test` resolves to the loopback through `/etc/hosts`, and `/etc/letsencrypt/cli.ini` points certbot to Pebble. The real `certbot` and the real HTTP-01 challenge on port 80 are used.
+
+1. the usage errors (no explicit name, an address, the terms not accepted) are exit 2 with nothing written;
+2. a generated script installs the proxy: certbot gets a certificate through the challenge server, nginx serves certbot's own files, 301 on port 80, 401/200 on HTTPS verified by the system trust store (Pebble's root is added to it), the renewal is configured (deploy hook) and `certbot renew --dry-run` succeeds;
+3. the same script again does not ask for a second certificate;
+4. with Pebble stopped the install fails with exit 5 and no certificate and no state are left: **no silent downgrade** to a self-signed certificate;
+5. `uninstall` keeps the certificate and removes the challenge server, a new install reuses it, `uninstall --all --purge` removes everything.
+
+### What the Let's Encrypt part does not prove
+
+Pebble is not Let's Encrypt. What is **not** tested, and has not been run by anyone:
+
+- that the staging or production ACME server issues a certificate for a real domain (DNS, port 80 reachable from the Internet, rate limits);
+- a renewal on a real expiry date by certbot's timer (only `renew --dry-run` runs, against Pebble);
+- a domain with an AAAA record only (the challenge server listens on IPv4, see the [open questions](../../docs/decision-nginx-certificates.md#open-questions)).
+
+The script has no option to choose the ACME server. To try the **staging** server of Let's Encrypt (its certificates are not trusted, but its rate limits are generous) on a VM that has a real name and port 80 open, put `server = https://acme-staging-v02.api.letsencrypt.org/directory` in `/etc/letsencrypt/cli.ini` before the install, then `sudo easy-cs-ai install proxy nginx --tls letsencrypt --server-name <name> --tls-accept-terms`. Only the first check of the health probe is expected to fail (the staging root is not in the trust store): that is the point of the exercise, to see certbot, the challenge and the reload work. Delete the staging certificate (`certbot delete --cert-name <name>`) before a real request. This manual procedure has not been run either.
+
+## The same scenario on Debian: `debian.sh` (written, not run)
+
+```text
+tests/integration/debian.sh [12|13] [--keep]
+```
+
+`lifecycle.sh` on a VM made from the Debian 12 (default) or 13 cloud image (`ECSAI_VM_DISTRO=debian-12|debian-13`, which `vm.sh` reads; the VM is named `ecsai-debian-<release>`). Debian publishes SHA512SUMS, `vm.sh` checks whichever sum the distribution publishes (`ECSAI_VM_IMAGE_BASE`, `_FILE` and `_SUMS` replace the image of the preset). The assertions are those of `lifecycle.sh`, which also checks that the VM is the distribution asked for and that Docker's apt source points to its repository. **It has never been run**: expect to correct it the first time (image URLs, a missing package in the cloud image, a timing).
+
+## vLLM on a GPU: `vllm-gpu.sh` (written, not run)
+
+```text
+ECSAI_VM_GPU=0000:01:00.0,0000:01:00.1 tests/integration/vllm-gpu.sh [--keep]   # a VM of ours gets the GPU
+ECSAI_VM_REMOTE=user@host              tests/integration/vllm-gpu.sh [--keep]   # a machine that has one
+```
+
+The vLLM script has only been unit-tested (`tests/unit/vllm.bats`, a fake GPU): this scenario is what runs it for real, and it answers the open questions of [decision: vLLM install](../../docs/decision-vllm-install.md#open-questions) with measures. **It has never been run** (no GPU was available when it was written): expect to correct it the first time (a timing, a message, a package), then fix this section, the header of the script, the decision and [TODO.md](../../TODO.md).
+
+**The machine** needs an NVIDIA GPU with at least 8 GB (the models are 0.5 B and 135 M parameters, but two instances share the GPU) and a fresh Ubuntu 24.04 with systemd, 16 GB of RAM, 80 GB of disk (the Python environment with PyTorch and CUDA is several GB, LibreChat's images 12 GB). Two ways to get one:
+
+- **A cloud or physical machine you already have** (`ECSAI_VM_REMOTE=user@host`, with `ECSAI_VM_REMOTE_PORT` and `ECSAI_VM_REMOTE_KEY` if needed): the simplest, and the way to go on a cloud GPU instance, which is rented for the duration of the run (about an hour the first time). The user needs passwordless `sudo`. `vm.sh ssh`, `run` and `status` work on it, and nothing creates, stops or destroys it, so **use a throw-away machine**: the scenario ends with `uninstall --all --purge`, but it also reboots the machine and may install the NVIDIA driver.
+- **A VM of ours with the GPU of this host** (`ECSAI_VM_GPU`, PCI passthrough by VFIO): the host needs the IOMMU on (`intel_iommu=on` or `amd_iommu=on`), the GPU and its audio function (`lspci -nn | grep -i nvidia`) bound to `vfio-pci` and not used by the host's display, and libvirt with enough locked memory. A GPU that the host uses for its screen cannot be handed over. `vm.sh create` adds one `--host-device` per address, and the VM is sized at 16 GB, 8 vCPU and 80 GB (`ECSAI_VM_MEMORY`, `ECSAI_VM_VCPUS`, `ECSAI_VM_DISK`).
+
+The NVIDIA **driver** is a prerequisite of vLLM that the project does not install: when `nvidia-smi` does not answer, the scenario installs the server driver with `ubuntu-drivers install --gpgpu` and reboots, as a step of the test, not of the product. If it cannot, it stops (exit 2) and says so.
+
+The models are small and not gated, so no token is needed: `ECSAI_VLLM_MODEL` (default `Qwen/Qwen2.5-0.5B-Instruct`) and `ECSAI_VLLM_MODEL2` (`HuggingFaceTB/SmolLM2-135M-Instruct`).
+
+With assertions (`ok` / `FAIL`, exit 1 if anything fails):
+
+0. the GPU is there and answers `nvidia-smi` (its name, memory, driver and the OS are recorded);
+1. one generated script installs llmfit, nginx, vLLM, LibreChat and one model: the four components are healthy, the instance `vllm@<model>.service` runs as the `vllm` user, holds a process on the GPU, answers `/health`, lists the model under its own name and **answers a chat**, sent to it, through the proxy (401 without the key, 200 with it) and listed by LibreChat; the state holds the port, the wiring and no component-level endpoint;
+2. a second model is refused (exit 4) while the first holds 90 % of the GPU, and nothing is left of the attempt;
+3. the same script again changes nothing and does not restart the instance;
+4. a reboot: the driver and the instance come back by themselves and answer;
+5. a model that cannot be loaded makes `add-model` fail with exit 6 after `--health-timeout`, with no state, instance file or unit left, the first model untouched;
+6. **two models on one GPU**: the first model removed, then both added with `--gpu-memory-percent 40`, both healthy on the ports 8001 and 8002, both answering, two processes on the GPU; the second removed, its port closed;
+7. `uninstall --all --purge` leaves nothing of the project (state, files, units, environment, user, nginx, containers, GPU processes, ports); the driver stays.
+
+It also **prints measures** to put in the decision: the version of vLLM and the Python of the environment, the size of `/opt/vllm` (the disk preflight asks 12 GB free), the size of the model files, the groups of the `vllm` user and the permissions of `/dev/nvidia*` (does it need `video` or `render`?), the GPU memory used by one and by two instances, and the seconds from the start to `/health` (the timeout is 600). They are also written to `$ECSAI_VM_DIR/vllm-gpu-report.txt`.
+
+Gaps found while writing it, not covered by the scenario: the **options of a model in a configuration** (`options` of a `models` entry, such as `gpu-memory-percent`) are validated but not yet passed by `apply` to `add-model`, so a configuration always gets the default 90 %; the scenario therefore sets the share on the command line (step 6). Gated models (a Hugging Face token) are not supported by the script.
+
 ## What it does not cover
 
-Debian, the `provided` and `letsencrypt` certificates, a GPU, vLLM, an install killed by a signal in the middle of a phase, and a chat in a browser (the browser of a developer machine refuses the self-signed certificate; the API-level chat is checked instead), and, in the several-VM scenario, a conversation sent through LibreChat itself (the call of its api container to the engine is checked, not its chat route), an address of the engine VM that changes after the install, and a name of the engine VM that a DNS resolves (the test uses the address of the VM, which its certificate covers).
+Debian (written, not run, see above), Let's Encrypt itself (staging or production; the [certificates scenario](#the-scenario-of-the-certificates-certificatessh) ran `provided` and, against Pebble only, `letsencrypt`), a GPU and vLLM (written, not run, see above), an install killed by a signal in the middle of a phase, and a chat in a browser (the browser of a developer machine refuses the self-signed certificate; the API-level chat is checked instead), and, in the several-VM scenario, a conversation sent through LibreChat itself (the call of its api container to the engine is checked, not its chat route), an address of the engine VM that changes after the install, and a name of the engine VM that a DNS resolves (the test uses the address of the VM, which its certificate covers).

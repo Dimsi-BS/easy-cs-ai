@@ -38,7 +38,7 @@ The page is **a third rendering of the [journey](spec-journey.md)**, after the i
 | A core written in Rust, as a library that does no input or output, built for Linux and for WebAssembly | New | **proposed here**; reopens [decision: scripting language](decision-scripting-language.md#revisit-when) for that part only |
 | `llmfit` usable as a library compiled to WebAssembly | [findings](../search/llmfit.md) | **not checked**; the sizing depends on it |
 | Status of the components | [`status`](spec-cli.md#status), `component … status` | implemented |
-| Reading the use of the models, from outside the VM | [the status document](#the-status-document) | **new, proposed here** |
+| Reading the use of the models, from outside the VM | [the status document](#the-status-document) | **generation implemented**, publication by the proxy proposed here |
 
 ## Architecture
 
@@ -166,7 +166,7 @@ For every VM of the configuration, the page proposes, from the sizing and the Cl
 | Compute (vCPU, RAM, GPU) | The sizing of `plan` for the VM: RAM without GPU or GPU memory with one, whichever applies, the cores of the `h` order if given | The smallest **compute offering** that covers it, or a custom one when the offerings allow it; none large enough is said, not worked around |
 | Disk | The disk of `plan` (models plus system plus components) | The root disk size at deployment, or a data disk for the model store, per the offering rules of the cloud |
 | Image | Ubuntu 24.04 or Debian, the targets of the project | A **template** the account may use, which must support cloud-init user-data; the user chooses, the page only filters by its name and OS type |
-| Boot script | `script` (one script per VM, with the `VM:` header) | The **user-data** of the VM, base64, verified against the limit |
+| Boot script | `script` (one script per VM, with the `VM:` header) | The **user-data** of the VM, base64, verified against the limit. **Proposed:** the phase 1 install script of each VM; a phase 2 link script is not user-data (it waits for other VMs), see [follow-up scripts](spec-multi-vm.md#follow-up-scripts) |
 | Network | One network for the topology | An existing network of the account, or, if the user asks, a new isolated network (the page proposes, never creates a network silently) |
 | Reachability | The ports the stack uses: 443 for each proxy (the engine VM's too: the web VM reaches it there), 8443 for the chat interface, 22 for SSH | Security-group rules or firewall and port-forwarding / static NAT rules, **depending on the kind of network**; and the rule that lets the VM of the chat interface of a link (its `chat_interface.vm_ref`) reach the VM of the engine of its model (its `model.vm_ref`) on the HTTPS port of its proxy ([next step 3](spec-multi-vm.md#next-steps)). The page lists each rule before creating it |
 | Access | | An existing **SSH key pair** chosen by the user (the page does not create credentials) |
@@ -190,7 +190,7 @@ Rules:
 - **Idempotent and resumable.** The page finds what already exists by the [tags](#tags) and creates only what is missing, so that a failure in the middle, a closed tab or a second click leaves nothing doubled: *create* again continues. It never creates a second VM for a name that already exists in the topology.
 - **The browser drives the creation, CloudStack runs it.** The order (engine VMs first) is kept by the page, and each step is a CloudStack job that goes on if the tab is closed. A closed tab leaves a topology **partly created, never wrong**: everything made is tagged, and opening the topology again shows what is missing and continues. Nothing else acts while no page is open.
 - **A failure stops at that step**, says which job failed with the CloudStack error as given, and **removes nothing on its own**: the user chooses *retry*, *continue without*, or *destroy what was created* (listing it first).
-- **The link between two VMs (a model shown in a chat interface of another VM) is finished by hand once the VMs are up**, as today ([principle 3 of spec: several VMs](spec-multi-vm.md#principles)): the address of an engine VM and its API key do not exist when the scripts are generated, and no secret may travel through the user-data. The page shows the [next steps](spec-multi-vm.md#next-steps) of the validation, as written, **per link to another VM, with the real VM names, as a checklist**, and the [monitoring](#links-state) tells when each one is done. It does not run them: reaching inside a VM is beyond what the CloudStack API gives. A higher-level command that finishes a link is the [open question](spec-multi-vm.md#open-questions) of spec: several VMs, and would serve the page directly.
+- **The link between two VMs (a model shown in a chat interface of another VM) is finished by hand once the VMs are up**, as today ([principle 3 of spec: several VMs](spec-multi-vm.md#principles)): the address of an engine VM and its API key do not exist when the scripts are generated, and no secret may travel through the user-data. The page shows the [next steps](spec-multi-vm.md#next-steps) of the validation, as written, **per link to another VM, with the real VM names, as a checklist**, and the [monitoring](#links-state) tells when each one is done. It does not run them: reaching inside a VM is beyond what the CloudStack API gives. **Proposed:** with the [follow-up scripts](spec-multi-vm.md#follow-up-scripts) ([follow-up scripts](spec-multi-vm.md#follow-up-scripts)), the checklist is no longer made of commands to type: the page gives each VM its post-install script (user-data) and, for a chat-interface VM, its **link script**, and the checklist says which link file to copy from which engine VM and which script to run, with the real VM names. The rule that lets the VMs reach one another (step 3) stays the page's own, created with the other resources.
 - **Editing after creation.** A script is a snapshot, so changing the configuration of a VM that exists is not changing the VM. The page offers, for an existing topology: add a VM (created like the others), and, for a change of a VM that exists, the **command to run on it** (`easy-cs-ai apply`, with the new slice) instead of silently recreating anything. It shows the drift between the file and what the VMs report ([states](#states-of-a-vm)). Replacing a VM is a destroy and a create, announced as such.
 - **Destroy** a topology lists the tagged resources, asks whether to expunge (CloudStack's own choice) and whether to delete the data disks, and deletes nothing untagged. It is never offered on a resource created by hand.
 
@@ -290,7 +290,7 @@ CloudStack's API does not look inside a VM, and the page may not log in to one. 
 
 #### The status document
 
-Proposed, to add to the proxy component and its contract (**not implemented**): a document, refreshed by the VM every minute (a timer, **no new daemon**), served by the reverse proxy that already exposes the VM over HTTPS at a fixed path of its own (`/easy-cs-ai/status.json`), **never at a path of a model**. It is one JSON document, with its own `schema_version`, that holds only what is not secret:
+**Implemented so far: the generation of the document** (`install_scripts/lib/status-document.sh generate`, unit-tested, see [what is written and what is not](#status-document-what-is-written-and-what-is-not)). **Not implemented: its publication by the proxy** (the timer, the path, the monitoring key, the origin option). Proposed, to add to the proxy component and its contract: a document, refreshed by the VM every minute (a timer, **no new daemon**), served by the reverse proxy that already exposes the VM over HTTPS at a fixed path of its own (`/easy-cs-ai/status.json`), **never at a path of a model**. It is one JSON document, with its own `schema_version`, that holds only what is not secret:
 
 | Field | Content |
 | --- | --- |
@@ -305,6 +305,28 @@ Proposed, to add to the proxy component and its contract (**not implemented**): 
 - **It is read-only and read with a key of its own**, the **monitoring key**: accepted **only** on the status path and useless for inference. The API key is never the monitoring key, so a leak of the monitoring key leaks no access to the models. How the key is chosen and how the page gets it is an [open question](#open-questions), with a proposal: the page draws it and puts it in the user-data of the VM, which it can read back later, instead of a key generated on the VM and pasted.
 - **A VM with no proxy** (no shipped stack, a proxy is required as soon as an engine holds a model) has no status document and is shown as `Unreachable`-by-design: only the CloudStack part is shown for it, and the page says so.
 - The document is a capability of the VM, usable without CloudStack: `easy-cs-ai status --json` stays the local, root-free way, and the document is its remote form.
+
+#### Status document: what is written and what is not
+
+The generator is a script of its own, **not** an action of `nginx.sh`: it reads the state and a log, so it needs no knowledge of nginx, and it leaves `nginx.sh` and its templates to the work in progress on the certificates and the multi-VM scripts. It is not a component (nothing in `describe` or `status` names it).
+
+```text
+status-document.sh generate [--access-log <path>] [--status-file <path>] [--vm <name>]
+                            [--package-version <v>] [--now <epoch>] [--output <path>]
+```
+
+- **Pure in what it is given**: the clock (`--now`), the access log, the state (`components/*.json`) and the status of the components (`--status-file`, else `easy-cs-ai status --json`, else the components are listed from the state with `running` and `healthy` at `null`). It is deterministic: the same inputs give the same bytes.
+- **Fields written** (schema 1): `vm`, `generated_at`, `package_version`; `components[]` (`name`, `type`, `version`, `running`, `healthy`); `models[]` (`name`, `engine`, `served`, `exposed_via`, `location`, `requests` and `errors` over `5m`, `1h` and `24h`, `last_request_at`, `latency_ms` with `median` and `p95` over the last hour); `endpoints[]` (`chat_interface`, `name`, `model`, `url`, never a key); `certificate` (`names`, `expires_at`, `expires_in_days`, or `null`); `system` (`model_store_free_gb`, `memory_total_gb`, `memory_available_gb`).
+- **Counting.** An error is an HTTP status of 400 or more. Latency is the request time of the proxy, in milliseconds, nearest-rank percentiles. `last_request_at` goes back beyond 24 hours as far as the log does, so that *idle* and *never used* can be told (`null` is *never used* since the log starts). A model the proxy does not expose has zeros and no date.
+- **`served`** is, for now, the **state of the engine** (`running`), not a live `list-models` of the engine: whether the engine reports each model as loaded is [open](#open-questions).
+- **The access log.** The generator reads one line per request, with only what it counts, the content of a request being nowhere in it:
+
+  ```text
+  <epoch seconds.milliseconds> <HTTP status> <request time in seconds> <location>
+  ```
+
+  the location being the first segment of the path, which is the upstream of the model (`<engine>-<slug of the model>`, as `add` names it). The nginx side, **not written yet**, is a `log_format easy_cs_ai_status '$msec $status $request_time $easy_cs_ai_location'` with `map $uri $easy_cs_ai_location { ~^/([^/]+)/ $1; default -; }`, an `access_log` to `/var/log/nginx/easy-cs-ai-status.log` for the API server only, and a rotation that keeps a little over 24 hours. A line of another shape is ignored.
+- **Not part of it yet** (the wiring, to do in `nginx.sh` once the other work on it has landed): the `systemd` timer that runs `generate --output` every minute, the `location = /easy-cs-ai/status.json` that serves the file, the monitoring key and its check, the origin option and the answers to the browser's checks, and the logging described above. These touch the nginx templates and the proxy contract and are listed in the [open questions](#open-questions).
 
 #### Reaching the VMs from a browser
 
@@ -371,6 +393,7 @@ The first reading of the documentation is in [search/cloudstack](../search/cloud
 - **The origin option of the proxy.** The name and shape of the option that gives the UI's origin to the status path (and its CORS and private-network answers) in the nginx component, and what happens when the UI is reached by several addresses.
 - **A path outside the proxy** for the status of a VM whose proxy is down: the VM can then only be `Unreachable`, with the CloudStack side. Is a guest-agent route worth the dependence on the hypervisor?
 - **Metrics from the proxy's log** count requests, not tokens or GPU load. Whether the engines can report more (tokens per second, GPU use) in a way common to every engine, without breaking the rule that an engine is not modified, is open; vLLM and Ollama have their own metrics, and a type-specific action of the [contract](spec-script-contract.md#type-specific-actions) would be the way.
+- **Publishing the status document from the proxy.** What remains after [the generator](#status-document-what-is-written-and-what-is-not): the nginx `log_format` and rotation, the timer, the status location with its own key check (the monitoring key is accepted there and nowhere else, the API key is refused there), the origin option; and whether a VM's `served` should come from a live `list-models` of its engine rather than from its state. Nothing of this is started because it edits `nginx.sh` and its templates, on which other work is in progress; it follows the [monitoring key](#open-questions) decision.
 - **Sending alerts** (CloudStack events, mail, a webhook).
 - **A credentials file** ([contract, Secrets](spec-script-contract.md#secrets)) for the API key: it would let a tool in the cloud fetch it without the logs, but it is a secret in a file at a known place, readable by whoever reaches the VM; the page does not depend on it (the user pastes the key to finish a link).
 - **Roles in the page.** Whether a read-only user (watching the topologies, not creating) is a CloudStack role distinct from the one that creates, and how the page reads it.

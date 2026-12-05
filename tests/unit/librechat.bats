@@ -67,7 +67,7 @@ lc() { run --separate-stderr bash "$SCRIPT" "$@"; }
 
 @test "describe lists the actions of a chat interface" {
     lc describe
-    for a in install uninstall status describe add-endpoint remove-endpoint; do
+    for a in install uninstall status describe add-endpoint remove-endpoint list-endpoints; do
         run jq -e --arg a "$a" '.actions | index($a)' <<<"$(bash "$SCRIPT" describe)"
         [ "$status" -eq 0 ]
     done
@@ -286,6 +286,15 @@ lc() { run --separate-stderr bash "$SCRIPT" "$@"; }
     grep -q 'nginx add-site librechat http://127.0.0.1:4000' "$CALLS"
 }
 
+@test "installing again with one option leaves the others at their default: the options to keep are given again" {
+    lc install --port 4000 --allow-registration false
+    lc install --allow-registration false
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.params.port' "$STATE/components/librechat.json")" = "3080" ]
+    lc install --port 4000 --allow-registration false
+    [ "$(jq -r '.params.port' "$STATE/components/librechat.json")" = "4000" ]
+}
+
 @test "a version other than the pinned one is pulled by tag, with a warning" {
     lc install --version 0.9.1
     [ "$status" -eq 0 ]
@@ -390,6 +399,28 @@ lc() { run --separate-stderr bash "$SCRIPT" "$@"; }
     grep -q '      titleConvo: false' "$f"
     run jq -c '.endpoints' "$STATE/components/librechat.json"
     [ "$output" = '[{"name":"ollama-llama3.2-3b","url":"http://127.0.0.1:11434/v1","model":"llama3.2:3b"}]' ]
+}
+
+@test "add-endpoint --created-by marks the endpoint, list-endpoints reports it with no key, a re-add without it drops the mark" {
+    lc install
+    lc add-endpoint --created-by link-script web-eng-m1 https://gpu.example.org/eng-m1/v1 --model m1
+    [ "$status" -eq 0 ]
+    lc add-endpoint hand-made http://127.0.0.1:11434/v1
+    lc list-endpoints
+    [ "$status" -eq 0 ]
+    [ "$output" = '[{"name":"web-eng-m1","url":"https://gpu.example.org/eng-m1/v1","model":"m1","created_by":"link-script"},{"name":"hand-made","url":"http://127.0.0.1:11434/v1","model":null,"created_by":null}]' ]
+    lc add-endpoint web-eng-m1 https://gpu.example.org/eng-m1/v1 --model m1
+    lc list-endpoints
+    [ "$(jq -c 'map(.created_by)' <<<"$output")" = '[null,null]' ]
+}
+
+@test "add-endpoint refuses a --created-by that is not a plain word, list-endpoints needs the install" {
+    lc install
+    lc add-endpoint --created-by 'Bad Word' x http://127.0.0.1:1/v1
+    [ "$status" -eq 2 ]
+    lc uninstall
+    lc list-endpoints
+    [ "$status" -eq 4 ]
 }
 
 @test "add-endpoint recreates only the api container, with no dependency" {
@@ -612,7 +643,7 @@ secret_of() { printf '%s/librechat-endpoint-%s.env' "$SECRETS" "$1"; }
 
 @test "add-endpoint declares the options of the remote link in its describe" {
     lc describe
-    [ "$(jq -c '.action_options["add-endpoint"] | map(.name)' <<<"$output")" = '["model","api-key-file","ca-file"]' ]
+    [ "$(jq -c '.action_options["add-endpoint"] | map(.name)' <<<"$output")" = '["model","api-key-file","ca-file","created-by"]' ]
 }
 
 @test "without the new options the rendered files are the ones of a local endpoint, byte for byte" {

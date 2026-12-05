@@ -1,0 +1,110 @@
+# Release candidate 4 (0.1.0-rc4)
+
+[← Back to docs](README.md)
+
+**Status:** proposed, decisions of the review below taken. rc4 is the first version meant to be **stabilized**: no new feature, only what is needed to set up a local AI spread over several VMs, installed the first time with scripts and maintained afterwards with manual commands.
+
+**Base.** rc4 is cut from `main` **after** the two open pull requests are merged: [#17](https://github.com/Dimsi-BS/easy-cs-ai/pull/17) (a folder per generation, with an install script per VM and a link script for the VMs that show a model of another VM; `proxy nginx export-link`, `run-phase`) and [#22](https://github.com/Dimsi-BS/easy-cs-ai/pull/22) (the generator of the status document of a VM). The order does not matter: #22 may come first. From then on, `main` takes only fixes until the tag.
+
+## Goal
+
+An administrator can:
+
+1. **Install the first time with scripts only**: describe the VMs (`config new`, `config edit`), generate the folder of scripts (`script`), run the install script of each VM as root on a fresh VM, then the link script of the web VM with the link file of its engine VM. No `easy-cs-ai` command is typed by hand on a VM for this path ([spec: several VMs](spec-multi-vm.md#follow-up-scripts)).
+2. **Maintain afterwards with commands**, by hand on each VM, with no script generated again: `status`, `add` and `remove` a model, change an option by installing again, link or unlink a chat interface (`add-endpoint`, `remove-endpoint`), `component … <action>`, `exec`, `uninstall` and `uninstall --purge`. When something changes (a new package, another address for the engine VM, a replaced VM), the **commands of easy-cs-ai make the change**: no procedure made of files edited by hand.
+3. **Trust it**: every claim of the documentation about this path has been run on real VMs, and running a script twice changes nothing.
+
+Two reference topologies: **one engine VM and one web VM**, and **the whole stack on one VM** (the easier case). Ubuntu 24.04, CPU only. The scenario of three VMs of `tests/integration/multi-vm.sh` is reduced to the first one.
+
+## In scope
+
+| Area | What rc4 guarantees |
+| ---- | ------------------- |
+| First install | The install script of each VM installs its slice from a pinned package, is idempotent, and survives a reboot |
+| Several VMs | One engine VM linked from one web VM, with the `next_steps` of `script` and the `engine_address_unknown` warning |
+| Link between VMs | The link file of the engine VM (`proxy nginx export-link`), the link script (`run-phase link`) with the address given by the administrator (`--host`), the certificate of the engine VM, `chat-interface librechat add-endpoint` and `remove-endpoint` |
+| Update | A new package, then the scripts or `apply` run again: the models, the accounts and the data are kept |
+| Maintenance | The commands of goal 2, each documented and run |
+| Documentation | One path from the README to a running several-VM stack, and one page of maintenance tasks |
+
+## Out of scope
+
+Kept for later, and stated as such in the README:
+
+- vLLM (written, never run on a GPU) and a GPU in general; rc4 is CPU only, on Ubuntu 24.04.
+- AnythingLLM: not started, and not necessarily relevant, so it is not a planned item of rc4 or of what follows.
+- Debian 12 and 13 (scenario written, never run) and Let's Encrypt against the real service: stated as untested, not blocking.
+- The Apache CloudStack integration ([spec](spec-cloudstack.md)) and every constraint of a platform, such as the size of the user-data: the scripts are minimal thanks to the phase commands, and the platforms are another subject. The publication of the status document by the proxy (the timer, `/easy-cs-ai/status.json`, the monitoring key) is out too: #22 only brings the generator of the document.
+- A command that finishes the link between VMs from one VM to the other, and **any transfer of files between VMs**: the administrator moves the link file with the means of their choice, and the documentation only says that it is a secret to protect while it travels.
+- Three VMs or more.
+
+## Decisions of the review
+
+| Subject | Decision |
+| ------- | -------- |
+| Update of a package | The package install touches nothing (as today). The administrator then runs the scripts or `apply` again. rc4 guarantees that the models, the accounts and the data are kept, and that a run with no change changes nothing. |
+| Replacing an engine VM, moving a model | The commands of easy-cs-ai make the change (the link of the web VM redone with the new address, the model moved with `add` and `remove`); the sequence is documented and run once. |
+| Address of the engine VM | The administrator passes the address to use at the moment of the link (`--host` of the link script): they control their network. Tested on a network where no DNS knows the engine VM. |
+| List of the models of a link | The scripts always pass `--model`. `add-endpoint` typed by hand without `--model` stays as it is (LibreChat asks the engine at its start); it is documented as a known behaviour. |
+| Link file | Written on the engine VM at `/var/lib/easy-cs-ai/link-<vm>.json`, root, `0600`, last (its presence says that phase 1 is finished), rewritten at each run, removed by `uninstall`. The copy on the web VM **is removed by the link script when it ends**, unless the administrator asks to keep it; the key lives on in its own secret file (`/etc/easy-cs-ai/secrets/`, `0600`). |
+| Conversation through LibreChat | Checked in the scenario, through the API (an account of test, the chat route of LibreChat, a reply from the engine), no browser. |
+| Merge order | Any, #22 may come first. |
+
+## Specifications to write first
+
+Two decisions of the review change or add behaviour, so each needs a specification, approved, before any code ([AGENTS.md](../AGENTS.md)):
+
+- [x] **The copy of the link file removed by the link script.** The copy on the web VM is removed when the link script ends, unless the administrator asks to keep it. This changes the behaviour of #17, which keeps the copy and removes it only with `--remove-link-files` ([spec: several VMs](spec-multi-vm.md#the-link-script)): the option to keep it, the case of a failed run (the copy stays, so that the run can be repeated), the message, and the tests.
+- [ ] **The update of a package on a running stack.** What the administrator runs after installing the new package (the scripts or `apply`), what is kept (models, accounts, data), what changes (the pinned package version of a script already generated, the components), and the case of a run with no change. A spec of its own, for example `docs/spec-update.md`.
+
+## Work
+
+### 1. Run what is only written
+
+Written and unit-tested, never run on real VMs (see [TODO.md](../TODO.md)). Nothing else in rc4 is worth doing before this passes, and #17 says it has never run on VMs either.
+
+- [ ] `tests/integration/multi-vm.sh` after #17, on one engine VM and one web VM: the install scripts of one generation, the link script with the link file, the conversation through LibreChat, a second run changing nothing, then `uninstall --all --purge` leaving nothing. The new options of `vm.sh` (`--reuse`, `link`) are as untested as the scenario.
+- [ ] `tests/integration/lifecycle.sh` (the whole stack on one VM) again on the package that will be tagged, not on a checkout.
+- [ ] The packages built by the release workflow for the tag, installed on a clean Ubuntu 24.04 (`tests/packaging/packages.sh` does it in containers; once on a VM too).
+
+### 2. The link between VMs
+
+- [x] The address given by the administrator is tested without DNS (`--host`), and the `engine_address_unknown` warning points to it.
+- [x] The copy of the link file is removed at the end of the link script (a new behaviour of #17, to specify and test), with an option to keep it; the modes and the removal by `uninstall` are tested.
+- [x] The behaviour of `add-endpoint` without `--model` is documented.
+- [x] The specification of #17 is updated: its questions on how the file travels and on the size of the user-data are closed as out of scope (the administrator moves the file; the platforms are not rc4).
+
+### 3. First install, made easy
+
+- [ ] One page of the README for the several-VM case, in the order the administrator does it: `config new`, `script`, the install scripts, the link scripts. Today the README shows the one-machine path and one sentence on a fleet.
+- [ ] The `next_steps` printed by `script` are objects naming the scripts and the link file, are copy-pastable, and only name what exists. `guide.txt` follows the implementation, with `tests/unit/cli_ai.bats`.
+- [ ] A script that fails says what to do (which log, how to run it again): the scripts are idempotent, so the answer is to run again once the cause is fixed.
+
+### 4. Update and maintenance by hand
+
+- [ ] A page `docs/maintenance.md`, task by task, each with the command and the state it leaves: see what runs, add and remove a model, change the options of a component, rotate the API key, link and unlink a chat interface, close the registration of LibreChat, update to a newer package, remove the stack of a VM, wipe the data.
+- [ ] **Update** is specified (a spec, before the code, [AGENTS.md](../AGENTS.md)) and tested: install the new package, run the scripts or `apply` again; models, accounts and data are kept.
+- [ ] **Replacing the engine VM** and **moving a model**: the commands that make the change exist (a missing one is a gap to close), and the sequence is run once.
+- [ ] Each task of the page is tested (a bats test with fake components, or a step of an integration scenario) and has been run on a VM. A command that is documented and not tested is removed from the page.
+
+### 5. Keep the documents true
+
+- [ ] The README status paragraph, the table of distributions and the roadmap say exactly what was run and what was not, after the runs above.
+- [ ] [TODO.md](../TODO.md) is updated in the same changes ([AGENTS.md](../AGENTS.md)): the lines on the several-VM scenario and on the follow-up scripts are removed once run, and what stays is stated as a limit.
+
+## Exit criteria
+
+rc4 is tagged when all of these hold:
+
+1. #17 and #22 are merged, `shellcheck` and `bats --recursive tests/unit` pass in CI on `main`.
+2. `multi-vm.sh` (one engine VM, one web VM, a conversation through LibreChat included) and `lifecycle.sh` pass on the package built by the release workflow, twice in a row, from a clean state.
+3. The update of a package on a running stack keeps the models, the accounts and the data, and was run on a VM.
+4. Every command of `docs/maintenance.md` has been run on a VM, and the page says so.
+5. The README leads from nothing to a running several-VM stack without leaving the page and the pages it links to.
+6. `CLI_VERSION` is `0.1.0-rc4`, the version in the README and in `docs/spec-capabilities.md` follows, and no line of [TODO.md](../TODO.md) concerns the in-scope path.
+
+Anything found while running these is fixed, or recorded in the README as a known limit. It is never left as a surprise.
+
+## After rc4
+
+In this order, each decided with its own specification: the publication of the status document and the CloudStack page (with the platforms and the size of the user-data), vLLM on a GPU, Debian, then the command that finishes the link between VMs. `0.1.0` follows the first candidate that needs no change after its runs.

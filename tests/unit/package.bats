@@ -33,7 +33,7 @@ build() { bash "$ROOT/package/build.sh" --output "$DIST" "$@"; }
     [ "$(readlink "$DIST/stage/bin/ecsai")" = easy-cs-ai ]
     run --separate-stderr bash "$DIST/stage/bin/ecsai" --version
     [ "$status" -eq 0 ]
-    [ "$output" = "$VERSION" ]
+    [ "${output%% *}" = "$VERSION" ]
 }
 
 @test "build refuses a version that differs from the CLI's" {
@@ -56,7 +56,7 @@ build() { bash "$ROOT/package/build.sh" --output "$DIST" "$@"; }
     ln -s "$BATS_TEST_TMPDIR/opt/bin/easy-cs-ai" "$BATS_TEST_TMPDIR/usr-local-bin/easy-cs-ai"
     CLI="$BATS_TEST_TMPDIR/usr-local-bin/easy-cs-ai"
     run --separate-stderr bash "$CLI" --version
-    [ "$output" = "$VERSION" ]
+    [ "${output%% *}" = "$VERSION" ]
     run --separate-stderr bash "$CLI" component engine
     [ "$status" -eq 0 ]
     [[ "$output" == *"ollama"* ]]
@@ -71,12 +71,13 @@ build() { bash "$ROOT/package/build.sh" --output "$DIST" "$@"; }
     mkdir -p "$BATS_TEST_TMPDIR/opt"
     tar -xzf "$DIST/easy-cs-ai-$VERSION.tar.gz" -C "$BATS_TEST_TMPDIR/opt" --strip-components=1
     cd "$BATS_TEST_TMPDIR"
-    printf '{"schema_version":1,"components":[{"type":"engine","name":"ollama"}]}' >cfg.json
+    printf '{"schema_version":2,"vms":[{"components":[{"component":"engine/ollama"}]}]}' >cfg.json
     run --separate-stderr bash "$BATS_TEST_TMPDIR/opt/bin/easy-cs-ai" script cfg.json \
-        --package-sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --output vm.sh
+        --package-sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --output .
     [ "$status" -eq 0 ]
-    grep -q "^PACKAGE_VERSION='$VERSION'" vm.sh
-    grep -q '^# component: engine ollama' vm.sh
+    vm=$(ls easy-cs-ai-*/easy-cs-ai-1-install*.sh | head -1)
+    grep -q "^PACKAGE_VERSION='$VERSION'" "$vm"
+    grep -q '^# component: engine ollama' "$vm"
 }
 
 @test "nfpm.yaml names the same layout as the stage" {

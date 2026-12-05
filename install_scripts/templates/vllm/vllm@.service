@@ -1,0 +1,20 @@
+[Unit]
+Description=vLLM inference engine, instance %i (managed by easy-cs-ai)
+After=network-online.target
+Wants=network-online.target
+
+# ${DOLLAR} is the dollar sign, so that envsubst leaves the systemd variables alone.
+# One instance per model: the model, the port and the options of the instance are
+# in ${VLLM_ENV_DIR}/%i.env, written by `add-model`.
+[Service]
+EnvironmentFile=${VLLM_ENV_DIR}/%i.env
+Environment=HF_HOME=${VLLM_DATA_DIR}/huggingface
+ExecStart=${VLLM_VENV}/bin/vllm serve ${DOLLAR}{VLLM_MODEL} --served-model-name ${DOLLAR}{VLLM_MODEL} --host ${DOLLAR}{VLLM_HOST} --port ${DOLLAR}{VLLM_PORT} --gpu-memory-utilization ${DOLLAR}{VLLM_GPU_UTILIZATION} ${DOLLAR}VLLM_EXTRA_ARGS
+User=vllm
+Group=vllm
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target

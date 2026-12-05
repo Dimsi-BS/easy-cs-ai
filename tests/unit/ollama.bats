@@ -130,6 +130,15 @@ ollama() { run --separate-stderr bash "$SCRIPT" "$@"; }
     [ "$(jq -r .endpoint.url "$STATE/components/ollama.json")" = "http://127.0.0.1:11500" ]
 }
 
+@test "installing again with one option leaves the others at their default: the options to keep are given again" {
+    ollama install --port 11500 --bind 0.0.0.0
+    ollama install --bind 0.0.0.0
+    [ "$status" -eq 0 ]
+    [ "$(jq -r .params.port "$STATE/components/ollama.json")" = "11434" ]
+    ollama install --port 11500 --bind 0.0.0.0
+    [ "$(jq -r .params.port "$STATE/components/ollama.json")" = "11500" ]
+}
+
 @test "reinstall keeps the recorded models" {
     ollama install
     jq '.models = [{"name":"llama3.2:3b"}]' "$STATE/components/ollama.json" >"$BATS_TEST_TMPDIR/s.json"
