@@ -749,3 +749,10 @@ FAKE
     llmfit describe
     [ "$(jq -c '[.action_options.plan[] | select(.repeatable == true) | .name]' <<<"$output")" = '["component"]' ]
 }
+
+@test "--keep-options is accepted by install, which records no option, and refused by the other actions" {
+    llmfit install --keep-options
+    [ "$status" -eq 0 ]
+    llmfit status --keep-options
+    [ "$status" -eq 2 ]
+}

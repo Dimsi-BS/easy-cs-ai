@@ -78,6 +78,7 @@ These are the "component commands" mirrored by `easy-cs-ai component <type> <nam
 - Common options, accepted by every action unless it makes no sense: `--help`, `--version`, `--verbose`, `--dry-run`, `--json`.
 - **`--version` has two meanings**: alone, it prints the script version (common flag); followed by a value (`--version 0.35.1`, or `--version=0.35.1`), it selects the component version to install. The component version can also come from `EASY_CS_AI_<COMPONENT>_VERSION`.
 - `install` also accepts `--default`: make this component the default of its type (see [state format](spec-state-format.md#defaults)). The CLI forwards it as it is, so a generated standalone script behaves the same.
+- `install` also accepts `--keep-options` ([decision](decision-reinstall-options.md)): an option that is not given (neither on the command line nor in the environment) takes the value recorded in the `params` of the state instead of its default; an option recorded that the component no longer has is ignored with a `WARN`; with nothing recorded it changes nothing. The other actions refuse it (exit 2), and it is not an option of `apply`. Without the flag, `install` takes an option left out from its default and prints one `WARN` per recorded option that goes back to a different value, before changing anything. The CLI forwards the flag as it is.
 - `--dry-run` prints what would be done (packages, files, units) on stderr, changes nothing, and exits 0 if the real run would pass preflight.
 - Unknown options are a usage error (exit 2), never ignored.
 

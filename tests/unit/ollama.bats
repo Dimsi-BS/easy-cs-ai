@@ -301,3 +301,80 @@ ollama() { run --separate-stderr bash "$SCRIPT" "$@"; }
     [ "$status" -eq 0 ]
     [ "$(jq '.models | length' "$STATE/components/ollama.json")" -eq 0 ]
 }
+
+# --- installing again and the options it does not repeat (docs/decision-reinstall-options.md) ---
+
+@test "installing again warns about each option that goes back to its default, and still exits 0" {
+    ollama install --port 11500 --bind 0.0.0.0
+    ollama install
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"[WARN] ollama: port was 11500 and goes back to its default 11434"* ]]
+    [[ "$stderr" == *"[WARN] ollama: bind was 0.0.0.0 and goes back to its default 127.0.0.1"* ]]
+    [[ "$stderr" == *"use --keep-options to keep the recorded options, or repeat --port 11500 --bind 0.0.0.0"* ]]
+    [ "$(jq -r .params.port "$STATE/components/ollama.json")" = "11434" ]
+}
+
+@test "no warning on a first install, when the options are repeated or when they do not change" {
+    ollama install --port 11500
+    [[ "$stderr" != *"WARN"* ]]
+    ollama install --port 11500
+    [[ "$stderr" != *"goes back"* ]]
+    ollama install --port 11500 --bind 127.0.0.1
+    [[ "$stderr" != *"goes back"* ]]
+    # a recorded default is not announced: nothing changes
+    ollama install --port 11434
+    ollama install
+    [[ "$stderr" != *"goes back"* ]]
+}
+
+@test "--dry-run prints the warnings and changes nothing" {
+    ollama install --port 11500
+    ollama install --dry-run
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"port was 11500 and goes back to its default 11434"* ]]
+    [ "$(jq -r .params.port "$STATE/components/ollama.json")" = "11500" ]
+}
+
+@test "--keep-options keeps the recorded values for the options not given, an option given wins" {
+    ollama install --port 11500 --bind 0.0.0.0
+    ollama install --keep-options --bind 127.0.0.1
+    [ "$status" -eq 0 ]
+    [[ "$stderr" != *"goes back"* ]]
+    [ "$(jq -r .params.port "$STATE/components/ollama.json")" = "11500" ]
+    [ "$(jq -r .params.bind "$STATE/components/ollama.json")" = "127.0.0.1" ]
+    grep -q 'OLLAMA_HOST=127.0.0.1:11500' "$SYS/etc/systemd/system/ollama.service"
+}
+
+@test "--keep-options: an environment value counts as given" {
+    ollama install --port 11500
+    EASY_CS_AI_OLLAMA_PORT=11600 ollama install --keep-options
+    [ "$(jq -r .params.port "$STATE/components/ollama.json")" = "11600" ]
+}
+
+@test "--keep-options on a first install changes nothing, and an install again keeps the models" {
+    ollama install --keep-options
+    [ "$status" -eq 0 ]
+    [ "$(jq -r .params.port "$STATE/components/ollama.json")" = "11434" ]
+    jq '.models = [{"name":"llama3.2:3b"}] | .params.port = "11500"' "$STATE/components/ollama.json" >"$BATS_TEST_TMPDIR/s.json"
+    cp "$BATS_TEST_TMPDIR/s.json" "$STATE/components/ollama.json"
+    ollama install --keep-options
+    [ "$(jq -r '.models[0].name' "$STATE/components/ollama.json")" = "llama3.2:3b" ]
+    [ "$(jq -r .params.port "$STATE/components/ollama.json")" = "11500" ]
+}
+
+@test "--keep-options ignores, with a warning, a recorded option the component no longer has" {
+    ollama install --port 11500
+    jq '.params.gpu = "all"' "$STATE/components/ollama.json" >"$BATS_TEST_TMPDIR/s.json"
+    cp "$BATS_TEST_TMPDIR/s.json" "$STATE/components/ollama.json"
+    ollama install --keep-options
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"the recorded option gpu no longer exists and is ignored"* ]]
+    [ "$(jq -r .params.port "$STATE/components/ollama.json")" = "11500" ]
+}
+
+@test "--keep-options is an option of install: the other actions refuse it" {
+    ollama install
+    ollama status --keep-options
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"--keep-options is an option of install"* ]]
+}

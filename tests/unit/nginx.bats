@@ -1311,3 +1311,38 @@ keyfile() {
     [ "$status" -eq 4 ]
     [[ "$stderr" == *"another action is running on nginx"* ]]
 }
+# --- installing again and the options it does not repeat (docs/decision-reinstall-options.md) ---
+
+@test "installing again warns about each option that goes back to its default, never naming a secret" {
+    nginx install --port 8444 --server-name ai.test
+    nginx install --server-name ai.test
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"[WARN] nginx: port was 8444 and goes back to its default 443"* ]]
+    [[ "$stderr" == *"use --keep-options to keep the recorded options, or repeat --port 8444"* ]]
+    [[ "$stderr" != *"api-key"* ]]
+}
+
+@test "no warning on a first install or when the options are repeated" {
+    nginx install --port 8444 --server-name ai.test
+    [[ "$stderr" != *"goes back"* ]]
+    nginx install --port 8444 --server-name ai.test
+    [[ "$stderr" != *"goes back"* ]]
+}
+
+@test "--keep-options keeps the port, the server name and the API key, an option given wins" {
+    nginx install --port 8444 --server-name ai.test
+    key_before="$(cat "$SECRETS/nginx.api-key")"
+    nginx install --keep-options --site-port 9443
+    [ "$status" -eq 0 ]
+    [[ "$stderr" != *"goes back"* ]]
+    [ "$(jq -r .params.port "$STATE/components/nginx.json")" = "8444" ]
+    [ "$(jq -r '.params["server-name"]' "$STATE/components/nginx.json")" = "ai.test" ]
+    [ "$(jq -r '.params["site-port"]' "$STATE/components/nginx.json")" = "9443" ]
+    [ "$(cat "$SECRETS/nginx.api-key")" = "$key_before" ]
+}
+
+@test "--keep-options is refused by the other actions" {
+    nginx install
+    nginx status --keep-options
+    [ "$status" -eq 2 ]
+}

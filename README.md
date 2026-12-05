@@ -196,6 +196,8 @@ Planned work, in dependency order:
 | Package / CLI   | `status` command                 | Written, unit-tested |
 | Package / CLI   | `install` command                | Written, unit-tested |
 | Package / CLI   | `add` / `remove` model commands  | Written, unit-tested with fake components |
+| Package / CLI   | `install --keep-options` and the warning of the options an install again resets | Written, unit-tested with fake components ([decision](docs/decision-reinstall-options.md), [maintenance](docs/maintenance.md#change-the-options-of-a-component)); the scenario `lifecycle.sh` does not use the flag yet |
+| Package / CLI   | `remove` warning when a link file names the model, and the moving sequence (a change of configuration, no new command) | Warning written, unit-tested with fake components; the sequence is documented ([maintenance](docs/maintenance.md#move-a-model-to-another-engine-vm)) and not run on VMs |
 | Package / CLI   | `apply` command                  | Written, unit-tested with fake components |
 | Package / CLI   | Update of a package (`apply --upgrade`, `script --upgrade`, no downgrade by an old install script, `unchanged` / `reconfigured` / `upgraded` statuses) | Written, unit-tested with fake components ([docs/spec-update](docs/spec-update.md), [maintenance](docs/maintenance.md#update-to-a-newer-package)); the `update` step of `lifecycle.sh` and `multi-vm.sh` is written and **not run on a VM** |
 | Package / CLI   | `config new`, `config edit` and `script` commands | Written (hand over to the generator) |

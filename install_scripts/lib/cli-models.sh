@@ -272,6 +272,27 @@ remove_resolve() {
     printf '%s\n' "${found[0]}"
 }
 
+# warn_linked_elsewhere <engine> <model>: the link files of this VM (/var/lib/easy-cs-ai/link-<vm>.json,
+# link.json for a VM with no name, docs/spec-multi-vm.md "The link file") say which chat interfaces of
+# other VMs show the model. Removing it breaks those endpoints: one WARN names them, before anything is
+# removed. It never stops and never asks, and the file may be stale: it says what the file knows.
+warn_linked_elsewhere() {
+    local engine="$1" model="$2" dir file lines line endpoint vm comp
+    dir="$(state_dir)"
+    for file in "$dir"/link.json "$dir"/link-*.json; do
+        [[ -f "$file" ]] || continue
+        lines="$(jq -r --arg e "$engine" --arg m "$model" '
+            (.links // [])[] | select(.model.model == $m and .model.engine == $e)
+            | "\(.endpoint)|\(.to.vm // "")|\(.to.component // "")"' "$file" 2>/dev/null)" || continue
+        while IFS= read -r line; do
+            [[ -n "$line" ]] || continue
+            IFS='|' read -r endpoint vm comp <<<"$line"
+            log_warn "$model is shown by other VMs: the endpoint $endpoint${vm:+ of the VM $vm} stops answering once it is removed."
+            log_warn "    Link the model elsewhere first (see the move of a model), or unlink it there: easy-cs-ai component chat-interface ${comp:-<chat interface>} remove-endpoint $endpoint"
+        done <<<"$lines"
+    done
+}
+
 # remove_model <engine> <model>: unwire, then delete. No rollback, resumable.
 remove_model() {
     local engine="$1" model="$2" upstream via chat
@@ -336,6 +357,7 @@ cmd_remove() {
     local pair
     for pair in "${pairs[@]}"; do
         log_info "plan: remove ${pair#*$'\t'} from ${pair%%$'\t'*}"
+        warn_linked_elsewhere "${pair%%$'\t'*}" "${pair#*$'\t'}"
     done
     if ((DRY)) || ((${#pairs[@]} == 0)); then
         return 0

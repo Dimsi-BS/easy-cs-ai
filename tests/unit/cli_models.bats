@@ -320,3 +320,67 @@ calls() { cat "$CALLS"; }
     [ "$status" -eq 0 ]
     [ ! -s "$CALLS" ]
 }
+
+# --- remove: the model is shown by another VM (docs/spec-maintenance-commands.md, "The guard in remove") ---
+
+write_link_file() { # <file name> <model> <endpoint> <web vm>
+    mkdir -p "$EASY_CS_AI_ROOT/var/lib/easy-cs-ai"
+    jq -n --arg m "$2" --arg e "$3" --arg vm "$4" '{
+        schema_version: 1, vm: "a", generation: "g1",
+        links: [{model: {engine: "eng", model: $m}, to: {vm: $vm, component: "librechat"}, endpoint: $e}],
+        models: [{engine: "eng", model: $m, name: ("eng-" + $m), url: "https://a/x/v1"}]}' \
+        >"$EASY_CS_AI_ROOT/var/lib/easy-cs-ai/$1"
+}
+
+@test "remove warns, before removing, about the endpoints of other VMs that the link file names" {
+    cli add m1
+    write_link_file link-a.json m1 a-eng-m1 w
+    : >"$CALLS"
+    cli remove m1
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"[WARN] m1 is shown by other VMs: the endpoint a-eng-m1 of the VM w stops answering once it is removed."* ]]
+    [[ "$stderr" == *"easy-cs-ai component chat-interface librechat remove-endpoint a-eng-m1"* ]]
+    [[ "$stderr" == *"see the move of a model"* ]]
+    # the removal itself is unchanged, and the warning came first
+    run calls
+    [ "${lines[2]}" = "eng remove-model m1" ]
+    [ "$(jq '.models | length' "$STATE/eng.json")" -eq 0 ]
+    [[ "${stderr%%plan: remove*}" != *"WARN"* ]]
+}
+
+@test "remove: no warning without a link file, for another model, or when the link file names no link" {
+    cli add m1
+    cli add m2
+    cli remove m1
+    [[ "$stderr" != *"shown by other VMs"* ]]
+    write_link_file link-a.json m2 a-eng-m2 w
+    cli add m1
+    cli remove m1
+    [ "$status" -eq 0 ]
+    [[ "$stderr" != *"shown by other VMs"* ]]
+    jq '.links = []' "$EASY_CS_AI_ROOT/var/lib/easy-cs-ai/link-a.json" >"$BATS_TEST_TMPDIR/l.json"
+    cp "$BATS_TEST_TMPDIR/l.json" "$EASY_CS_AI_ROOT/var/lib/easy-cs-ai/link-a.json"
+    cli remove m2
+    [ "$status" -eq 0 ]
+    [[ "$stderr" != *"shown by other VMs"* ]]
+}
+
+@test "remove --dry-run prints the warning too and changes nothing; link.json of a lone VM counts" {
+    cli add m1
+    write_link_file link.json m1 eng-m1 w
+    : >"$CALLS"
+    cli --dry-run remove m1
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"the endpoint eng-m1 of the VM w stops answering"* ]]
+    [ ! -s "$CALLS" ]
+}
+
+@test "remove --all warns for each model a link file names" {
+    cli add m1
+    cli add m2
+    write_link_file link-a.json m1 a-eng-m1 w
+    cli remove --all
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"a-eng-m1"* ]]
+    [[ "$stderr" != *"a-eng-m2"* ]]
+}

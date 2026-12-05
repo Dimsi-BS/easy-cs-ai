@@ -71,6 +71,7 @@ Options:
   --default                  install: make LibreChat the default chat interface
   --force                    uninstall: even if another component requires it
   --purge                    uninstall: also delete the database, the images and the secrets
+  --keep-options          install: an option not given keeps its recorded value instead of its default
   --help --version --verbose --dry-run --json
 EOF
 }
@@ -964,10 +965,16 @@ main() {
         describe
         return 0
     fi
-    if [[ "$ACTION" != install ]]; then
+    if [[ "$ACTION" == install ]]; then
+        options_reset_begin "$NAME" port bind db-port allow-registration
+    else
+        reject_keep_options
         adopt_recorded_params
     fi
     resolve_options
+    if [[ "$ACTION" == install ]]; then
+        options_reset_end
+    fi
     case "$ACTION" in
     install) cmd_install ;;
     uninstall) cmd_uninstall ;;

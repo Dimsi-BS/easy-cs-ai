@@ -196,6 +196,8 @@ easy-cs-ai install --defaults
 
 **The CLI never picks a component on its own.** Every choice it would otherwise guess (which component, which dependency) is made only when `--defaults` is given. `--defaults` is a CLI option, not forwarded to the scripts; it is about *which components* are installed, whereas the options of a given component fall back on the script's own built-in defaults as usual. Not to be confused with `--default`, which makes a component the default of its type (see [Defaults](spec-state-format.md#defaults)) and is forwarded to the script.
 
+**`--keep-options`** is forwarded to the script as it is ([decision](decision-reinstall-options.md), [contract](spec-script-contract.md#parameters)): installing again, an option not given keeps its recorded value instead of going back to its default; without it each option that goes back to a different value is announced by a `WARN` of the script. `apply` does not accept it.
+
 | Command line | Effect |
 | --- | --- |
 | `install engine ollama` | Installs Ollama; a missing requirement fails (see [Dependencies](#dependencies)) |
@@ -341,7 +343,7 @@ The reverse of `add`: it unwires the model, then deletes it from its engine. Mos
 
 1. Check root.
 2. **Engine** (single model): `--engine`, else the engine whose state lists `<model>` in `models`. Not found anywhere → exit 4 (`model not found`, listing the known models). Held by several engines → exit 4 listing them, to be disambiguated with `--engine`. The default engine is **not** used: a model is searched where it is.
-3. Print the plan (`--dry-run` stops here, exit 0).
+3. Print the plan (`--dry-run` stops here, exit 0). When a link file of this VM (`/var/lib/easy-cs-ai/link-<vm>.json`, `link.json`) names a model to remove, a `WARN` follows each line of the plan that concerns it, naming the endpoint of the other VM that stops answering and the `remove-endpoint` command that unlinks it there; it neither stops nor prompts and changes no exit code ([spec](spec-maintenance-commands.md#the-guard-in-remove)).
 
 ### Steps
 
