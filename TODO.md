@@ -62,7 +62,7 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 Specification only, nothing written ([spec: KVM](docs/spec-kvm.md)). Pull requests of this subject target the branch `kvm-v1`, not `main`.
 
 - [ ] **Approve the spec** with the developer (decisions of 2026-12-05 are in the spec; what stays open: details of `--size-from-plan`, DNS names, the hosts document shared with CloudStack) before any code ([AGENTS.md](AGENTS.md)).
-- [ ] **`easy-cs-ai deliver`**, a dependency of `kvm apply` ([spec](docs/spec-cloudstack-api.md#the-deliver-command), PR 39): to take from `main` or `cloudstack-v1` once merged.
+- [ ] **`easy-cs-ai deliver`**, a dependency of `kvm apply` ([spec](docs/spec-deliver.md)): to take from `kvm-cloudstack-common` or `main` once merged.
 - [ ] **`kvm plan` and `kvm apply --create-only`**: checks of the hypervisor, image, disk, seed, `virt-install`, marks; unit tests with fake `virsh`, `virt-install`, `qemu-img`, `xorriso`.
 - [ ] **`kvm apply` with delivery, `status`, `destroy`**, then a run on a real hypervisor ([to verify](docs/spec-kvm.md#to-verify-on-a-real-hypervisor)).
 
