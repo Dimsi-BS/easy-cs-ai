@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, **not implemented**: nothing below exists yet, and nothing is to be written before the developer approves it ([AGENTS.md](../AGENTS.md)). Written for [rc4](rc4.md#4-update-and-maintenance-by-hand): the gaps of [TODO.md](../TODO.md#maintenance-by-hand-gaps) that [maintenance by hand](maintenance.md) cannot close with today's commands. The fifth gap (installing again resets the options it does not repeat) is a choice, not a command: [decision](decision-reinstall-options.md). The update of a package is [its own spec](spec-update.md).
+**Status:** accepted (approved by the developer, 2026-12-05), **not implemented**: nothing below exists yet. Written for [rc4](rc4.md#4-update-and-maintenance-by-hand): the gaps of [TODO.md](../TODO.md#maintenance-by-hand-gaps) that [maintenance by hand](maintenance.md) cannot close with today's commands. The fifth gap (installing again resets the options it does not repeat) is a choice, not a command: [decision](decision-reinstall-options.md) (accepted). The update of a package is [its own spec](spec-update.md).
 
 ## Purpose
 
@@ -172,7 +172,7 @@ It does not stop and does not prompt (the CLI never prompts, [exit codes](spec-c
 
 ## Open questions
 
-**Settled by the developer on 2026-12-05: every recommendation below is accepted** (1 keep both `relink` and `--refresh`, 2 no grace period, 3 warn only, 4 root, 5 group the container recreation if cheap, 6 keep `--endpoint` and `--as`, 7 out of scope). The spec stays `proposed` until the developer approves it as a whole.
+**Settled by the developer on 2026-12-05: every recommendation below is accepted** (1 keep both `relink` and `--refresh`, 2 no grace period, 3 warn only, 4 root, 5 group the container recreation if cheap, 6 keep `--endpoint` and `--as`, 7 out of scope). The spec is approved as a whole.
 
 1. **Is `relink` worth it, or is `export-link --refresh` enough?** With `--refresh` keeping the generation, the link script of the same generation already reconciles a web VM, for an administrator who still has the folder. `relink` serves the one who has not, and the repair of a hand-added endpoint. **Recommended: keep both**, `relink` being a thin command over code the link script already has (the host, the update), but accept `--refresh` alone if the scope of rc4 must shrink.
 2. **Grace period for the old key.** `rotate-key` refuses the old key at once. A `--keep-old <duration>` (two keys in the key map until the time passes) would remove the outage between the rotation and the relink, at the price of a second secret, a timer to clean it and a rule for what a restart does. **Recommended: not in rc4**; the outage is documented, the administrator rotates when it is acceptable.
