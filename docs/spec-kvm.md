@@ -2,7 +2,18 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It is the sibling of the [first CloudStack integration](spec-cloudstack-api.md) (PR 39, not yet on this branch): the same model, with a Linux machine running KVM and libvirt in place of the ACS API. **Decision (developer, 2026-12-05):** `easy-cs-ai kvm …` is run **on the hypervisor**; it creates the VMs of a configuration there, then runs the phase 1 and phase 2 scripts in them. The command is named `kvm` and **delivers the scripts through [`easy-cs-ai deliver`](spec-cloudstack-api.md#the-deliver-command)**, the command shared with the CloudStack integration (decisions 3 and 5 of that spec). Everything else in this document is a **proposal** to approve. The work is done on the branch `kvm-v1`, the target of the pull requests of this subject, so that rc4 is not disturbed.
+**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It is the sibling of the [first CloudStack integration](spec-cloudstack-api.md) (PR 39, not yet on this branch): the same model, with a Linux machine running KVM and libvirt in place of the ACS API. **Decision (developer, 2026-12-05):** `easy-cs-ai kvm …` is run **on the hypervisor**; it creates the VMs of a configuration there, then runs the phase 1 and phase 2 scripts in them. The command is named `kvm` and **delivers the scripts through [`easy-cs-ai deliver`](spec-cloudstack-api.md#the-deliver-command)**, the command shared with the CloudStack integration (decisions 3 and 5 of that spec). The other decisions are in [decisions](#decisions); what is not settled is in [open questions](#open-questions). The work is done on the branch `kvm-v1`, the target of the pull requests of this subject, so that rc4 is not disturbed.
+
+## Decisions
+
+Settled with the developer on 2026-12-05 (the specification as a whole still waits for approval before any code):
+
+1. **Network: an existing libvirt network only.** The command creates none in this version.
+2. **`destroy` deletes the disks and seeds** of the marked domains after a listing and a confirmation; `--keep-disks` leaves them.
+3. **`autostart` is on by default**, `autostart: false` in the target turns it off.
+4. **One copy of the code, in the package.** The creation of VMs lives in `install_scripts/lib/` and `tests/integration/vm.sh` calls it, in a step after the first one (the first change does not touch `vm.sh`).
+5. **Sizes: `defaults` and overrides, plus `--size-from-plan`**, an option that fills the VMs the target gives no size for from the sizing of `plan` ([below](#the-target-file)).
+6. **Addresses only** in the first version: the VMs reach one another by the addresses libvirt reports, no DNS names.
 
 ## Purpose
 
@@ -34,8 +45,8 @@ It reuses what the project already does for its own tests: [`tests/integration/v
 ## Commands
 
 ```text
-easy-cs-ai kvm plan    <config> --target <target-file> [--output <dir>]
-easy-cs-ai kvm apply   <config> --target <target-file> [--output <dir>] [--yes] [--create-only] [--only <vm>]...
+easy-cs-ai kvm plan    <config> --target <target-file> [--output <dir>] [--size-from-plan]
+easy-cs-ai kvm apply   <config> --target <target-file> [--output <dir>] [--yes] [--create-only] [--only <vm>]... [--size-from-plan]
 easy-cs-ai kvm status  <config> --target <target-file>
 easy-cs-ai kvm destroy <config> --target <target-file> [--keep-disks] [--yes]
 ```
@@ -79,7 +90,7 @@ JSON, `schema_version` 1, written by hand and kept next to the configuration. It
 - `network`: the name of an **existing** libvirt network that the VMs join (NAT, bridged or isolated, as the administrator made it). All the VMs of a topology are on it, so that they reach one another (the web VM reaches the engine VM on the HTTPS port of its proxy, [next step 3](spec-multi-vm.md#next-steps)). The command creates **no network** in this version.
 - `pool`: the libvirt storage pool for the disks and the seeds (a directory pool, `default` by default).
 - `image`: see [the image](#the-image). `ssh.user` is the user the image's cloud-init creates (`ubuntu`, `debian`); `ssh.identity_file` is **a path** to a private key whose `.pub` goes in the seed, never its content. The command does not generate keys.
-- `vms.<name>`: one entry per VM of the configuration (**a missing entry is an error, an unknown one a warning**), its fields override `defaults`. Sizes are `vcpus`, `memory_mb`, `disk_gb` (the virtual size of the root disk, which holds the system, the components and the models). A VM that needs more than the hypervisor has is said in the plan, never worked around.
+- `vms.<name>`: one entry per VM of the configuration (**a missing entry is an error, an unknown one a warning**), its fields override `defaults`. **`--size-from-plan`** (on `plan` and `apply`, [decision 5](#decisions)) gives a VM that has no size of its own, in its entry or in `defaults`, the sizing of [`plan`](spec-model-fit.md) for its models; it needs llmfit and says so (exit 4) when it is absent, and the sizes it picks are printed in the plan as estimates, never as measurements. A size written in the target always wins. Sizes are `vcpus`, `memory_mb`, `disk_gb` (the virtual size of the root disk, which holds the system, the components and the models). A VM that needs more than the hypervisor has is said in the plan, never worked around.
 - `autostart` (default `true`): whether the domain starts again when the hypervisor does. A local AI is a service, and a stack that stays down after a reboot is the first thing an administrator would hit.
 - **No credential in this file.** There is none to give: libvirt is reached as the user running the command.
 
@@ -143,9 +154,8 @@ The same rules as the CloudStack tags: no secret, a new generation has another i
 ## Not in this version
 
 - **A remote hypervisor** (`qemu+ssh://`): the command is run on the machine that hosts the VMs. A remote libvirt would mean the VMs' network is not the administrator's, which is the bastion problem again.
-- **Creating the network**, DHCP reservations, firewall rules on the hypervisor: the network is the administrator's, named in the target.
+- **Creating the network** ([decision 1](#decisions)), DHCP reservations, firewall rules on the hypervisor: the network is the administrator's, named in the target.
 - **GPU passthrough.** `vm.sh` can hand PCI devices to a VM (`ECSAI_VM_GPU`) for the vLLM scenario, but the project has not run a GPU stack in a VM of a topology; the target has no `gpu` field yet. A later step.
-- **Sizing from `plan`.** The sizes are the administrator's; the command warns when they are too small, it does not choose them.
 - **Changing a VM that exists** other than by a new generation of scripts run again: `apply` never resizes or recreates a VM.
 - **Several hypervisors in one topology**, and clusters (oVirt, Proxmox, OpenStack): one hypervisor, one libvirt.
 - **Reading inside the VMs** (status of the stack, models served, use): the [status document](spec-cloudstack.md#the-status-document).
@@ -153,7 +163,7 @@ The same rules as the CloudStack tags: no secret, a new generation has another i
 
 ## Later steps
 
-In this order, each a change of its own, after the first real run: (1) fixed addresses (a DHCP reservation in the network of the target, with the name to address mapping the link file's certificate relies on); (2) GPU passthrough, from the work of `vm.sh`; (3) a network created by the command when the target asks for one; (4) a remote hypervisor, through a bastion in `deliver`; (5) `multi-vm.sh` and the lifecycle scenarios run through `kvm apply`.
+In this order, each a change of its own, after the first real run: (0) `vm.sh` calling the library of the package ([decision 4](#decisions)); (1) fixed addresses (a DHCP reservation in the network of the target); (2) GPU passthrough, from the work of `vm.sh`; (3) a network created by the command when the target asks for one; (4) a remote hypervisor, through a bastion in `deliver`; (5) `multi-vm.sh` and the lifecycle scenarios run through `kvm apply`.
 
 ## To verify on a real hypervisor
 
@@ -169,10 +179,6 @@ In this order, each can change the design:
 
 ## Open questions
 
-- **Network**: use an existing network only, as proposed, or create a NAT one of its own when the target says so (as `vm.sh` does, with its numbered `192.168.15x.0/24` and its restart problem)?
-- **Disks of `destroy`**: deleting them by default and `--keep-disks` to keep them, as proposed, or the CloudStack way (kept unless `--delete-data-disks`)? The root disk is the data here, which is why the default differs.
-- **Autostart on by default**: acceptable, or off until the administrator asks?
-- **Where the code is shared with `vm.sh`**: the test tool and the command do the same thing (image, seed, `virt-install`). The command lives in the package (`install_scripts/lib/`), and `vm.sh` could call it instead of keeping its own copy; or the two stay apart so that a change of the test tool cannot break the product. To decide before the code.
-- **Sizes**: `defaults` plus overrides as proposed, or a `--size-from-plan` that fills the VMs from the sizing of `plan` when the target gives none?
+- **`--size-from-plan` details**: which quantisation and margin of `plan` it takes (the recommended one, with its estimated margin), and the vCPU count, which `plan` gives only when the `h` order of the generator does.
+- **DNS names** of the VMs (libvirt's dnsmasq resolves them on a NAT network) as an alternative to addresses, with the certificate's names, to look at after the first real run.
 - **A hosts document of `kvm`** is built like the CloudStack one; whether `kvm` and `cloudstack` share the code that turns a target's `ssh` and addresses into it, or only `deliver`'s input format, is settled when `deliver` is written.
-- **The VMs' DNS names**: libvirt's dnsmasq resolves the domain names on a NAT network, which would let the link script use `<topology>-<vm>` instead of an address; whether the certificate's names should then include them.
