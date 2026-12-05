@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted (option **C**, approved by the developer, 2026-12-05), **implemented** for `ollama`, `vllm`, `nginx`, `librechat` and `llmfit` (`options_reset_begin` / `options_reset_end` in `install_scripts/lib/common.sh`, tests in each `*.bats`). Not implemented from the list at the end: the `warnings` entry of `--json` (the install actions of the scripts print no JSON document, only the `WARN` lines on stderr), the `lifecycle.sh` scenario change, and the `CLI --dry-run` printing of the warnings (the CLI plans an install without running the script; the script's own `--dry-run` prints them). See [TODO](../TODO.md#maintenance-by-hand-gaps).
+**Status:** accepted (option **C**, approved by the developer, 2026-12-05), **implemented** for `ollama`, `vllm`, `nginx`, `librechat` and `llmfit` (`options_reset_begin` / `options_reset_end` in `install_scripts/lib/common.sh`, tests in each `*.bats`). The `warnings` entry of `--json` (`option_reset`, in the result document of the CLI, [spec](spec-capabilities.md#result-of-the-changing-commands)) and the warnings shown by `easy-cs-ai --dry-run install` are implemented too. Not implemented from the list at the end: the `lifecycle.sh` scenario change. See [TODO](../TODO.md#maintenance-by-hand-gaps).
 
 ## Question
 

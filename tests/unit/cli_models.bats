@@ -383,3 +383,28 @@ write_link_file() { # <file name> <model> <endpoint> <web vm>
     [[ "$stderr" == *"a-eng-m1"* ]]
     [[ "$stderr" != *"a-eng-m2"* ]]
 }
+
+@test "remove --json carries the warning of the endpoints of other VMs in warnings; none without a link file" {
+    cli add m1
+    cli --json remove m1
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '.warnings' <<<"$output")" = "[]" ]
+    cli add m1
+    write_link_file link-a.json m1 a-eng-m1 w
+    cli --json remove m1
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.ok' <<<"$output")" = true ]
+    [ "$(jq -c '.warnings' <<<"$output")" = '[{"code":"model_linked_elsewhere","engine":"eng","model":"m1","endpoints":[{"endpoint":"a-eng-m1","vm":"w","component":"librechat"}]}]' ]
+    [[ "$stderr" == *"[WARN] m1 is shown by other VMs"* ]]
+    [ "$(jq '.models | length' "$STATE/eng.json")" -eq 0 ]
+}
+
+@test "remove --dry-run --json carries the warning too" {
+    cli add m1
+    write_link_file link-a.json m1 a-eng-m1 w
+    cli --dry-run --json remove m1
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.dry_run' <<<"$output")" = true ]
+    [ "$(jq -r '.warnings[0].code' <<<"$output")" = model_linked_elsewhere ]
+    [ "$(jq '.models | length' "$STATE/eng.json")" -eq 1 ]
+}

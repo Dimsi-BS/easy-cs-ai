@@ -148,7 +148,7 @@ Today `remove` unlinks the chat interface and the proxy **of this VM** and says 
        Link the model elsewhere first, or unlink it there: easy-cs-ai component chat-interface librechat remove-endpoint a-ollama-llama3.2-3b
 ```
 
-It does not stop and does not prompt (the CLI never prompts, [exit codes](spec-cli.md#exit-codes) unchanged), and is absent from `--json` except as a `warnings` entry (`model_linked_elsewhere`, with the `endpoints`). A model absent from the link file gets no warning. The file may be stale (written before the link was configured): the warning says what the file knows. Tests: bats (`cli_models.bats`): the warning with a link file naming the model, none without a file or for another model, the exit code and the removal unchanged.
+It does not stop and does not prompt (the CLI never prompts, [exit codes](spec-cli.md#exit-codes) unchanged), and, with `--json`, is a `warnings` entry of the result document (`model_linked_elsewhere`, with the `engine`, the `model` and the `endpoints`; [spec](spec-capabilities.md#result-of-the-changing-commands)). `remove --json` already printed that document (its `steps`), so no new document is added. A model absent from the link file gets no warning. The file may be stale (written before the link was configured): the warning says what the file knows. Tests: bats (`cli_models.bats`): the warning with a link file naming the model, none without a file or for another model, the exit code and the removal unchanged.
 
 ## Open questions
 
