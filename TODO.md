@@ -57,6 +57,13 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 - [ ] **What a failed script prints** (the journal, run the same script again, [spec](docs/spec-multi-vm.md#when-a-script-fails)): unit-tested with fake components, never seen on a VM after a real failure; [docs/several-vms.md](docs/several-vms.md) says the same.
 - [ ] **The scenario of several VMs** ([tests](tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh)): written, to be run.
 
+## Delivery shared by the CloudStack and KVM integrations
+
+Specification only, nothing written ([spec: deliver](docs/spec-deliver.md)). Pull requests of this subject target the branch `kvm-cloudstack-common`, not `main`; `cloudstack-v1` and `kvm-v1` take it from there.
+
+- [ ] **Approve the spec** with the developer (what stays open: who builds the hosts document, the fingerprint option, where the skeleton of the integration commands is written) before any code ([AGENTS.md](AGENTS.md)).
+- [ ] **`easy-cs-ai deliver`**: hosts document, wait for SSH, phase 1 in parallel, phase 2 with the link files, `--json` result; unit tests with a fake `ssh` and `scp`, then `multi-vm.sh` through a hosts document.
+
 ## Apache CloudStack integration
 
 Specification only, nothing written ([spec: CloudStack](docs/spec-cloudstack.md)). The format of version 2 it needs is implemented.
