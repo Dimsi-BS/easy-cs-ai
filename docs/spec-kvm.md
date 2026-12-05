@@ -14,6 +14,7 @@ Settled with the developer on 2026-12-05 (the specification as a whole still wai
 4. **One copy of the code, in the package.** The creation of VMs lives in `install_scripts/lib/` and `tests/integration/vm.sh` calls it, in a step after the first one (the first change does not touch `vm.sh`).
 5. **Sizes: `defaults` and overrides, plus `--size-from-plan`**, an option that fills the VMs the target gives no size for from the sizing of `plan` ([below](#the-target-file)).
 6. **Addresses only** in the first version: the VMs reach one another by the addresses libvirt reports, no DNS names.
+7. **`--size-from-plan` takes the recommended quantisation of `plan` with its estimated margin** (settled 2026-12-05): memory and disk always; the vCPU count only when `plan` gives one (the `h` order of the generator), otherwise the value of `defaults`, or 4.
 
 ## Purpose
 
@@ -168,6 +169,5 @@ In this order, each can change the design:
 
 ## Open questions
 
-- **`--size-from-plan` details**: which quantisation and margin of `plan` it takes (the recommended one, with its estimated margin), and the vCPU count, which `plan` gives only when the `h` order of the generator does.
 - **DNS names** of the VMs (libvirt's dnsmasq resolves them on a NAT network) as an alternative to addresses, with the certificate's names, to look at after the first real run.
-- **The hosts document of `kvm`** is built from `ssh` of the target and the addresses libvirt gives, in the [shape `deliver` reads](spec-deliver.md#the-hosts-document); whether `kvm` and `cloudstack` share the code that builds it or only that format is an [open question of `deliver`](spec-deliver.md#open-questions).
+- **The hosts document of `kvm`** is built from `ssh` of the target and the addresses libvirt gives, in the [shape `deliver` reads](spec-deliver.md#the-hosts-document); only the format is shared with CloudStack ([decision 6 of spec: deliver](spec-deliver.md#decisions)).
