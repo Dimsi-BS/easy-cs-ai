@@ -55,7 +55,7 @@ curl -k -H "Authorization: Bearer $KEY" "https://$(hostname)/ollama-llama3.2-3b/
 
 **4. Remove everything**: `sudo easy-cs-ai uninstall --all` (add `--purge` to delete the data too: models, databases, accounts).
 
-For a fleet of VMs, `easy-cs-ai config new` asks a few questions and writes the [configuration file](docs/spec-config.md), and `easy-cs-ai script <file>` turns it into a post-install script that installs the package and the chosen stack on a new VM. All commands are in [docs/cli-commands](docs/cli-commands.md).
+For a fleet of VMs, `easy-cs-ai config new` asks a few questions and writes the [configuration file](docs/spec-config.md), and `easy-cs-ai script <file>` turns it into a post-install script that installs the package and the chosen stack on a new VM. For a stack spread over several VMs (an engine VM and a web VM, say), [docs/several-vms](docs/several-vms.md) goes from `config new` to the install scripts and the link scripts, in the order the administrator does it. All commands are in [docs/cli-commands](docs/cli-commands.md).
 
 An AI agent with a shell can drive all of this for you: `easy-cs-ai guide` tells it how, `easy-cs-ai catalog --json`, `host --json` and `config validate <file> --json` give it what it needs, and `--json` always means one JSON document on stdout for programs, the human output otherwise (see [the journey](docs/spec-journey.md) and [renderings](docs/spec-rendering.md)).
 
