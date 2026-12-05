@@ -62,7 +62,7 @@ Options:
   --db-port <n>              loopback port of the database, FerretDB (default $DEFAULT_DB_PORT, EASY_CS_AI_LIBRECHAT_DB_PORT)
   --allow-registration <b>   true (default) or false: may anyone create an account
   --version <x.y.z>          LibreChat version (default $DEFAULT_VERSION, EASY_CS_AI_LIBRECHAT_VERSION)
-  --model <model>            add-endpoint: the model the endpoint serves (else the engine's list is fetched)
+  --model <model>            add-endpoint: the model the endpoint serves (without it, LibreChat asks the engine for its models at its start: a model installed later shows after the next restart of the api container)
   --api-key-file <path>      add-endpoint: the API key the endpoint expects (mode 0600, or - for stdin), kept as a secret
   --ca-file <path>           add-endpoint: the certificate (or CA) the endpoint is verified against, for a self-signed or private-CA proxy
   --created-by <who>         add-endpoint: mark the endpoint as created by <who> (lowercase letters, digits, -), for list-endpoints
@@ -273,7 +273,7 @@ describe() {
         actions: ($actions | split(" ")),
         action_options: {
           "add-endpoint": [
-            { name: "model", type: "string", description: "The model the endpoint serves; without it the list of the engine is fetched" },
+            { name: "model", type: "string", description: "The model the endpoint serves; without it LibreChat asks the engine for its models at its start (a model installed later shows after the next restart of the api container)" },
             { name: "api-key-file", type: "string", description: "The API key the endpoint expects: a file of mode 0600 or stricter, or - for stdin, never on the command line" },
             { name: "ca-file", type: "string", description: "PEM certificate (or CA) the endpoint is verified against, for a proxy with a self-signed or private-CA certificate" },
             { name: "created-by", type: "string", description: "Marks the endpoint as created by this caller (lowercase letters, digits and -), which list-endpoints reports; an endpoint added without it is never marked" }

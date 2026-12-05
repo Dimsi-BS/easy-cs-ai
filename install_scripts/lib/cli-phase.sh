@@ -3,7 +3,7 @@
 # "Follow-up scripts"). Sourced by package/bin/easy-cs-ai after cli-ai.sh; CLI_SELF is the dispatcher.
 #
 #   easy-cs-ai run-phase install <bundle>
-#   easy-cs-ai run-phase link <bundle> [--host <engine-vm>=<host>]... [--remove-link-files] <link-file>...
+#   easy-cs-ai run-phase link <bundle> [--host <engine-vm>=<host>]... [--prune] [--keep-link-files] <link-file>...
 #
 # The bundle is a JSON file the generated script writes (mode 0600): no secret, no address. The phases are
 # sequences of other commands (apply, component ... export-link, component ... add-endpoint), each of which
@@ -137,7 +137,7 @@ phase_prune() {
 }
 
 phase_link() {
-    local bundle_path="" arg doc vm gen remove=0 prune=0 files=() hosts=() f json mode
+    local bundle_path="" arg doc vm gen keep=0 prune=0 files=() hosts=() f json mode
     while [[ $# -gt 0 ]]; do
         arg="$1"
         shift
@@ -147,7 +147,7 @@ phase_link() {
             hosts+=("$1")
             shift
             ;;
-        --remove-link-files) remove=1 ;;
+        --keep-link-files) keep=1 ;;
         --prune) prune=1 ;;
         -*) fail "$EXIT_USAGE" "unknown option: $arg" ;;
         *)
@@ -272,16 +272,78 @@ phase_link() {
     ((!DRY)) || return 0
     log_info "linked $linked model(s)"
     if ((problems || missing)); then
+        log_info "link files kept: run the script again after fixing the above"
         fail "$EXIT_PRECONDITION" "not everything is linked: $missing model(s) left, see the messages above"
     fi
-    ((failed == 0)) || fail "$EXIT_ERROR" "$failed endpoint(s) could not be created"
-    phase_prune "$doc" "$prune" || return $?
-    if ((remove)); then
-        for f in "${files[@]}"; do rm -f "$f"; done
-        log_info "the link files are removed"
-    else
-        log_info "the link files hold the API key of the engine VM: delete them once you no longer need them"
+    if ((failed)); then
+        log_info "link files kept: run the script again after fixing the above"
+        fail "$EXIT_ERROR" "$failed endpoint(s) could not be created"
     fi
+    local prc=0
+    phase_prune "$doc" "$prune" || prc=$?
+    if ((prc)); then
+        log_info "link files kept: run the script again after fixing the above"
+        return "$prc"
+    fi
+    if ((keep)); then
+        log_info "link files kept: they hold the API key of the engine VM, delete them once you no longer need them"
+    else
+        local left=0
+        for f in "${files[@]}"; do
+            rm -f -- "$f" 2>/dev/null || true
+            if [[ -e "$f" ]]; then
+                log_warn "could not remove the link file $f: delete it by hand, it holds the API key of the engine VM"
+                left=1
+            fi
+        done
+        ((left)) || log_info "link files removed (their keys are kept as secrets of the chat interface: uninstall --purge removes them)"
+    fi
+}
+
+# phase_link_script <vm>: the name of the link script of a VM, for the messages.
+phase_link_script() { printf 'easy-cs-ai-2-link-%s.sh' "$1"; }
+
+# phase_failure_hint <phase> <exit-code> <args…>: after a phase failed, say what to do
+# (docs/spec-multi-vm.md#when-a-script-fails): where to look, and that the same script is run again.
+# Nothing is printed when the bundle cannot be read: the call itself was wrong, not the run.
+phase_failure_hint() {
+    local phase="$1" rc="$2" bundle="" arg doc vm script cmd
+    shift 2
+    while [[ $# -gt 0 ]]; do
+        arg="$1"
+        shift
+        case "$arg" in
+        --host) shift ;;
+        -*) ;;
+        *) bundle="$arg"; break ;;
+        esac
+    done
+    [[ -n "$bundle" ]] || return 0
+    doc="$( (phase_bundle "$phase" "$bundle") 2>/dev/null)" || return 0
+    vm="$(jq -r '.vm // empty' <<<"$doc")"
+    if [[ "$phase" == install ]]; then
+        script="$(phase_install_script "$vm")"
+        cmd="sudo ./$script"
+    else
+        script="$(phase_link_script "$vm")"
+        cmd="sudo ./$script <link-file>..."
+    fi
+    log_error "$script failed (exit $rc)."
+    {
+        printf 'What to do:\n'
+        printf '  - What failed is in the messages above. Every action that changed the VM is also in the journal: journalctl -t easy-cs-ai\n'
+        printf '  - Fix the cause, then run the same script again as root:\n      %s\n' "$cmd"
+        printf '    The scripts are idempotent: what is done is kept and only what is missing is done. Nothing has to be removed first.\n'
+    } >&2
+}
+
+# phase_run <phase> <args…>: the phase in a subshell (its failures exit), then the hint when it failed.
+phase_run() {
+    local phase="$1" rc=0
+    shift
+    ("phase_$phase" "$@") || rc=$?
+    ((rc == 0 || DRY)) || phase_failure_hint "$phase" "$rc" "$@"
+    return "$rc"
 }
 
 cmd_run_phase() {
@@ -289,8 +351,7 @@ cmd_run_phase() {
     local phase="${1:-}"
     [[ $# -eq 0 ]] || shift
     case "$phase" in
-    install) phase_install "$@" ;;
-    link) phase_link "$@" ;;
+    install | link) phase_run "$phase" "$@" ;;
     "") fail "$EXIT_USAGE" "run-phase needs a phase" "easy-cs-ai run-phase install|link <bundle>" ;;
     *) fail "$EXIT_USAGE" "unknown phase '$phase'" "phases: install, link" ;;
     esac

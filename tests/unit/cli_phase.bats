@@ -188,6 +188,45 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
     [ -f "$STATE/eng.json" ]
 }
 
+@test "a failed phase says where to look and to run the same script again, with its name and its exit code" {
+    install_bundle
+    FAKE_FAIL="eng-install" cli run-phase install "$BUNDLE"
+    [ "$status" -ne 0 ]
+    [[ "$stderr" == *"easy-cs-ai-1-install-gpu.sh failed (exit $status)."* ]]
+    [[ "$stderr" == *"journalctl -t easy-cs-ai"* ]]
+    [[ "$stderr" == *"sudo ./easy-cs-ai-1-install-gpu.sh"* && "$stderr" == *"idempotent"* ]]
+    FAKE_FAIL="prox-export-link" cli run-phase install "$BUNDLE"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"link file is NOT written"* && "$stderr" == *"sudo ./easy-cs-ai-1-install-gpu.sh"* ]]
+    link_bundle
+    link_file
+    install_chat
+    FAKE_FAIL="chat-add-endpoint" REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"easy-cs-ai-2-link-web.sh failed (exit 1)."* ]]
+    [[ "$stderr" == *"sudo ./easy-cs-ai-2-link-web.sh <link-file>..."* ]]
+    link_file easy-cs-ai-20261101-000000
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
+    [ "$status" -eq 4 ]
+    [[ "$stderr" == *"easy-cs-ai-1-install-gpu.sh of "* && "$stderr" == *"sudo ./easy-cs-ai-2-link-web.sh <link-file>..."* ]]
+}
+
+@test "the hint of a failure is not printed on success, with --dry-run or for a call that is wrong" {
+    install_bundle
+    cli run-phase install "$BUNDLE"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" != *"What to do"* ]]
+    cli run-phase install "$BUNDLE" --dry-run
+    [[ "$stderr" != *"What to do"* ]]
+    cli run-phase install "$BATS_TEST_TMPDIR/absent.json"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" != *"What to do"* ]]
+    echo '{"schema_version":1,"phase":"link"}' >"$BUNDLE.2"
+    cli run-phase install "$BUNDLE.2"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" != *"What to do"* ]]
+}
+
 @test "install: a re-run converges and writes the file again" {
     install_bundle
     cli run-phase install "$BUNDLE"
@@ -223,6 +262,7 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
     install_chat
     REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
     [ "$status" -eq 0 ]
+    [[ "$stderr" == *"link files removed"* ]]
     grep -q "^chat add-endpoint web-eng-m1 https://gpu.example.org/eng-m1/v1 --model m1 --api-key-file .* --ca-file " "$CALLS"
     grep -q "^key=secret-key-0123456789$" "$CALLS"
     grep -q "^keymode=600$" "$CALLS"
@@ -230,7 +270,8 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
     # the key is never on a command line, in the output or left in a file
     run ! grep -q "add-endpoint.*secret-key" "$CALLS"
     [[ "$output$stderr" != *"secret-key-0123456789"* ]]
-    [ -f "$LINKFILE" ]
+    # the copy of the link file is removed at the end of a run that succeeded
+    [ ! -e "$LINKFILE" ]
 }
 
 @test "link picks the first name of the certificate that answers, and --host overrides it" {
@@ -241,7 +282,9 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
     [ "$status" -eq 0 ]
     grep -q "add-endpoint web-eng-m1 https://10.0.0.5/eng-m1/v1" "$CALLS"
     : >"$CALLS"
-    cli run-phase link "$BUNDLE" --host gpu=gpu.example.org "$LINKFILE"
+    link_file
+    # no host answers (no DNS, nothing reachable): --host gives the address and is not probed
+    REACH="" cli run-phase link "$BUNDLE" --host gpu=gpu.example.org --keep-link-files "$LINKFILE"
     [ "$status" -eq 0 ]
     grep -q "add-endpoint web-eng-m1 https://gpu.example.org/eng-m1/v1" "$CALLS"
 }
@@ -331,15 +374,87 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
     [ "$status" -eq 1 ]
 }
 
-@test "link --remove-link-files deletes the files once everything is linked, and only then" {
+@test "link removes the copies of the link files at the end of a run of exit 0 only" {
     link_bundle
     link_file
     install_chat
-    FAKE_FAIL="chat-add-endpoint" REACH="gpu.example.org" cli run-phase link "$BUNDLE" --remove-link-files "$LINKFILE"
+    FAKE_FAIL="chat-add-endpoint" REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
+    [ "$status" -eq 1 ]
     [ -f "$LINKFILE" ]
-    REACH="gpu.example.org" cli run-phase link "$BUNDLE" --remove-link-files "$LINKFILE"
+    [[ "$stderr" == *"link files kept: run the script again"* ]]
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
     [ "$status" -eq 0 ]
     [ ! -e "$LINKFILE" ]
+}
+
+@test "link --keep-link-files keeps the copies and says they hold the key" {
+    link_bundle
+    link_file
+    install_chat
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" --keep-link-files "$LINKFILE"
+    [ "$status" -eq 0 ]
+    [ -f "$LINKFILE" ]
+    [ "$(stat -c %a "$LINKFILE")" = 600 ]
+    [[ "$stderr" == *"link files kept: they hold the API key"* ]]
+    [[ "$output$stderr" != *"secret-key-0123456789"* ]]
+}
+
+@test "link keeps the copies when a precondition is not met, a host is missing or --dry-run" {
+    link_bundle
+    link_file
+    install_chat
+    REACH="" cli run-phase link "$BUNDLE" "$LINKFILE"
+    [ "$status" -eq 4 ]
+    [ -f "$LINKFILE" ]
+    link_file other-generation
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
+    [ "$status" -eq 4 ]
+    [ -f "$LINKFILE" ]
+    link_file
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" --dry-run "$LINKFILE"
+    [ "$status" -eq 0 ]
+    [ -f "$LINKFILE" ]
+}
+
+@test "link keeps the copies when --prune fails" {
+    link_bundle
+    link_file
+    install_chat
+    printf 'web-eng-old link-script\n' >"$CALLS.eps"
+    FAKE_FAIL="chat-remove-endpoint" REACH="gpu.example.org" cli run-phase link "$BUNDLE" --prune "$LINKFILE"
+    [ "$status" -eq 1 ]
+    [ -f "$LINKFILE" ]
+}
+
+@test "link: a copy that cannot be removed is a warning and the run stays exit 0" {
+    [ "$(id -u)" -ne 0 ] || skip "root can remove files of a read-only folder"
+    link_bundle
+    link_file
+    install_chat
+    dir="$BATS_TEST_TMPDIR/ro"
+    mkdir "$dir"
+    cp "$LINKFILE" "$dir/link.json"
+    chmod 600 "$dir/link.json"
+    chmod 500 "$dir"
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$dir/link.json"
+    chmod 700 "$dir"
+    [ "$status" -eq 0 ]
+    [ -f "$dir/link.json" ]
+    [[ "$stderr" == *"could not remove the link file"* ]]
+}
+
+@test "link: --remove-link-files of the first scripts is an unknown option, and a too open file is exit 2 (nothing removed)" {
+    link_bundle
+    link_file
+    install_chat
+    cli run-phase link "$BUNDLE" --remove-link-files "$LINKFILE"
+    [ "$status" -eq 2 ]
+    [ -f "$LINKFILE" ]
+    chmod 644 "$LINKFILE"
+    REACH="gpu.example.org" cli run-phase link "$BUNDLE" "$LINKFILE"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"chmod 600"* ]]
+    [ -f "$LINKFILE" ]
 }
 
 @test "link of a lone engine VM with no name finds its file" {
@@ -365,6 +480,7 @@ hand-made
     [[ "$stderr" == *"web-eng-old was created by a link script"*"--prune"* ]]
     [[ "$stderr" != *"hand-made"* && "$stderr" != *"web-eng-m1 was created"* ]]
     run ! grep -q "remove-endpoint" "$CALLS"
+    link_file
     REACH="gpu.example.org" cli run-phase link "$BUNDLE" --prune "$LINKFILE"
     [ "$status" -eq 0 ]
     grep -q "^chat remove-endpoint web-eng-old$" "$CALLS"

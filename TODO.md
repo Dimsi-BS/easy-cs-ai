@@ -23,14 +23,31 @@ The format of version 2 is implemented. The format allows more than the validati
 
 Unit-tested with fake components, and run for real by `tests/integration/multi-vm.sh` on three libvirt VMs (Ubuntu 24.04, 2026-12-04, 76 checks; the other scenarios were not run again for this change) ([spec: several VMs](docs/spec-multi-vm.md#follow-up-scripts), [decision](docs/decision-vm-generator.md)): `proxy nginx export-link`, `run-phase install|link`, a folder per generation (`easy-cs-ai-<date-time>/`) holding `easy-cs-ai-1-install-<vm>.sh` for every VM and `easy-cs-ai-2-link-<vm>.sh` for each VM that shows a model of another VM. What is left:
 
- [ ] **Open questions** to settle with the first real use: how the link file travels between VMs, which address the URL uses, the path and lifetime of the file, the size of the user-data ([spec: several VMs](docs/spec-multi-vm.md#open-questions)).
+ [ ] **Open questions** to settle with the first real use: which address the URL uses after the install (the re-run that renews the certificate, an address that changes), the stale link file ([spec: several VMs](docs/spec-multi-vm.md#open-questions)). How the file travels and the size of the user-data are closed as out of scope of rc4.
 
 ## Release candidate 4
 
-The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). Two specifications to write and get approved before any code:
+The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). One specification to get approved before any code (the other one, the copy of the link file, is approved):
 
-- [ ] **The copy of the link file removed by the link script** at the end of a run, unless the administrator asks to keep it ([rc4](docs/rc4.md#specifications-to-write-first)): changes the behaviour of the follow-up scripts above.
-- [ ] **The update of a package on a running stack**: scripts or `apply` run again, models, accounts and data kept. Specified in [docs/spec-update.md](docs/spec-update.md) (proposed, awaiting approval), not implemented: no downgrade by an old install script, `unchanged` / `upgraded` statuses of `apply` and the `--upgrade` option (`apply`, `script`), the `update` step of the integration scenarios.
+- [ ] **The update of a package on a running stack** is specified in [docs/spec-update.md](docs/spec-update.md) (proposed, awaiting approval). Nothing below exists yet; each item waits for the approval:
+  - [ ] **No downgrade by an old install script**: `vm_script/templates/vm-script.sh.tpl` compares the installed version with the pinned one (pre-releases ordered) and stops with exit 1 when the installed one is newer or unreadable.
+  - [ ] **`apply --upgrade`**: without it, an installed component keeps the version of its state (and `<new> available` is reported); with it, a component with no `version` in the file follows the default of the package.
+  - [ ] **`script --upgrade`**: writes `"upgrade": true` in the bundle (`schema_version` stays 1), and `run-phase install` passes it to `apply`.
+  - [ ] **`unchanged` / `reconfigured` / `upgraded` statuses** (with both versions) in the output and in `--json` of `apply` and `run-phase`, and `apply --dry-run` showing installed and available versions.
+  - [ ] **Tests**: the `bats` cases of the [spec](docs/spec-update.md#tests) (fake components, install-script template, state of the previous release) and the `update` step of `tests/integration/multi-vm.sh` and `lifecycle.sh`, run on a VM before the tag.
+  - [ ] **Documentation after the code**: the update task of [docs/maintenance.md](docs/maintenance.md), the `Status` of the spec, [docs/rc4.md](docs/rc4.md) (case of work 4) and the roadmap.
+
+## Maintenance by hand: gaps
+
+[docs/maintenance.md](docs/maintenance.md) documents what the commands do today. These are the tasks of [rc4](docs/rc4.md#4-update-and-maintenance-by-hand) that the commands do not make yet; each needs a specification before any code ([AGENTS.md](AGENTS.md)).
+
+- [ ] **Link a web VM again, with no new generation.** `run-phase link` needs a bundle that only `script` writes and refuses a link file of another generation; `add-endpoint` by hand needs the key and the certificate as two files. No command gives a web VM a new address, key or certificate of an engine VM: needed to **replace an engine VM**, to **rotate the API key** (the endpoints of other VMs keep the old key) and after a new `--server-name`.
+- [ ] **No command prints the certificate of an engine VM**: `show-key` prints the key, the certificate is only in the link file.
+- [ ] **Move a model from one engine VM to another.** `add` and `remove` act on the VM they run on: they link and unlink the chat interface of **that** VM. The endpoint of a web VM that shows the model is added and removed by hand there (`add-endpoint`, `remove-endpoint`) or by the link script of a new generation with `--prune`.
+- [ ] **No command generates a new API key**: a key is rotated by passing one with `--api-key-file` (an install again with none keeps the old one).
+- [ ] **Installing again resets the options it does not repeat** (a component installed with `--port 4000` and installed again with `--allow-registration false` goes back to its default port). Documented as a rule of the page and tested; to decide whether it is the wanted behaviour, since the other actions of the components do adopt the recorded options.
+- [ ] **The update of a package**: [specification to write](#release-candidate-4), the task of the page points to it and describes no sequence.
+- [ ] **Not tested**: the restart of the services after a change of the port or the bind of Ollama, the 401 of the old key after a rotation (both need a VM); the tasks of the page have not been run on a VM.
 
 ## Components
 
@@ -45,6 +62,7 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 - [ ] **nginx certificates `provided` and Let's Encrypt**: unit-tested, not run on a VM ([decision](docs/decision-nginx-certificates.md)); the self-signed case has been run.
 - [ ] **Debian and a GPU**: the integration runs were on Ubuntu 24.04, CPU only; `vllm-gpu.sh` is the GPU scenario, written, not run.
 - [ ] **vLLM install script**: written and unit-tested ([decision](docs/decision-vllm-install.md), still `proposed`), never run on a GPU: the scenario [`vllm-gpu.sh`](tests/integration/README.md#vllm-on-a-gpu-vllm-gpush-written-not-run) is written and not run. Still to do: the lock file of the dependencies (`install_scripts/templates/vllm/requirements-<version>.txt`), the pinned version and the Python range to check, gated Hugging Face models, the `docker` method (reserved, refused), and the options of a model (`gpu-memory-percent`, `max-model-len`) that `apply` validates but does not pass to `add-model`.
+- [ ] **What a failed script prints** (the journal, run the same script again, [spec](docs/spec-multi-vm.md#when-a-script-fails)): unit-tested with fake components, never seen on a VM after a real failure; [docs/several-vms.md](docs/several-vms.md) says the same.
 - [ ] **The scenario of several VMs** ([tests](tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh)): written, to be run.
 
 ## Apache CloudStack integration
@@ -53,5 +71,13 @@ Specification only, nothing written ([spec: CloudStack](docs/spec-cloudstack.md)
 
 - [ ] **Topology page** (define, create, monitor) as a native section of the CloudStack UI, contributed to `apache/cloudstack`.
 - [ ] **Core in Rust**, a library with no input or output, built for Linux (the CLI) and WebAssembly (the page): reopens [decision: scripting language](docs/decision-scripting-language.md), proposed for this part only.
-- [ ] **Status document of the proxy** (use of the models: in use, idle, never used; requests, errors, latency), refreshed by a timer and served by the reverse proxy ([spec](docs/spec-cloudstack.md#the-status-document)).
+- [ ] **Publish the status document of the proxy.** The generator exists (`install_scripts/lib/status-document.sh generate`, `tests/unit/status_document.bats`, [spec](docs/spec-cloudstack.md#status-document-what-is-written-and-what-is-not)); nothing yet makes a VM serve it. To do, in this order, each as its own change:
+  - **Out of rc4** ([docs/rc4.md](docs/rc4.md)): the phases 1-2 (#17) and the debian work are merged, so this can start after the rc4 tag. It edits `nginx.sh` and `templates/nginx/`: do it on its own branch, from an up-to-date `main`.
+  - **Settle the monitoring key** with the developer first (options a, b, c of the [open questions](docs/spec-cloudstack.md#open-questions)): the status path needs its own key check, and (b) is an exception to the no-secret-in-user-data rule. Specification before code ([AGENTS.md](AGENTS.md)).
+  - **Log**: in the nginx templates, `log_format easy_cs_ai_status '$msec $status $request_time $easy_cs_ai_location'`, the `map $uri` giving the first path segment, an `access_log` of the API server only (never the web site server), and a rotation keeping a little over 24 hours. The format the generator reads is in the spec.
+  - **Timer**: a `systemd` timer and oneshot unit (no daemon) running `status-document.sh generate --output <file>` every minute, installed by `nginx.sh install` and tracked for `uninstall`.
+  - **Path**: `location = /easy-cs-ai/status.json` serving the file, with the monitoring key accepted there and nowhere else, the API key refused there, and the monitoring key refused on a model path.
+  - **Browser access**: the origin option of the proxy (never a wildcard), the CORS and private-network preflight answers, on the status path only.
+  - **Tests**: the proxy side of the [definition of done](docs/spec-cloudstack.md#definition-of-done) (`EASY_CS_AI_ROOT` mode): keys, paths, no daemon, absent for a VM with no proxy.
+  - **Smaller**: `served` is the state of the engine, to become a live `list-models`; the CLI could expose the document (`status --json` is its local form).
 - [ ] **To verify against the CloudStack version targeted**: every statement about its API and UI plugin mechanism is from memory ([to verify](docs/spec-cloudstack.md#to-verify-on-cloudstack)); where a topology is saved and the monitoring key are open questions.

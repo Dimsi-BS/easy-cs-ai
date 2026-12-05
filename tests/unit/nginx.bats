@@ -159,6 +159,22 @@ nginx() { run --separate-stderr bash "$SCRIPT" "$@"; }
     [[ "$stderr" == *"16 to 128 characters"* ]]
 }
 
+@test "installing again with another key rotates it: the new key is served, the old one no longer is" {
+    printf 'old-key-0123456789abcdef
+' >"$BATS_TEST_TMPDIR/old"
+    printf 'new-key-0123456789abcdef
+' >"$BATS_TEST_TMPDIR/new"
+    chmod 600 "$BATS_TEST_TMPDIR/old" "$BATS_TEST_TMPDIR/new"
+    nginx install --server-name ai.test --api-key-file "$BATS_TEST_TMPDIR/old"
+    nginx install --server-name ai.test --api-key-file "$BATS_TEST_TMPDIR/new"
+    [ "$status" -eq 0 ]
+    grep -qF '"Bearer new-key-0123456789abcdef" 1;' "$CONF/easy-cs-ai/api-key.conf"
+    ! grep -qF 'old-key-0123456789abcdef' "$CONF/easy-cs-ai/api-key.conf"
+    nginx show-key
+    [ "$output" = "new-key-0123456789abcdef" ]
+    [ "$(stat -c %a "$CONF/easy-cs-ai/api-key.conf")" = "600" ]
+}
+
 @test "the key map has a hash bucket large enough for the longest key (nginx -t fails on a generated key otherwise)" {
     nginx install --server-name ai.test
     grep -q '^map_hash_bucket_size 256;' "$CONF/easy-cs-ai/api-key.conf"

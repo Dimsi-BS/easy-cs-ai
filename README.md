@@ -55,7 +55,7 @@ curl -k -H "Authorization: Bearer $KEY" "https://$(hostname)/ollama-llama3.2-3b/
 
 **4. Remove everything**: `sudo easy-cs-ai uninstall --all` (add `--purge` to delete the data too: models, databases, accounts).
 
-For a fleet of VMs, `easy-cs-ai config new` asks a few questions and writes the [configuration file](docs/spec-config.md), and `easy-cs-ai script <file>` turns it into a post-install script that installs the package and the chosen stack on a new VM. All commands are in [docs/cli-commands](docs/cli-commands.md).
+For a fleet of VMs, `easy-cs-ai config new` asks a few questions and writes the [configuration file](docs/spec-config.md), and `easy-cs-ai script <file>` turns it into a post-install script that installs the package and the chosen stack on a new VM. For a stack spread over several VMs (an engine VM and a web VM, say), [docs/several-vms](docs/several-vms.md) goes from `config new` to the install scripts and the link scripts, in the order the administrator does it. All commands are in [docs/cli-commands](docs/cli-commands.md).
 
 An AI agent with a shell can drive all of this for you: `easy-cs-ai guide` tells it how, `easy-cs-ai catalog --json`, `host --json` and `config validate <file> --json` give it what it needs, and `--json` always means one JSON document on stdout for programs, the human output otherwise (see [the journey](docs/spec-journey.md) and [renderings](docs/spec-rendering.md)).
 
@@ -204,4 +204,4 @@ Planned work, in dependency order:
 | VM post-install | Script generator (`config new`, `config edit`, `script`) | Written, unit-tested |
 | VM post-install | Follow-up scripts (no `easy-cs-ai` command typed on a VM) | Written, unit-tested with fake components and run on three VMs by `multi-vm.sh` ([docs/spec-multi-vm](docs/spec-multi-vm.md#follow-up-scripts)): `proxy nginx export-link`, `run-phase`, the folder per generation with the install script of each VM (phase 1) and the link script of each web VM (phase 2). Not run on VMs yet; the other scenarios were not run again |
 | CloudStack      | Topology page (define, create, monitor) | Specified ([docs/spec-cloudstack](docs/spec-cloudstack.md)), not started; depends on the models of the format of version 2 (a model names its engine and its chat interface) and the editor of [several VMs](docs/spec-multi-vm.md) (proposed) |
-| CloudStack      | Status document of the proxy (use of the models) | Specified, not started |
+| CloudStack      | Status document of the proxy (use of the models) | Generation written and unit-tested (`install_scripts/lib/status-document.sh`: components, models with their use counted from the access log, endpoints, certificate, system); publication by the proxy (access log format, timer, status path, monitoring key, origin) specified, not written |
