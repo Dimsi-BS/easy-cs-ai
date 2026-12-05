@@ -725,8 +725,38 @@ record_state() {
     state_write "$NAME" "$json"
 }
 
+# warn_stale_link_files <key> <path>...: a link file of this VM (written by an earlier export-link) that no
+# longer says what this install made: another server name, certificate or key. Only a warning: the install
+# does not write the secret files it did not write before (docs/spec-maintenance-commands.md, section 3).
+warn_stale_link_files() {
+    local key="$1" path file changed cert
+    shift
+    cert="$(cat "$(root_path "$(cert_path)")" 2>/dev/null || true)"
+    for path in "$@"; do
+        [[ -n "$path" ]] || continue
+        file="$(root_path "$path")"
+        [[ -f "$file" ]] || continue
+        changed=()
+        [[ "$(jq -r '.proxy.server_name // empty' "$file" 2>/dev/null)" == "$SERVER_NAME" ]] || changed+=("the server name")
+        [[ "$(jq -r '.proxy.certificate // empty' "$file" 2>/dev/null)" == "$cert" ]] || changed+=("the certificate")
+        [[ "$(jq -r '.api_key // empty' "$file" 2>/dev/null)" == "$key" ]] || changed+=("the API key")
+        ((${#changed[@]} > 0)) || continue
+        log_warn "the link file $path is out of date: $(join_words "${changed[@]}") of this proxy changed since it was written."             "Run 'easy-cs-ai component proxy nginx export-link --refresh', copy the file to the VMs that show the models of this one, then run 'easy-cs-ai relink' (or the link script) there: until then they use the old values."
+    done
+}
+
+# join_words <a> <b> <c>: "a, b and c".
+join_words() {
+    local out="" i n=$#
+    for ((i = 1; i <= n; i++)); do
+        if ((i == 1)); then out="${!i}"; elif ((i == n)); then out+=" and ${!i}"; else out+=", ${!i}"; fi
+    done
+    printf '%s' "$out"
+}
+
 do_install() {
-    local key rc=0
+    local key rc=0 prior_links
+    prior_links="$(link_files 2>/dev/null || true)"
     pending_begin "$TYPE" "$NAME"
     # `|| exit`: this runs under `||` in run_logged, where set -e is off.
     key="$(resolve_api_key)" || exit "$?"
@@ -773,6 +803,8 @@ do_install() {
         defaults_set "$TYPE" "$NAME"
     fi
     pending_remove "$NAME"
+    # shellcheck disable=SC2086 # one path per line, none has a space
+    warn_stale_link_files "$key" $prior_links
     log_info "nginx proxy is installed on https://$SERVER_NAME:$PORT (certificate: $TLS)"
 }
 

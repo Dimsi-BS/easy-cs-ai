@@ -114,29 +114,44 @@ relink_run() {
             elif ((${#engines[@]} > 1)); then
                 fail "$EXIT_USAGE" "the model $model is given by more than one engine or VM in the files ($(printf '%s ' "${engines[@]//$'\x1f'/:}")): relink one file at a time"
             else
-                work+=("${engines[0]%%$'\x1f'*}"$'\x1f'"$ep"$'\x1f'"${engines[0]#*$'\x1f'}"$'\x1f'"$model")
+                work+=("${engines[0]%%$'\x1f'*}"$'\x1f'"$ep"$'\x1f'"${engines[0]#*$'\x1f'}"$'\x1f'"$model"$'\x1f')
             fi
         done
     else
         for k in "${keys[@]}"; do
             while IFS= read -r link; do
                 [[ -n "$link" ]] || continue
-                work+=("$k"$'\x1f'"$(jq -r '.endpoint' <<<"$link")"$'\x1f'"$(jq -r '.model.engine' <<<"$link")"$'\x1f'"$(jq -r '.model.model' <<<"$link")")
+                work+=("$k"$'\x1f'"$(jq -r '.endpoint' <<<"$link")"$'\x1f'"$(jq -r '.model.engine' <<<"$link")"$'\x1f'"$(jq -r '.model.model' <<<"$link")"$'\x1f'"$(jq -r '.to.vm // ""' <<<"$link")")
             done < <(jq -c '.links[]? | select(.endpoint != null)' <<<"${byvm[$k]}")
         done
     fi
 
     # which of them exist here; the target of each (--as: the new name when the old one is already gone)
-    local item target here=0 named="" name_here engine name
+    local item target here=0 named="" name_here engine name to foreign=0 tos=""
     local sel=()
+    local -A herevms=()
+    # the web VMs this VM is: the `to` of the links whose endpoint is already here
     for item in "${work[@]}"; do
-        IFS=$'\x1f' read -r k ep engine model <<<"$item"
+        IFS=$'\x1f' read -r k ep engine model to <<<"$item"
+        [[ -z "$to" ]] || case " $tos " in *" $to "*) ;; *) tos+="$to " ;; esac
+        if [[ -n "$to" ]] && jq -e --arg n "$ep" 'any(.[]; .name == $n)' <<<"$existing" >/dev/null; then
+            herevms["$to"]=1
+        fi
+    done
+    for item in "${work[@]}"; do
+        IFS=$'\x1f' read -r k ep engine model to <<<"$item"
         named+="$ep "
         target=""
         if jq -e --arg n "$ep" 'any(.[]; .name == $n)' <<<"$existing" >/dev/null; then
             target="$ep"
         elif [[ -n "$as" ]] && jq -e --arg n "$as" 'any(.[]; .name == $n)' <<<"$existing" >/dev/null; then
             target="$as"
+        fi
+        if [[ -z "$target" && -n "$to" && ${#herevms[@]} -gt 0 && -z "${herevms[$to]+x}" ]]; then
+            # a link of the file for another web VM: not an endpoint missing here, nothing to do on this VM
+            log_info "the link $ep is for the VM $to, not for this one: skipped"
+            foreign=$((foreign + 1))
+            continue
         fi
         if [[ -z "$target" ]]; then
             log_warn "the endpoint $ep is not on this VM: relink does not create it (the link script of the generation does)"
@@ -154,7 +169,7 @@ relink_run() {
     done
     if ((here == 0)); then
         name_here="$(jq -r 'map(.name) | join(", ")' <<<"$existing")"
-        fail "$EXIT_PRECONDITION" "no link of the files has an endpoint on this VM: it has [${name_here}], the files name [${named% }]" \
+        fail "$EXIT_PRECONDITION" "no link of the files has an endpoint on this VM: it has [${name_here}], the files name [${named% }]${tos:+ for the VM(s) ${tos% }}" \
             "an engine VM under another name is a change of configuration: run the link script of the new generation (with --prune)"
     fi
 
@@ -181,7 +196,7 @@ relink_run() {
     done
 
     # the update
-    local port url old keyfile out rc updated=0 unchanged=0 failed=0 by changed status cur_by
+    local port url old keyfile out rc updated=0 unchanged=0 failed=0 by changed status cur_by dry key_state cert_state repl
     for item in "${sel[@]}"; do
         IFS=$'\x1f' read -r k ep model name target <<<"$item"
         if [[ -n "${nohost[$k]+x}" ]]; then
@@ -192,18 +207,31 @@ relink_run() {
         port="$(jq -r '.proxy.port' <<<"$json")"
         url="https://${host[$k]}$([[ "$port" == 443 ]] || printf ':%s' "$port")/$name/v1"
         old="$(jq -r --arg n "$target" '.[] | select(.name == $n) | .url' <<<"$existing")"
-        if ((DRY)); then
-            log_info "plan: relink $ep: $old -> $url (key and certificate: set from the file)$([[ -z "$as" ]] || printf ', renamed %s' "$as")"
-            continue
-        fi
         cur_by="$(jq -r --arg n "$target" '.[] | select(.name == $n) | .created_by // empty' <<<"$existing")"
         by=()
         [[ -z "$cur_by" ]] || by=(--created-by "$cur_by")
         keyfile="$PHASE_TMP/key"
         (umask 077; jq -r '.api_key' <<<"$json" >"$keyfile")
+        if ((DRY)); then
+            # the chat interface compares the key and the certificate with the ones it keeps (it needs
+            # root for that) and prints neither; nothing is changed and nothing connects
+            key_state="not compared" cert_state="not compared"
+            if dry="$(phase_cli component chat-interface "$chat" add-endpoint "$target" "$url" --model "$model" \
+                --api-key-file "$keyfile" --ca-file "${certfile[$k]}" "${by[@]}" --dry-run 2>/dev/null | jq -sc '.[-1]' 2>/dev/null)" &&
+                jq -e '.key and .certificate' <<<"$dry" >/dev/null 2>&1; then
+                key_state="$(jq -r '.key' <<<"$dry")"
+                cert_state="$(jq -r '.certificate' <<<"$dry")"
+            fi
+            rm -f "$keyfile"
+            log_info "plan: relink $ep: $old -> $url (key: $key_state, certificate: $cert_state)$([[ -z "$as" ]] || printf ', renamed %s' "$as")"
+            continue
+        fi
+        # --as: the old endpoint goes in the same call, so the api container is recreated once
+        repl=()
+        [[ -z "$as" || "$target" == "$as" ]] || repl=(--replaces "$target")
         rc=0
         out="$(phase_cli component chat-interface "$chat" add-endpoint "${as:-$target}" "$url" --model "$model" \
-            --api-key-file "$keyfile" --ca-file "${certfile[$k]}" "${by[@]}")" || rc=$?
+            --api-key-file "$keyfile" --ca-file "${certfile[$k]}" "${by[@]}" "${repl[@]}")" || rc=$?
         rm -f "$keyfile"
         if ((rc != 0)); then
             record_step "add-endpoint ${as:-$target}" "$rc"
@@ -211,22 +239,10 @@ relink_run() {
             failed=$((failed + 1))
             continue
         fi
-        changed="$(tail -n 1 <<<"$out" | jq -r 'if .changed == false then "false" else "true" end' 2>/dev/null || echo true)"
+        changed="$(jq -rs '.[-1] | if .changed == false then "false" else "true" end' <<<"$out" 2>/dev/null || echo true)"
         status=updated
         [[ "$changed" != false ]] || status=unchanged
-        if [[ -n "$as" && "$target" != "$as" ]]; then
-            rc=0
-            phase_cli component chat-interface "$chat" remove-endpoint "$target" >/dev/null || rc=$?
-            if ((rc != 0)); then
-                record_step "add-endpoint $as" 0 "$status"
-                record_step "remove-endpoint $target" "$rc"
-                log_error "remove-endpoint failed for $target (exit $rc): $as is declared, remove $target by hand or run again"
-                failed=$((failed + 1))
-                continue
-            fi
-            record_step "remove-endpoint $target" 0
-            status=updated
-        fi
+        ((${#repl[@]} == 0)) || status=updated
         record_step "add-endpoint ${as:-$target}" 0 "$status"
         if [[ "$status" == unchanged ]]; then
             unchanged=$((unchanged + 1))
