@@ -126,6 +126,8 @@ The CLI resolves names against the scripts actually shipped (`<libdir>/<type>/<n
 | `uninstall engine ollama --purge` | `engine/ollama.sh uninstall --purge` |
 | `component engine ollama list-models` | `engine/ollama.sh list-models` |
 | `component proxy nginx show-key` | `proxy/nginx.sh show-key` |
+| `component proxy nginx show-certificate --names` | `proxy/nginx.sh show-certificate --names` |
+| `component proxy nginx rotate-key` | `proxy/nginx.sh rotate-key` |
 | `component provisioning llmfit size llama3.2:3b` | `provisioning/llmfit.sh size llama3.2:3b` (a contract action, not llmfit's own command line) |
 | `component engine` | lists the engines shipped and, for each, whether it is installed (no script call except `describe`) |
 | `component` | the same for every type, under the heading of the type (`engine`, `chat-interface`, `proxy`, `provisioning`) |

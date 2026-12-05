@@ -3,7 +3,7 @@
 # docs/spec-script-contract.md, search/nginx.md and docs/decision-nginx-certificates.md.
 #
 #   nginx.sh <action> [options]
-#   actions: install uninstall status describe add-upstream remove-upstream list-upstreams add-site remove-site show-key export-link
+#   actions: install uninstall status describe add-upstream remove-upstream list-upstreams add-site remove-site show-key show-certificate rotate-key export-link
 set -euo pipefail
 
 readonly NAME=nginx
@@ -16,7 +16,9 @@ readonly NGX_DIR_LOGICAL=/etc/nginx/easy-cs-ai
 readonly UPSTREAM_DIR=/etc/nginx/easy-cs-ai/upstreams
 readonly SITE_DIR=/etc/nginx/easy-cs-ai/sites
 readonly HEALTH_PATH=/easy-cs-ai/health
-readonly ACTIONS="install uninstall status describe add-upstream remove-upstream list-upstreams add-site remove-site show-key export-link"
+readonly ACTIONS="install uninstall status describe add-upstream remove-upstream list-upstreams add-site remove-site show-key show-certificate rotate-key export-link"
+# exit code of an incomplete rollback (docs/spec-cli.md#exit-codes)
+readonly EXIT_ROLLBACK=7
 readonly ACME_CONF=/etc/nginx/conf.d/easy-cs-ai-acme.conf
 readonly ACME_ROOT=/var/www/easy-cs-ai-acme
 readonly LE_DIR=/etc/letsencrypt
@@ -29,7 +31,7 @@ readonly TEMPLATE_DIR="$LIB_DIR/../templates/nginx"
 # shellcheck source=../lib/common.sh
 source "$LIB_DIR/common.sh"
 
-ACTION="" FORCE=0 PURGE=0 MAKE_DEFAULT=0 API_KEY_FILE="" TLS_KEY_FILE="" LINK_VM="" LINK_GENERATION="" LINK_LINKS=""
+ACTION="" NAMES_ONLY=0 FORCE=0 PURGE=0 MAKE_DEFAULT=0 API_KEY_FILE="" TLS_KEY_FILE="" LINK_VM="" LINK_GENERATION="" LINK_LINKS=""
 POSITIONAL=()
 
 usage() {
@@ -44,6 +46,8 @@ Actions: $ACTIONS
   add-site <name> <url>       serve a web site (browsers, no API key) on --site-port (prints its public URL)
   remove-site <name>          stop serving it
   show-key                    print the API key (the only action that prints a secret)
+  show-certificate            print the certificate nginx serves (PEM), or with --names the names it covers
+  rotate-key                  replace the API key (generated, or --api-key-file) and rewrite the link file; the old key gets a 401
   export-link [<path>]        write the link file (URL of each model, API key, certificate; mode 0600) for another VM
 
 Options:
@@ -61,6 +65,7 @@ Options:
                           pointing to this machine, reachable on port 80 from the Internet
   --api-key-file <path>   file holding the API key (mode 0600), or - for stdin; generated when absent
                           (EASY_CS_AI_NGINX_API_KEY is also read)
+  --names                 show-certificate: print the names and addresses the certificate covers, one per line
   --health-timeout <s>    seconds to wait for the proxy (default $HEALTH_TIMEOUT)
   --lock-timeout <s>      wait for a busy component lock instead of failing
   --vm <name>             export-link: the name of this VM in the configuration (none for a lone VM with no name)
@@ -104,10 +109,15 @@ parse_args() {
             ;;
         --api-key-file)
             [[ $# -gt 0 ]] || die "$EXIT_USAGE" "$opt needs a value"
+            once_only --api-key-file
             API_KEY_FILE="$1"
             shift
             ;;
-        --api-key-file=*) API_KEY_FILE="${opt#*=}" ;;
+        --api-key-file=*)
+            once_only --api-key-file
+            API_KEY_FILE="${opt#*=}"
+            ;;
+        --names) NAMES_ONLY=1 ;;
         --tls-key-file)
             [[ $# -gt 0 ]] || die "$EXIT_USAGE" "$opt needs a value"
             TLS_KEY_FILE="$1"
@@ -303,6 +313,12 @@ describe() {
         ],
         actions: ($actions | split(" ")),
         action_options: {
+          "show-certificate": [
+            { name: "names", type: "flag", description: "Print the names and addresses the certificate covers, one per line, instead of the certificate" }
+          ],
+          "rotate-key": [
+            { name: "api-key-file", type: "string", secret: true, description: "The new key: a file (mode 0600 or stricter), or - for stdin; generated when absent" }
+          ],
           "export-link": [
             { name: "vm", type: "string", description: "The name of this VM in the configuration, written in the link file and in its default path" },
             { name: "generation", type: "string", description: "The identifier of the generation of the script that calls the action, written in the link file" },
@@ -342,8 +358,15 @@ nginx_version() {
 
 # nginx_reload: `nginx -t` (exit 6 on failure, as in the contract), then reload
 # when running, else enable and start.
+_RELOAD_CALLS=0
 nginx_reload() {
     if is_test_root; then
+        # EASY_CS_AI_NGINX_TEST_FAIL_RELOADS="1 2": the 1st and the 2nd reload of this run fail (tests only)
+        _RELOAD_CALLS=$((_RELOAD_CALLS + 1))
+        if [[ " ${EASY_CS_AI_NGINX_TEST_FAIL_RELOADS:-} " == *" $_RELOAD_CALLS "* ]]; then
+            log_error "(test mode) nginx -t or reload failed, as asked"
+            return "$EXIT_VERIFY"
+        fi
         log_info "(test mode) nginx -t, then reload $UNIT"
         return 0
     fi
@@ -1068,6 +1091,143 @@ cmd_show_key() {
     cat "$file"
 }
 
+# show-certificate: the certificate nginx serves. It is public: no state change, no lock, not journaled
+# (docs/spec-maintenance-commands.md#1-component-proxy-nginx-show-certificate).
+cmd_show_certificate() {
+    _require_jq
+    [[ "${#POSITIONAL[@]}" -eq 0 ]] || die "$EXIT_USAGE" "show-certificate takes no argument"
+    require_root
+    require_installed
+    local file pem names fingerprint
+    file="$(root_path "$(cert_path)")"
+    [[ -r "$file" ]] ||
+        die "$EXIT_PRECONDITION" "the certificate file is missing or unreadable: $(cert_path) ('easy-cs-ai install proxy nginx' makes it)"
+    pem="$(cat "$file")"
+    names="$(certificate_names)"
+    if [[ "$TLS" == letsencrypt ]]; then
+        log_info "a public CA signs this certificate; a chat interface needs no --ca-file for it"
+    fi
+    if wants_json; then
+        fingerprint="$(openssl x509 -in "$file" -noout -fingerprint -sha256 2>/dev/null | sed 's/^.*=//; s/://g' | tr 'A-F' 'a-f')"
+        jq -n --arg c "$pem" --argjson n "$names" --arg f "$fingerprint" --arg t "$TLS" \
+            '{ certificate: $c, certificate_names: $n, fingerprint_sha256: $f, tls: $t }'
+    elif ((NAMES_ONLY)); then
+        jq -r '.[]' <<<"$names"
+    else
+        printf '%s\n' "$pem"
+    fi
+}
+
+# link_files: the link files this VM wrote (export-link records them in the state), one path per line.
+link_files() {
+    state_read "$NAME" | jq -r '(.files // [])[] | select(test("/link(-[^/]*)?\\.json$"))'
+}
+
+# rewrite_link_key <path> <key>: the key and the date of a link file, the rest kept; atomic, 0600.
+rewrite_link_key() {
+    local dest tmp
+    dest="$(root_path "$1")"
+    [[ -f "$dest" ]] || return 1
+    tmp="$(mktemp "${dest%/*}/.${dest##*/}.XXXXXX")"
+    chmod 0600 "$tmp"
+    if ! jq --arg k "$2" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '.api_key = $k | .written = $now' "$dest" >"$tmp"; then
+        rm -f "$tmp"
+        return 1
+    fi
+    mv -f "$tmp" "$dest"
+}
+
+# wait_for_key <old> <new>: 200 with the new key and 401 with the old one, once nginx has reloaded.
+wait_for_key() {
+    local deadline=$((SECONDS + HEALTH))
+    while :; do
+        if [[ "$(probe_code "$2")" == 200 && "$(probe_code "$1")" == 401 ]]; then
+            return 0
+        fi
+        if ((SECONDS >= deadline)); then
+            log_error "after the reload, the new key was not accepted and the old one refused within ${HEALTH}s"
+            return "$EXIT_VERIFY"
+        fi
+        sleep 1
+    done
+}
+
+# do_rotate_key <new>: the key file and the key map change together and nginx reloads; the link file is
+# rewritten last. A failure before the end restores the old files and reloads again (exit 7 if that fails too).
+do_rotate_key() {
+    local new="$1" old="" secret conf bk_secret bk_conf rc=0 path updated=false
+    secret="$(root_path "$(secret_file)")"
+    conf="$(root_path "$NGX_DIR_LOGICAL/api-key.conf")"
+    if [[ -s "$secret" ]]; then
+        IFS= read -r old <"$secret" || true
+    fi
+    if [[ "$new" == "$old" ]]; then
+        log_info "the key is already this one"
+        if wants_json; then jq -n '{ rotated: false, link_file_updated: false }'; fi
+        return 0
+    fi
+    bk_secret="$(mktemp)"
+    bk_conf="$(mktemp)"
+    cp -p "$secret" "$bk_secret" 2>/dev/null || : >"$bk_secret"
+    cp -p "$conf" "$bk_conf" 2>/dev/null || : >"$bk_conf"
+    export DOLLAR='$' NGX_API_KEY="$new"
+    store_api_key "$new"
+    render_template "$TEMPLATE_DIR/api-key.conf" "$NGX_DIR_LOGICAL/api-key.conf" 0600 root:root || rc=$?
+    if ((rc == 10)); then rc=0; fi
+    if ((rc == 0)); then
+        nginx_reload || rc=$?
+    fi
+    if ((rc == 0)) && ! is_test_root; then
+        wait_for_key "$old" "$new" || rc=$?
+    fi
+    if ((rc != 0)); then
+        cp -p "$bk_secret" "$secret"
+        cp -p "$bk_conf" "$conf"
+        rm -f "$bk_secret" "$bk_conf"
+        if ! nginx_reload; then
+            die "$EXIT_ROLLBACK" "the key could not be rotated and nginx did not reload with the old files back: run rotate-key again, or check 'nginx -t'"
+        fi
+        die "$rc" "the key could not be rotated, the old key is kept"
+    fi
+    rm -f "$bk_secret" "$bk_conf"
+    while IFS= read -r path; do
+        [[ -n "$path" ]] || continue
+        rewrite_link_key "$path" "$new" ||
+            die "$EXIT_ERROR" "the key is rotated but the link file $path could not be rewritten: export-link writes it again"
+        updated=true
+    done < <(link_files)
+    log_info "key rotated; the old key is refused from now on"
+    if [[ "$updated" == true ]]; then
+        log_info "link file updated: copy it to the VMs that show the models of this one, then run the link script (or relink) there"
+    fi
+    if wants_json; then jq -n --argjson u "$updated" '{ rotated: true, link_file_updated: $u }'; fi
+}
+
+cmd_rotate_key() {
+    _require_jq
+    [[ "${#POSITIONAL[@]}" -eq 0 ]] || die "$EXIT_USAGE" "rotate-key takes no argument"
+    require_root
+    require_installed
+    local new source=generated links
+    if [[ -n "$API_KEY_FILE" ]]; then
+        source=given
+        new="$(read_secret "$API_KEY_FILE")" || exit "$?"
+    else
+        new="$(generate_secret)"
+    fi
+    valid_key "$new" || die "$EXIT_USAGE" "the API key must be 16 to 128 characters among A-Z a-z 0-9 . _ ~ -"
+    if is_dry_run; then
+        links="$(link_files | paste -sd, -)"
+        if [[ -n "$links" ]]; then
+            log_info "dry run: would rotate the key ($source), reload nginx and rewrite the link file $links"
+        else
+            log_info "dry run: would rotate the key ($source), reload nginx; no link file on this VM, none written"
+        fi
+        return 0
+    fi
+    with_component_lock "$TYPE" "$NAME" rotate-key run_logged rotate-key do_rotate_key "$new"
+}
+
 # export-link: writes the link file of this VM, what another VM needs to show its models in a chat
 # interface (docs/spec-multi-vm.md, "The link file"): the URL of each model, the API key, the certificate.
 # The file holds the key: mode 0600, written atomically, in the state `secrets`; nothing secret is printed.
@@ -1201,6 +1361,8 @@ main() {
     add-site) cmd_add_site ;;
     remove-site) cmd_remove_site ;;
     show-key) cmd_show_key ;;
+    show-certificate) cmd_show_certificate ;;
+    rotate-key) cmd_rotate_key ;;
     export-link) cmd_export_link ;;
     esac
 }

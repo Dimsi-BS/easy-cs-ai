@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted (approved by the developer, 2026-12-05), **not implemented**: nothing below exists yet. Written for [rc4](rc4.md#4-update-and-maintenance-by-hand): the gaps of [TODO.md](../TODO.md#maintenance-by-hand-gaps) that [maintenance by hand](maintenance.md) cannot close with today's commands. The fifth gap (installing again resets the options it does not repeat) is a choice, not a command: [decision](decision-reinstall-options.md) (accepted). The update of a package is [its own spec](spec-update.md).
+**Status:** accepted (approved by the developer, 2026-12-05). **Implemented and unit-tested with fake components: [`show-certificate`](#1-component-proxy-nginx-show-certificate) and [`rotate-key`](#2-component-proxy-nginx-rotate-key)** (`nginx.bats`; the `multi-vm.sh` steps are not written and nothing is run on a VM). **Not implemented:** `export-link --refresh`, `relink`, and the guard of `remove`. Written for [rc4](rc4.md#4-update-and-maintenance-by-hand): the gaps of [TODO.md](../TODO.md#maintenance-by-hand-gaps) that [maintenance by hand](maintenance.md) cannot close with today's commands. The fifth gap (installing again resets the options it does not repeat) is a choice, not a command: [decision](decision-reinstall-options.md) (accepted). The update of a package is [its own spec](spec-update.md).
 
 ## Purpose
 
