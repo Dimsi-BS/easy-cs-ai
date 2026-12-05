@@ -199,6 +199,7 @@ Planned work, in dependency order:
 | Package / CLI   | `apply` command                  | Written, unit-tested with fake components |
 | Package / CLI   | Update of a package (`apply --upgrade`, `script --upgrade`, no downgrade by an old install script, `unchanged` / `reconfigured` / `upgraded` statuses) | Written, unit-tested with fake components ([docs/spec-update](docs/spec-update.md), [maintenance](docs/maintenance.md#update-to-a-newer-package)); the `update` step of `lifecycle.sh` and `multi-vm.sh` is written and **not run on a VM** |
 | Package / CLI   | `config new`, `config edit` and `script` commands | Written (hand over to the generator) |
+| Package / CLI   | `component proxy nginx show-certificate` and `rotate-key` | Written, unit-tested with fake components ([spec](docs/spec-maintenance-commands.md), [maintenance](docs/maintenance.md#rotate-the-api-key)); **not run on a VM** (the 401 of the old key is untested) |
 | Package / CLI   | `component` and `exec` commands  | Written, unit-tested with fake components (`component` replaces the types as commands of the root) |
 | VM post-install | Engine and web interfaces on several VMs | Written, unit-tested (one script per VM, the next steps, the certificate and the endpoint link); the [several-VM scenario](tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh) is written |
 | VM post-install | Post-install script              | Written (emitted by the generator), unit-tested |

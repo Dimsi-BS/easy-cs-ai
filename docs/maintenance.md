@@ -67,18 +67,19 @@ easy-cs-ai install proxy nginx --server-name ai.example.org
 
 ## Rotate the API key
 
-The API key is the one of the proxy (`proxy nginx`) of an engine VM. Give the new key in a file (mode 0600), 16 to 128 characters among `A-Z a-z 0-9 . _ ~ -`, then install the proxy again:
+The API key is the one of the proxy (`proxy nginx`) of an engine VM. One command changes it and nothing else (not the port, the server name, the certificate, the upstreams):
 
 ```powershell
-openssl rand -hex 32 | install -m 0600 /dev/stdin /root/new.key
-easy-cs-ai install proxy nginx --server-name ai.example.org --api-key-file /root/new.key
-shred -u /root/new.key
+easy-cs-ai component proxy nginx rotate-key
+easy-cs-ai component proxy nginx rotate-key --api-key-file /root/new.key
 easy-cs-ai component proxy nginx show-key
 ```
 
-- **State left:** the new key is the only one the proxy accepts (the old one gets a 401), stored at `/etc/easy-cs-ai/secrets/nginx.api-key` (0600) and in the key map of nginx (0600). With no `--api-key-file`, an install again **keeps** the key: there is no command that generates a new one, you provide it. `show-key` is the only command that prints a secret.
-- **What it does not do:** a chat interface on another VM keeps the **old** key in its endpoint, so its models stop answering until the link is made again with the new key: see [the link between VMs](#link-and-unlink-a-chat-interface) and the [gap](../TODO.md#maintenance-by-hand-gaps). **Proposed** ([spec: maintenance commands](spec-maintenance-commands.md#2-component-proxy-nginx-rotate-key), not implemented): `component proxy nginx rotate-key` generates the key and changes nothing else, then `relink` on the web VMs; this section is rewritten when they exist. On the VM of the engine itself nothing needs the key (the chat interface reaches the engine on the loopback).
-- **Test:** bats (`nginx.bats`: the key of a file, of the standard input, the new key served and the old one gone, `show-key`). **Not tested:** the 401 of the old key on a VM.
+- **State left:** a new key, generated (or the one of `--api-key-file`: a file of mode 0600 or stricter, or `-` for the standard input, 16 to 128 characters among `A-Z a-z 0-9 . _ ~ -`), is the only one the proxy accepts. It is stored at `/etc/easy-cs-ai/secrets/nginx.api-key` (0600) and in the key map of nginx (0600), and nginx **reloads** (the connections in progress finish): **a request with the old key gets a 401 from then on.** When the VM has a link file (`/var/lib/easy-cs-ai/link-<vm>.json`), its `api_key` and `written` are rewritten (atomic, 0600, the rest kept, the generation too), because a link file that holds the old key would give a web VM a key that gets a 401. With no link file, none is written. The key is never printed; `show-key` is the only command that prints a secret.
+- **The same key again** (`--api-key-file` with the key already installed): `the key is already this one`, exit 0, nothing rewritten or reloaded. Without `--api-key-file` every run is a new key.
+- **A failure** before the end puts the old files back and reloads nginx again (the old key stays the key, exit 6); if that rollback fails too, exit 7, and running `rotate-key` again converges. The link file is rewritten last, so a failed rotation leaves it untouched. `--dry-run` says what it would do and changes nothing.
+- **What it does not do:** a chat interface on another VM keeps the **old** key in its endpoint, so its models stop answering until the link is made again with the new file: copy the link file to that VM and run the link script there. **Proposed** ([spec: maintenance commands](spec-maintenance-commands.md#4-easy-cs-ai-relink), not implemented): `relink` does it with no bundle; this section says so when it exists. On the VM of the engine itself nothing needs the key (the chat interface reaches the engine on the loopback). There is no period where both keys work (accepted: the outage is the time of the copy, rotate when it is acceptable).
+- **Test:** bats (`nginx.bats`: a generated and a given key, from a file and from the standard input, the same key unchanged, an invalid key, the other options untouched, the link file rewritten, a failed reload and a failed rollback, `--dry-run`, the output holds neither key). **Not tested:** the 401 of the old key on a VM, and the web VM answering again after the link is made again (step `rotate` of `multi-vm.sh`, to write).
 
 ## Link and unlink a chat interface
 
@@ -94,7 +95,7 @@ easy-cs-ai component chat-interface librechat remove-endpoint engine1-llama3.2-3
 - **State left:** `add-endpoint` declares the endpoint (a name, a URL, the model), keeps the key as a secret of its own (`/etc/easy-cs-ai/secrets/`, 0600) and the certificate in the certificate bundle of LibreChat, and recreates only the API container of LibreChat. Run again with the same arguments it changes nothing; with another URL it updates the endpoint. `remove-endpoint` removes the entry, its key, its certificate and its share of the bundle, and is idempotent. Without `--model`, LibreChat asks the engine for its list of models when it starts (a known behaviour, the scripts always give `--model`).
 - `list-endpoints` shows the endpoints. `run-phase link … --prune` (what the link script calls) removes the endpoints a link script created and that the bundle no longer lists, never those added by hand.
 - **Test:** bats (`librechat.bats`: add, update, idempotence, validation, removal, the key and the certificate; `cli_phase.bats`: the link script, `--prune`), scenario (`multi-vm.sh`: the link script on one web VM, `add-endpoint` by hand on the other).
-- **What the commands do not give you**, written as gaps in [TODO.md](../TODO.md#maintenance-by-hand-gaps): the key and the certificate to put in the two files above come from the engine VM, and no command prints the certificate (the link file holds it). **Proposed**, not implemented: [`show-certificate`](spec-maintenance-commands.md#1-component-proxy-nginx-show-certificate), and [`relink`](spec-maintenance-commands.md#4-easy-cs-ai-relink) that updates an endpoint from the link file with no generation.
+- **What the commands do not give you**, written as gaps in [TODO.md](../TODO.md#maintenance-by-hand-gaps): the key and the certificate to put in the two files above come from the engine VM (`show-key`, `show-certificate`), and [`show-certificate`](spec-maintenance-commands.md#1-component-proxy-nginx-show-certificate) prints the certificate (`--names` the names it covers; bats: `nginx.bats`; not run on a VM). **Proposed**, not implemented: [`relink`](spec-maintenance-commands.md#4-easy-cs-ai-relink) that updates an endpoint from the link file with no generation.
 
 ## Close the registration of LibreChat
 
@@ -165,7 +166,7 @@ easy-cs-ai uninstall --all --purge
 | Step | Command | Exists |
 | ---- | ------- | ------ |
 | Install the new engine VM | its install script, or `apply` | yes |
-| Get its key and its certificate | `component proxy nginx show-key`; the link file written by its install script holds both | partly: no command prints the certificate, and the link file is the one of a **generation** |
+| Get its key and its certificate | `component proxy nginx show-key` and `show-certificate`; the link file written by its install script holds both | `show-certificate` prints the certificate; the link file is the one of a **generation** |
 | Link a web VM to it again | the link script (`run-phase link`) refuses a link file of another generation; `add-endpoint` by hand needs the key and the certificate as two files | **gap** |
 | Move a model: `add` on the new engine VM, `remove` on the old one | `add`, `remove` | yes, for the VM they run on |
 | Show it in the web VM, and forget the old endpoint | `add-endpoint`, `remove-endpoint` by hand, or the link script with `--prune` | by hand only: **gap** |

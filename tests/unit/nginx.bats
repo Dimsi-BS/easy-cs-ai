@@ -1010,3 +1010,304 @@ san() { openssl x509 -in "$SYS/etc/easy-cs-ai/nginx/server.crt" -noout -ext subj
     nginx status
     [ "$(jq -c '.certificate_names' <<<"$output")" = '[]' ]
 }
+
+# --- show-certificate -----------------------------------------------------------------
+
+@test "show-certificate prints the certificate nginx serves and nothing else" {
+    nginx install --server-name ai.test
+    nginx show-certificate
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(cat "$SYS/etc/easy-cs-ai/nginx/server.crt")" ]
+    [ "${lines[0]}" = "-----BEGIN CERTIFICATE-----" ]
+    first="$output"
+    nginx show-certificate
+    [ "$output" = "$first" ]
+}
+
+@test "show-certificate --names equals the certificate_names of status, one per line" {
+    nginx install --server-name ai.test
+    nginx show-certificate --names
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"ai.test"* && "$output" == *"localhost"* && "$output" == *"127.0.0.1"* ]]
+    expected="$(bash "$SCRIPT" status 2>/dev/null | jq -r '.certificate_names[]')"
+    [ "$output" = "$expected" ]
+    [[ "$output" != *"BEGIN CERTIFICATE"* ]]
+}
+
+@test "show-certificate --json gives the certificate, its names, its SHA-256 fingerprint and the strategy" {
+    nginx install --server-name ai.test
+    nginx show-certificate --json
+    [ "$status" -eq 0 ]
+    doc="$output"
+    run jq -r '.tls, (.certificate_names | index("ai.test") | type), .fingerprint_sha256' <<<"$doc"
+    [ "${lines[0]}" = "self-signed" ]
+    [ "${lines[1]}" = "number" ]
+    expected="$(openssl x509 -in "$SYS/etc/easy-cs-ai/nginx/server.crt" -noout -fingerprint -sha256 | sed 's/^.*=//; s/://g' | tr 'A-F' 'a-f')"
+    [ "${lines[2]}" = "$expected" ]
+    [ "$(jq -r '.certificate' <<<"$doc")" = "$(cat "$SYS/etc/easy-cs-ai/nginx/server.crt")" ]
+}
+
+@test "show-certificate is exit 4 when the proxy is not installed or its certificate is missing" {
+    nginx show-certificate
+    [ "$status" -eq 4 ]
+    nginx install --server-name ai.test
+    rm "$SYS/etc/easy-cs-ai/nginx/server.crt"
+    nginx show-certificate
+    [ "$status" -eq 4 ]
+    [[ "$stderr" == *"server.crt"* && "$stderr" == *"install proxy nginx"* ]]
+}
+
+@test "show-certificate refuses an argument and an unknown option with exit 2" {
+    nginx install --server-name ai.test
+    nginx show-certificate extra
+    [ "$status" -eq 2 ]
+    nginx show-certificate --nope
+    [ "$status" -eq 2 ]
+}
+
+@test "show-certificate prints the provided certificate as stored" {
+    make_pair ai.test 90
+    nginx install --server-name ai.test --tls provided --tls-cert "$BATS_TEST_TMPDIR/ai.test.crt" \
+        --tls-key-file "$BATS_TEST_TMPDIR/ai.test.key"
+    nginx show-certificate
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(cat "$BATS_TEST_TMPDIR/ai.test.crt")" ]
+    nginx show-certificate --json
+    [ "$(jq -r '.tls' <<<"$output")" = "provided" ]
+}
+
+@test "show-certificate with letsencrypt prints the certificate of the CA and says on stderr that no --ca-file is needed" {
+    le
+    mkdir -p "$SYS/etc/letsencrypt/live/ai.example.org"
+    make_pair ai.example.org 90
+    cp "$BATS_TEST_TMPDIR/ai.example.org.crt" "$SYS/etc/letsencrypt/live/ai.example.org/fullchain.pem"
+    nginx show-certificate
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(cat "$BATS_TEST_TMPDIR/ai.example.org.crt")" ]
+    [[ "$stderr" == *"a public CA signs this certificate; a chat interface needs no --ca-file for it"* ]]
+    nginx show-certificate --json
+    [ "$(jq -r '.tls' <<<"$output")" = "letsencrypt" ]
+}
+
+@test "show-certificate never prints a key, and is read-only: no journal entry, state untouched" {
+    nginx install --server-name ai.test
+    key="$(cat "$SECRETS/nginx.api-key")"
+    state="$(cat "$STATE/components/nginx.json")"
+    journal="$STATE/journal.log"
+    before="$(cat "$journal" 2>/dev/null | wc -l)"
+    for args in "" "--names" "--json"; do
+        # a held lock does not stop a read
+        # shellcheck disable=SC2086
+        EASY_CS_AI_LOCK_HELD=0 nginx show-certificate $args
+        [ "$status" -eq 0 ]
+        [[ "$output" != *"$key"* && "$stderr" != *"$key"* && "$output" != *"PRIVATE KEY"* ]]
+    done
+    [ "$(cat "$STATE/components/nginx.json")" = "$state" ]
+    [ "$(cat "$journal" 2>/dev/null | wc -l)" -eq "$before" ]
+}
+
+@test "show-certificate and rotate-key are among the actions of describe, with their options" {
+    nginx describe
+    run jq -r '(.actions | index("show-certificate") | type), (.actions | index("rotate-key") | type), (.action_options["show-certificate"][0].name), (.action_options["rotate-key"][0].name)' <<<"$output"
+    [ "${lines[0]}" = "number" ]
+    [ "${lines[1]}" = "number" ]
+    [ "${lines[2]}" = "names" ]
+    [ "${lines[3]}" = "api-key-file" ]
+}
+
+# --- rotate-key ---------------------------------------------------------------------------
+
+keyfile() {
+    printf '%s\n' "$2" >"$BATS_TEST_TMPDIR/$1"
+    chmod 600 "$BATS_TEST_TMPDIR/$1"
+}
+
+@test "rotate-key generates a valid key that differs from the old one, in the file and in the key map" {
+    nginx install --server-name ai.test
+    old="$(cat "$SECRETS/nginx.api-key")"
+    nginx rotate-key
+    [ "$status" -eq 0 ]
+    new="$(cat "$SECRETS/nginx.api-key")"
+    [ "$new" != "$old" ]
+    [[ "$new" =~ ^[A-Za-z0-9._~-]{16,128}$ ]]
+    grep -qF "\"Bearer $new\" 1;" "$CONF/easy-cs-ai/api-key.conf"
+    ! grep -qF "$old" "$CONF/easy-cs-ai/api-key.conf"
+    [ "$(stat -c %a "$SECRETS/nginx.api-key")" = "600" ]
+    [ "$(stat -c %a "$CONF/easy-cs-ai/api-key.conf")" = "600" ]
+    [[ "$stderr" == *"key rotated; the old key is refused from now on"* ]]
+    nginx show-key
+    [ "$output" = "$new" ]
+}
+
+@test "rotate-key prints neither key, in text or in --json" {
+    nginx install --server-name ai.test
+    old="$(cat "$SECRETS/nginx.api-key")"
+    nginx rotate-key --json
+    [ "$status" -eq 0 ]
+    new="$(cat "$SECRETS/nginx.api-key")"
+    [[ "$output" != *"$old"* && "$output" != *"$new"* && "$stderr" != *"$old"* && "$stderr" != *"$new"* ]]
+    [ "$(jq -c . <<<"$output")" = '{"rotated":true,"link_file_updated":false}' ]
+    run jq -c '.secrets' "$STATE/components/nginx.json"
+    [[ "$output" != *"$new"* ]]
+}
+
+@test "rotate-key takes the key from a file or from stdin" {
+    nginx install --server-name ai.test
+    keyfile k1 "given-key-0123456789abcdef"
+    nginx rotate-key --api-key-file "$BATS_TEST_TMPDIR/k1"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$SECRETS/nginx.api-key")" = "given-key-0123456789abcdef" ]
+    grep -qF '"Bearer given-key-0123456789abcdef" 1;' "$CONF/easy-cs-ai/api-key.conf"
+    run bash -c "printf 'stdin-key-0123456789abcdef\n' | bash '$SCRIPT' rotate-key --api-key-file -"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$SECRETS/nginx.api-key")" = "stdin-key-0123456789abcdef" ]
+    ! grep -qF 'given-key-0123456789abcdef' "$CONF/easy-cs-ai/api-key.conf"
+}
+
+@test "rotate-key with the key already installed changes nothing and does not reload" {
+    nginx install --server-name ai.test
+    keyfile k1 "same-key-0123456789abcdef"
+    nginx rotate-key --api-key-file "$BATS_TEST_TMPDIR/k1"
+    conf_before="$(cat "$CONF/easy-cs-ai/api-key.conf")"
+    nginx rotate-key --api-key-file "$BATS_TEST_TMPDIR/k1"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"the key is already this one"* ]]
+    [[ "$stderr" != *"nginx -t, then reload"* ]]
+    [ "$(cat "$CONF/easy-cs-ai/api-key.conf")" = "$conf_before" ]
+    nginx rotate-key --api-key-file "$BATS_TEST_TMPDIR/k1" --json
+    [ "$(jq -c . <<<"$output")" = '{"rotated":false,"link_file_updated":false}' ]
+}
+
+@test "rotate-key refuses an invalid key, a key file open to others and a key given twice with exit 2, and keeps the key" {
+    nginx install --server-name ai.test
+    old="$(cat "$SECRETS/nginx.api-key")"
+    keyfile short "short key;"
+    nginx rotate-key --api-key-file "$BATS_TEST_TMPDIR/short"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"16 to 128 characters"* ]]
+    keyfile open "open-key-0123456789abcdef"
+    chmod 644 "$BATS_TEST_TMPDIR/open"
+    nginx rotate-key --api-key-file "$BATS_TEST_TMPDIR/open"
+    [ "$status" -eq 2 ]
+    keyfile ok "ok-key-0123456789abcdef"
+    nginx rotate-key --api-key-file "$BATS_TEST_TMPDIR/ok" --api-key-file "$BATS_TEST_TMPDIR/ok"
+    [ "$status" -eq 2 ]
+    nginx rotate-key --api-key-file
+    [ "$status" -eq 2 ]
+    nginx rotate-key extra
+    [ "$status" -eq 2 ]
+    [ "$(cat "$SECRETS/nginx.api-key")" = "$old" ]
+}
+
+@test "rotate-key needs an installed proxy (exit 4)" {
+    nginx rotate-key
+    [ "$status" -eq 4 ]
+    [ ! -e "$SECRETS/nginx.api-key" ]
+}
+
+@test "rotate-key touches the key only: options, certificate, upstreams, sites and the state stay" {
+    nginx install --server-name ai.test --port 9443 --site-port 9444 --bind 127.0.0.1
+    nginx add-upstream m http://127.0.0.1:8001
+    nginx add-site web http://127.0.0.1:3080
+    main_conf="$(cat "$CONF/conf.d/easy-cs-ai.conf")"
+    up_conf="$(cat "$CONF/easy-cs-ai/upstreams/m.conf")"
+    site_conf="$(cat "$CONF/easy-cs-ai/sites/web.conf")"
+    cert="$(cat "$SYS/etc/easy-cs-ai/nginx/server.crt")"
+    tls_key="$(cat "$SECRETS/nginx.tls-key")"
+    state="$(cat "$STATE/components/nginx.json")"
+    nginx rotate-key
+    [ "$status" -eq 0 ]
+    [ "$(cat "$CONF/conf.d/easy-cs-ai.conf")" = "$main_conf" ]
+    [ "$(cat "$CONF/easy-cs-ai/upstreams/m.conf")" = "$up_conf" ]
+    [ "$(cat "$CONF/easy-cs-ai/sites/web.conf")" = "$site_conf" ]
+    [ "$(cat "$SYS/etc/easy-cs-ai/nginx/server.crt")" = "$cert" ]
+    [ "$(cat "$SECRETS/nginx.tls-key")" = "$tls_key" ]
+    [ "$(cat "$STATE/components/nginx.json")" = "$state" ]
+}
+
+@test "rotate-key rewrites the link file: new key and date, everything else kept, mode 0600" {
+    link_setup
+    nginx export-link --vm engine --generation easy-cs-ai-20261204-103000 --links "$LINKS"
+    f="$STATE/link-engine.json"
+    before="$(jq -S 'del(.api_key, .written)' "$f")"
+    old_written="$(jq -r '.written' "$f")"
+    sleep 1
+    nginx rotate-key --json
+    [ "$status" -eq 0 ]
+    [ "$(jq -c . <<<"$output")" = '{"rotated":true,"link_file_updated":true}' ]
+    [[ "$stderr" == *"link file updated: copy it to the VMs"* ]]
+    [ "$(jq -r '.api_key' "$f")" = "$(cat "$SECRETS/nginx.api-key")" ]
+    [ "$(jq -r '.generation' "$f")" = "easy-cs-ai-20261204-103000" ]
+    [ "$(jq -S 'del(.api_key, .written)' "$f")" = "$before" ]
+    [ "$(jq -r '.written' "$f")" != "$old_written" ]
+    [ "$(stat -c %a "$f")" = "600" ]
+}
+
+@test "rotate-key writes no link file when there is none, and creates none" {
+    nginx install --server-name ai.test
+    nginx add-upstream m http://127.0.0.1:8001
+    nginx rotate-key
+    [ "$status" -eq 0 ]
+    [[ "$stderr" != *"link file updated"* ]]
+    [ -z "$(ls "$STATE" | grep '^link' || true)" ]
+}
+
+@test "rotate-key keeps the old key and the link file when nginx refuses the configuration, and exits 6" {
+    link_setup
+    nginx export-link --vm engine --links "$LINKS"
+    old="$(cat "$SECRETS/nginx.api-key")"
+    conf_before="$(cat "$CONF/easy-cs-ai/api-key.conf")"
+    link_before="$(cat "$STATE/link-engine.json")"
+    EASY_CS_AI_NGINX_TEST_FAIL_RELOADS="1" nginx rotate-key
+    [ "$status" -eq 6 ]
+    [ "$(cat "$SECRETS/nginx.api-key")" = "$old" ]
+    [ "$(cat "$CONF/easy-cs-ai/api-key.conf")" = "$conf_before" ]
+    [ "$(cat "$STATE/link-engine.json")" = "$link_before" ]
+    [[ "$stderr" == *"the old key is kept"* ]]
+}
+
+@test "rotate-key exits 7 when the rollback cannot reload nginx either, and running it again converges" {
+    nginx install --server-name ai.test
+    old="$(cat "$SECRETS/nginx.api-key")"
+    EASY_CS_AI_NGINX_TEST_FAIL_RELOADS="1 2" nginx rotate-key
+    [ "$status" -eq 7 ]
+    [[ "$stderr" == *"run rotate-key again"* ]]
+    [ "$(cat "$SECRETS/nginx.api-key")" = "$old" ]
+    nginx rotate-key
+    [ "$status" -eq 0 ]
+    [ "$(cat "$SECRETS/nginx.api-key")" != "$old" ]
+}
+
+@test "rotate-key --dry-run changes nothing and says what it would do" {
+    link_setup
+    nginx export-link --vm engine --links "$LINKS"
+    old="$(cat "$SECRETS/nginx.api-key")"
+    link_before="$(cat "$STATE/link-engine.json")"
+    nginx rotate-key --dry-run
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"would rotate the key (generated)"* && "$stderr" == *"link-engine.json"* ]]
+    [ "$(cat "$SECRETS/nginx.api-key")" = "$old" ]
+    [ "$(cat "$STATE/link-engine.json")" = "$link_before" ]
+    keyfile k1 "given-key-0123456789abcdef"
+    nginx rotate-key --dry-run --api-key-file "$BATS_TEST_TMPDIR/k1"
+    [[ "$stderr" == *"would rotate the key (given)"* ]]
+    [ "$(cat "$SECRETS/nginx.api-key")" = "$old" ]
+}
+
+@test "rotate-key is journaled, and fails at once when the component lock is held" {
+    nginx install --server-name ai.test
+    nginx rotate-key
+    [[ "$stderr" == *"nginx rotate-key start"* && "$stderr" == *"nginx rotate-key end exit=0"* ]]
+    mkdir -p "$STATE/locks"
+    (
+        exec 8>>"$STATE/locks/proxy-nginx.lock"
+        flock 8
+        sleep 5
+    ) &
+    holder=$!
+    sleep 1
+    nginx rotate-key
+    kill "$holder" 2>/dev/null || true
+    [ "$status" -eq 4 ]
+    [[ "$stderr" == *"another action is running on nginx"* ]]
+}
