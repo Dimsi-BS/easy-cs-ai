@@ -62,6 +62,7 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 
 Specification only, nothing written ([spec: CloudStack](docs/spec-cloudstack.md)). The format of version 2 it needs is implemented.
 
+- [ ] **First integration through the CloudStack API** (`easy-cs-ai cloudstack plan|apply|status|destroy`, a target file, the VMs created with their install script as user-data): [spec](docs/spec-cloudstack-api.md), `proposed`, **waiting for the developer's approval before any code**. The simple step before the page: no Rust, no UI, no change to the install scripts. Never tried on a CloudStack: the first real run (cloud-init datasource of the template, bare script or MIME, user-data limit, signature) is [listed](docs/spec-cloudstack-api.md#to-verify-on-a-real-instance).
 - [ ] **Topology page** (define, create, monitor) as a native section of the CloudStack UI, contributed to `apache/cloudstack`.
 - [ ] **Core in Rust**, a library with no input or output, built for Linux (the CLI) and WebAssembly (the page): reopens [decision: scripting language](docs/decision-scripting-language.md), proposed for this part only.
 - [ ] **Publish the status document of the proxy.** The generator exists (`install_scripts/lib/status-document.sh generate`, `tests/unit/status_document.bats`, [spec](docs/spec-cloudstack.md#status-document-what-is-written-and-what-is-not)); nothing yet makes a VM serve it. To do, in this order, each as its own change:
