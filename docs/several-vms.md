@@ -48,14 +48,14 @@ The VMs are independent at this phase: any order, in parallel. Each script insta
 Once phase 1 has finished on the engine VM and on the web VM:
 
 1. **Let the web VM reach the engine VM** on the HTTPS port of its proxy (443 unless the configuration says otherwise): firewall, security group.
-2. **Copy the link file** of the engine VM to the web VM (`scp`, the console of the cloud, a shared volume). It holds the API key of the proxy and must be of mode `0600`: move it without reading it, and delete the copies you no longer need.
+2. **Copy the link file** of the engine VM to the web VM (`scp`, the console of the cloud, a shared volume). It holds the API key of the proxy and must be of mode `0600`: move it without reading it.
 3. **Run the link script** on the web VM, as root, with the link file of each engine VM it shows models from:
 
 ```bash
 sudo ./easy-cs-ai-2-link-web.sh ./link-gpu.json
 ```
 
-It checks that the link file is of the same folder, picks the address of the engine VM (the name the certificate covers and that answers; `--host gpu=<name-or-address>` forces one the certificate covers), and adds the models to the chat interface. Until it has run, the model list of the chat interface stays empty. The link file belongs to one folder: after a new `script`, run the install script of the engine VM again so that its link file follows.
+It checks that the link file is of the same folder, picks the address of the engine VM (the name the certificate covers and that answers; `--host gpu=<name-or-address>` forces one the certificate covers), and adds the models to the chat interface. Once everything is linked it removes the copy of the link file (`--keep-link-files` keeps it; a failed run keeps it, so the script can be run again). The copy on the engine VM stays. Until the script has run, the model list of the chat interface stays empty. The link file belongs to one folder: after a new `script`, run the install script of the engine VM again so that its link file follows.
 
 ## When a script fails
 
