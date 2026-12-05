@@ -108,7 +108,7 @@ easy-cs-ai install chat-interface librechat --allow-registration false
 
 ## Update to a newer package
 
-**Specified separately, not written here:** what is run after installing a newer package, what is kept and what changes is the subject of [spec: update](spec-update.md) (proposed, not approved, not implemented). Until it is approved and implemented, do not follow any sequence from this page for an update. What holds today, and is not new: installing a package touches nothing on a running stack, and a component installed again keeps its models, endpoints, sites and secrets.
+**Specified separately, not written here:** what is run after installing a newer package, what is kept and what changes is the subject of [spec: update](spec-update.md) (accepted, not implemented). Until it is implemented, do not follow any sequence from this page for an update. What holds today, and is not new: installing a package touches nothing on a running stack, and a component installed again keeps its models, endpoints, sites and secrets.
 
 - **Test:** none until the specification is implemented. **Not tested.**
 

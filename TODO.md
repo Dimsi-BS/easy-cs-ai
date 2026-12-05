@@ -29,7 +29,7 @@ Unit-tested with fake components, and run for real by `tests/integration/multi-v
 
 The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). One specification to get approved before any code (the other one, the copy of the link file, is approved):
 
-- [ ] **The update of a package on a running stack** is specified in [docs/spec-update.md](docs/spec-update.md) (proposed, awaiting approval). Nothing below exists yet; each item waits for the approval:
+- [ ] **The update of a package on a running stack** is specified in [docs/spec-update.md](docs/spec-update.md) (accepted). Nothing below exists yet; each item is to implement:
   - [ ] **No downgrade by an old install script**: `vm_script/templates/vm-script.sh.tpl` compares the installed version with the pinned one (pre-releases ordered) and stops with exit 1 when the installed one is newer or unreadable.
   - [ ] **`apply --upgrade`**: without it, an installed component keeps the version of its state (and `<new> available` is reported); with it, a component with no `version` in the file follows the default of the package.
   - [ ] **`script --upgrade`**: writes `"upgrade": true` in the bundle (`schema_version` stays 1), and `run-phase install` passes it to `apply`.

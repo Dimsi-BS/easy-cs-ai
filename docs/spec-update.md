@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, to be approved before any code ([AGENTS.md](../AGENTS.md)). Written for [rc4](rc4.md#specifications-to-write-first) (decision "Update of a package"). Nothing here is implemented; see [TODO](../TODO.md#release-candidate-4).
+**Status:** accepted (approved by the developer, 2026-12-05), **not implemented** (see [TODO](../TODO.md#release-candidate-4)). Written for [rc4](rc4.md#specifications-to-write-first) (decision "Update of a package"). Nothing here is implemented; see [TODO](../TODO.md#release-candidate-4).
 
 ## Purpose
 
