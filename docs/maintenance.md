@@ -12,7 +12,7 @@
 
 Two things to know before any task:
 
-- **Installing again is the way to change an option, and an option you do not repeat goes back to its default** (a component installed with `--port 4000`, then installed again with `--allow-registration false` alone, listens on its default port again). Repeat every option you want to keep. What is kept by an install again: the models, the endpoints, the sites and the secrets (API key, database password).
+- **Installing again is the way to change an option, and an option you do not repeat goes back to its default** (whether it should is [proposed for decision](decision-reinstall-options.md)) (a component installed with `--port 4000`, then installed again with `--allow-registration false` alone, listens on its default port again). Repeat every option you want to keep. What is kept by an install again: the models, the endpoints, the sites and the secrets (API key, database password).
 - **The commands are the same on every VM**; which ones make sense depends on what the VM holds (`status` lists it).
 
 ## See what runs
@@ -77,7 +77,7 @@ easy-cs-ai component proxy nginx show-key
 ```
 
 - **State left:** the new key is the only one the proxy accepts (the old one gets a 401), stored at `/etc/easy-cs-ai/secrets/nginx.api-key` (0600) and in the key map of nginx (0600). With no `--api-key-file`, an install again **keeps** the key: there is no command that generates a new one, you provide it. `show-key` is the only command that prints a secret.
-- **What it does not do:** a chat interface on another VM keeps the **old** key in its endpoint, so its models stop answering until the link is made again with the new key: see [the link between VMs](#link-and-unlink-a-chat-interface) and the [gap](../TODO.md#maintenance-by-hand-gaps). On the VM of the engine itself nothing needs the key (the chat interface reaches the engine on the loopback).
+- **What it does not do:** a chat interface on another VM keeps the **old** key in its endpoint, so its models stop answering until the link is made again with the new key: see [the link between VMs](#link-and-unlink-a-chat-interface) and the [gap](../TODO.md#maintenance-by-hand-gaps). **Proposed** ([spec: maintenance commands](spec-maintenance-commands.md#2-component-proxy-nginx-rotate-key), not implemented): `component proxy nginx rotate-key` generates the key and changes nothing else, then `relink` on the web VMs; this section is rewritten when they exist. On the VM of the engine itself nothing needs the key (the chat interface reaches the engine on the loopback).
 - **Test:** bats (`nginx.bats`: the key of a file, of the standard input, the new key served and the old one gone, `show-key`). **Not tested:** the 401 of the old key on a VM.
 
 ## Link and unlink a chat interface
@@ -94,7 +94,7 @@ easy-cs-ai component chat-interface librechat remove-endpoint engine1-llama3.2-3
 - **State left:** `add-endpoint` declares the endpoint (a name, a URL, the model), keeps the key as a secret of its own (`/etc/easy-cs-ai/secrets/`, 0600) and the certificate in the certificate bundle of LibreChat, and recreates only the API container of LibreChat. Run again with the same arguments it changes nothing; with another URL it updates the endpoint. `remove-endpoint` removes the entry, its key, its certificate and its share of the bundle, and is idempotent. Without `--model`, LibreChat asks the engine for its list of models when it starts (a known behaviour, the scripts always give `--model`).
 - `list-endpoints` shows the endpoints. `run-phase link … --prune` (what the link script calls) removes the endpoints a link script created and that the bundle no longer lists, never those added by hand.
 - **Test:** bats (`librechat.bats`: add, update, idempotence, validation, removal, the key and the certificate; `cli_phase.bats`: the link script, `--prune`), scenario (`multi-vm.sh`: the link script on one web VM, `add-endpoint` by hand on the other).
-- **What the commands do not give you**, written as gaps in [TODO.md](../TODO.md#maintenance-by-hand-gaps): the key and the certificate to put in the two files above come from the engine VM, and no command prints the certificate (the link file holds it).
+- **What the commands do not give you**, written as gaps in [TODO.md](../TODO.md#maintenance-by-hand-gaps): the key and the certificate to put in the two files above come from the engine VM, and no command prints the certificate (the link file holds it). **Proposed**, not implemented: [`show-certificate`](spec-maintenance-commands.md#1-component-proxy-nginx-show-certificate), and [`relink`](spec-maintenance-commands.md#4-easy-cs-ai-relink) that updates an endpoint from the link file with no generation.
 
 ## Close the registration of LibreChat
 
@@ -146,7 +146,7 @@ easy-cs-ai uninstall --all --purge
 | Move a model: `add` on the new engine VM, `remove` on the old one | `add`, `remove` | yes, for the VM they run on |
 | Show it in the web VM, and forget the old endpoint | `add-endpoint`, `remove-endpoint` by hand, or the link script with `--prune` | by hand only: **gap** |
 
-The gaps are listed, each with what blocks it, in [TODO.md](../TODO.md#maintenance-by-hand-gaps). No sequence is proposed here before they are settled with a specification: rc4 asks that the commands make the change, not a procedure made of edited files ([decisions](rc4.md#decisions-of-the-review)). **Not tested.**
+The gaps are listed, each with what blocks it, in [TODO.md](../TODO.md#maintenance-by-hand-gaps), and **specified** (proposed, awaiting approval) in [spec: maintenance commands](spec-maintenance-commands.md), which gives the sequences of [replacing an engine VM](spec-maintenance-commands.md#the-tasks-it-closes) and of [moving a model](spec-maintenance-commands.md#5-moving-a-model). No sequence is given here before the commands exist and have been run: rc4 asks that the commands make the change, not a procedure made of edited files ([decisions](rc4.md#decisions-of-the-review)). **Not tested.**
 
 ## Where each task is covered
 
