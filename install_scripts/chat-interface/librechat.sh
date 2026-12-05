@@ -41,7 +41,7 @@ readonly PROXY_SCRIPT="$LIB_DIR/../proxy/$PROXY.sh"
 # shellcheck source=../lib/common.sh
 source "$LIB_DIR/common.sh"
 
-ACTION="" FORCE=0 PURGE=0 MAKE_DEFAULT=0 ENDPOINT_MODEL="" ENDPOINT_KEY_FILE="" ENDPOINT_CA_FILE="" ENDPOINT_CREATED_BY=""
+ACTION="" FORCE=0 PURGE=0 MAKE_DEFAULT=0 ENDPOINT_MODEL="" ENDPOINT_KEY_FILE="" ENDPOINT_CA_FILE="" ENDPOINT_CREATED_BY="" ENDPOINT_REPLACES=""
 POSITIONAL=()
 
 usage() {
@@ -51,7 +51,7 @@ Usage: librechat.sh <action> [options]
 Actions: $ACTIONS
 
   add-endpoint <name> <url> [--model <model>] [--api-key-file <path|->] [--ca-file <path>]
-                    [--created-by <who>]
+                    [--created-by <who>] [--replaces <old-name>]
                                                 declare an OpenAI-compatible endpoint (prints its URL)
   remove-endpoint <name>                        remove it
   list-endpoints                                print the endpoints as JSON (name, url, model, created_by), never a key
@@ -66,6 +66,7 @@ Options:
   --api-key-file <path>      add-endpoint: the API key the endpoint expects (mode 0600, or - for stdin), kept as a secret
   --ca-file <path>           add-endpoint: the certificate (or CA) the endpoint is verified against, for a self-signed or private-CA proxy
   --created-by <who>         add-endpoint: mark the endpoint as created by <who> (lowercase letters, digits, -), for list-endpoints
+  --replaces <old-name>      add-endpoint: remove that endpoint (its key, its certificate) in the same change: one recreation of the api container
   --health-timeout <s>       seconds to wait for LibreChat (default $HEALTH_TIMEOUT)
   --lock-timeout <s>         wait for a busy component lock instead of failing
   --default                  install: make LibreChat the default chat interface
@@ -156,6 +157,13 @@ parse_args() {
             shift
             ;;
         --created-by=*) once_only --created-by; ENDPOINT_CREATED_BY="${opt#*=}" ;;
+        --replaces)
+            once_only --replaces
+            [[ $# -gt 0 ]] || die "$EXIT_USAGE" "$opt needs a value"
+            ENDPOINT_REPLACES="$1"
+            shift
+            ;;
+        --replaces=*) once_only --replaces; ENDPOINT_REPLACES="${opt#*=}" ;;
         --default) MAKE_DEFAULT=1 ;;
         --force) FORCE=1 ;;
         --purge) PURGE=1 ;;
@@ -277,6 +285,7 @@ describe() {
             { name: "model", type: "string", description: "The model the endpoint serves; without it LibreChat asks the engine for its models at its start (a model installed later shows after the next restart of the api container)" },
             { name: "api-key-file", type: "string", description: "The API key the endpoint expects: a file of mode 0600 or stricter, or - for stdin, never on the command line" },
             { name: "ca-file", type: "string", description: "PEM certificate (or CA) the endpoint is verified against, for a proxy with a self-signed or private-CA certificate" },
+            { name: "replaces", type: "string", description: "The name of an endpoint to remove in the same change (a rename): the api container is recreated once, not twice" },
             { name: "created-by", type: "string", description: "Marks the endpoint as created by this caller (lowercase letters, digits and -), which list-endpoints reports; an endpoint added without it is never marked" }
           ]
         }
@@ -859,10 +868,10 @@ key_value() {
 }
 
 do_add_endpoint() {
-    local name="$1" url="$2" model="$3" key="$4" ca="$5" by="${6:-}" new rc=0 var other
+    local name="$1" url="$2" model="$3" key="$4" ca="$5" by="${6:-}" old="${7:-}" new rc=0 var other
     FILES_CHANGED=0
     var="$(endpoint_key_var "$name")"
-    other="$(current_endpoints | jq -r --arg n "$name" --arg v "$var" '.[] | select(.name != $n and .key and (("EASY_CS_AI_KEY_" + (.name | ascii_upcase | gsub("[.-]"; "_"))) == $v)) | .name' | head -n 1)"
+    other="$(current_endpoints | jq -r --arg n "$name" --arg v "$var" --arg r "$old" '.[] | select(.name != $n and .name != $r and .key and (("EASY_CS_AI_KEY_" + (.name | ascii_upcase | gsub("[.-]"; "_"))) == $v)) | .name' | head -n 1)"
     if [[ -n "$key" && -n "$other" ]]; then
         die "$EXIT_USAGE" "the key of $name would share its variable with the endpoint $other: choose another name"
     fi
@@ -881,14 +890,52 @@ do_add_endpoint() {
     else
         drop_file "$(endpoint_ca_file "$name")"
     fi
-    new="$(current_endpoints | jq -c --arg n "$name" --arg u "$url" --arg m "$model" --argjson k "$([[ -n "$key" ]] && printf true || printf false)" --argjson c "$([[ -n "$ca" ]] && printf true || printf false)" --arg by "$by" '
-        (map(select(.name != $n))) + [{ name: $n, url: $u } + (if $m != "" then { model: $m } else {} end)
+    if [[ -n "$old" && "$old" != "$name" ]]; then
+        drop_file "$(endpoint_key_file "$old")"
+        drop_file "$(endpoint_ca_file "$old")"
+    fi
+    new="$(current_endpoints | jq -c --arg n "$name" --arg r "$old" --arg u "$url" --arg m "$model" --argjson k "$([[ -n "$key" ]] && printf true || printf false)" --argjson c "$([[ -n "$ca" ]] && printf true || printf false)" --arg by "$by" '
+        (map(select(.name != $n and .name != $r))) + [{ name: $n, url: $u } + (if $m != "" then { model: $m } else {} end)
             + (if $k then { key: true } else {} end) + (if $c then { ca: true } else {} end) + (if $by != "" then { created_by: $by } else {} end)]')"
     rebuild_bundle "$new"
     apply_endpoints "$new"
     write_endpoints_state "$new"
-    log_info "endpoint $name declared ($url)"
-    jq -n --arg u "$url" --argjson c "$((API_RECREATED))" '{ url: $u, changed: ($c == 1) }'
+    if [[ -n "$old" && "$old" != "$name" ]]; then
+        log_info "endpoint $name declared ($url), $old removed"
+    else
+        log_info "endpoint $name declared ($url)"
+    fi
+    jq -nc --arg u "$url" --argjson c "$((API_RECREATED))" '{ url: $u, changed: ($c == 1) }'
+}
+
+# dry_run_add_endpoint <name> <url> <model> <key> <ca> <by>: print, as JSON, what add-endpoint would change
+# for that endpoint: "url", "key" and "certificate" as changed|same, and "changed" (true when the api
+# container would be recreated). It compares the key and the certificate with the files kept here and
+# prints neither. A new endpoint is "changed" in everything it has.
+dry_run_add_endpoint() {
+    local name="$1" url="$2" model="$3" key="$4" ca="$5" by="$6" cur kf cf ukey="same" ucert="same" uurl="same" any=0
+    cur="$(current_endpoints | jq -c --arg n "$name" '.[] | select(.name == $n)')"
+    kf="$(root_path "$(endpoint_key_file "$name")")"
+    cf="$(root_path "$(endpoint_ca_file "$name")")"
+    if [[ -z "$cur" ]]; then
+        uurl=changed
+        any=1
+    else
+        [[ "$(jq -r '.url' <<<"$cur")" == "$url" ]] || uurl=changed
+        [[ "$(jq -r '.model // ""' <<<"$cur")" == "$model" && "$(jq -r '.created_by // ""' <<<"$cur")" == "$by" ]] || any=1
+    fi
+    if [[ -n "$key" ]]; then
+        [[ -f "$kf" && "$(cat "$kf")" == "$(endpoint_key_var "$name")=$key" ]] || ukey=changed
+    else
+        [[ ! -e "$kf" ]] || ukey=changed
+    fi
+    if [[ -n "$ca" ]]; then
+        { [[ -f "$cf" ]] && cmp -s "$ca" "$cf"; } || ucert=changed
+    else
+        [[ ! -e "$cf" ]] || ucert=changed
+    fi
+    [[ "$uurl$ukey$ucert" == samesamesame && $any == 0 ]] || any=1
+    jq -nc --arg u "$uurl" --arg k "$ukey" --arg c "$ucert" --argjson a "$any" '{ dry_run: true, url: $u, key: $k, certificate: $c, changed: ($a == 1) }'
 }
 
 cmd_add_endpoint() {
@@ -908,14 +955,18 @@ cmd_add_endpoint() {
     if [[ -n "$ENDPOINT_KEY_FILE" ]]; then
         key="$(key_value "$ENDPOINT_KEY_FILE")" || exit "$?"
     fi
+    if [[ -n "$ENDPOINT_REPLACES" ]]; then
+        check_endpoint_name "$ENDPOINT_REPLACES"
+    fi
     require_root
     require_installed
     if is_dry_run; then
         log_info "dry run: would declare the endpoint ${POSITIONAL[0]} (${POSITIONAL[1]}) and recreate the api container"
+        dry_run_add_endpoint "${POSITIONAL[0]}" "${POSITIONAL[1]}" "$ENDPOINT_MODEL" "$key" "$ca" "$ENDPOINT_CREATED_BY"
         return 0
     fi
     with_component_lock "$TYPE" "$NAME" add-endpoint run_logged add-endpoint do_add_endpoint \
-        "${POSITIONAL[0]}" "${POSITIONAL[1]}" "$ENDPOINT_MODEL" "$key" "$ca" "$ENDPOINT_CREATED_BY"
+        "${POSITIONAL[0]}" "${POSITIONAL[1]}" "$ENDPOINT_MODEL" "$key" "$ca" "$ENDPOINT_CREATED_BY" "$ENDPOINT_REPLACES"
 }
 
 do_remove_endpoint() {

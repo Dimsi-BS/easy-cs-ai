@@ -654,7 +654,7 @@ secret_of() { printf '%s/librechat-endpoint-%s.env' "$SECRETS" "$1"; }
 
 @test "add-endpoint declares the options of the remote link in its describe" {
     lc describe
-    [ "$(jq -c '.action_options["add-endpoint"] | map(.name)' <<<"$output")" = '["model","api-key-file","ca-file","created-by"]' ]
+    [ "$(jq -c '.action_options["add-endpoint"] | map(.name)' <<<"$output")" = '["model","api-key-file","ca-file","replaces","created-by"]' ]
 }
 
 @test "without the new options the rendered files are the ones of a local endpoint, byte for byte" {
@@ -869,4 +869,48 @@ secret_of() { printf '%s/librechat-endpoint-%s.env' "$SECRETS" "$1"; }
     lc install
     lc status --keep-options
     [ "$status" -eq 2 ]
+}
+
+@test "add-endpoint --replaces removes the old endpoint, its key and its certificate in one recreation of the api container" {
+    lc install
+    mk_key k.txt
+    mk_cert c1 llm1.test
+    lc add-endpoint old https://llm1.test/v1 --model m --api-key-file "$BATS_TEST_TMPDIR/k.txt" --ca-file "$BATS_TEST_TMPDIR/c1.crt"
+    lc add-endpoint keep https://llm3.test/v1 --model m
+    : >"$CALLS"
+    lc add-endpoint new https://llm1.test/v1 --model m --api-key-file "$BATS_TEST_TMPDIR/k.txt" --ca-file "$BATS_TEST_TMPDIR/c1.crt" --replaces old
+    [ "$status" -eq 0 ]
+    [ "$(grep -c 'force-recreate' <<<"$stderr")" -eq 1 ]
+    [ "$(jq -c '[.endpoints[].name]' "$STATE/components/librechat.json")" = '["keep","new"]' ]
+    [ ! -e "$(secret_of old)" ] && [ ! -e "$CONF/ca-old.crt" ]
+    [ -e "$(secret_of new)" ] && [ -e "$CONF/ca-new.crt" ]
+    cmp "$CONF/ca-bundle.crt" "$BATS_TEST_TMPDIR/c1.crt"
+    ! grep -q 'name: "old"' "$CONF/librechat.yaml"
+    # an unknown old name is not an error, and a bad one is refused
+    lc add-endpoint new https://llm1.test/v1 --model m --api-key-file "$BATS_TEST_TMPDIR/k.txt" --ca-file "$BATS_TEST_TMPDIR/c1.crt" --replaces gone
+    [ "$status" -eq 0 ]
+    lc add-endpoint new https://llm1.test/v1 --replaces 'Bad Name'
+    [ "$status" -eq 2 ]
+}
+
+@test "add-endpoint --dry-run reports the url, the key and the certificate as changed or same, never the values" {
+    lc install
+    mk_key k.txt
+    mk_key k2.txt other-key-value-98765
+    mk_cert c1 llm1.test
+    mk_cert c2 llm2.test
+    lc add-endpoint e1 https://llm1.test/v1 --model m --api-key-file "$BATS_TEST_TMPDIR/k.txt" --ca-file "$BATS_TEST_TMPDIR/c1.crt"
+    state="$(cat "$STATE/components/librechat.json")"
+    lc add-endpoint e1 https://llm1.test/v1 --model m --api-key-file "$BATS_TEST_TMPDIR/k.txt" --ca-file "$BATS_TEST_TMPDIR/c1.crt" --dry-run
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '{url, key, certificate, changed}' <<<"$output")" = '{"url":"same","key":"same","certificate":"same","changed":false}' ]
+    lc add-endpoint e1 https://llm1.test/v1 --model m --api-key-file "$BATS_TEST_TMPDIR/k2.txt" --ca-file "$BATS_TEST_TMPDIR/c2.crt" --dry-run
+    [ "$(jq -c '{url, key, certificate, changed}' <<<"$output")" = '{"url":"same","key":"changed","certificate":"changed","changed":true}' ]
+    lc add-endpoint e1 https://llm9.test/v1 --model m --api-key-file "$BATS_TEST_TMPDIR/k.txt" --ca-file "$BATS_TEST_TMPDIR/c1.crt" --dry-run
+    [ "$(jq -r '.url' <<<"$output")" = changed ]
+    lc add-endpoint e7 https://llm7.test/v1 --model m --api-key-file "$BATS_TEST_TMPDIR/k.txt" --dry-run
+    [ "$(jq -c '{url, key, certificate, changed}' <<<"$output")" = '{"url":"changed","key":"changed","certificate":"same","changed":true}' ]
+    [[ "$output$stderr" != *"$KEY"* && "$output$stderr" != *other-key-value* ]]
+    [ "$(cat "$STATE/components/librechat.json")" = "$state" ]
+    [ ! -e "$(secret_of e7)" ]
 }

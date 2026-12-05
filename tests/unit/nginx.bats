@@ -1495,3 +1495,38 @@ refresh_setup() {
     [ "$(jq -r .vm "$STATE/link.json")" = null ]
     [ "$(jq -r '.models | length' "$STATE/link.json")" -eq 2 ]
 }
+
+# --- install warns when a link file is out of date -------------------------------------------
+
+@test "install warns when a link file exists and the server name or the certificate changed, and writes nothing to it" {
+    link_setup
+    nginx export-link --vm engine --links "$LINKS"
+    f="$STATE/link-engine.json"
+    before="$(cat "$f")"
+    nginx install --server-name other.test
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"the link file /var/lib/easy-cs-ai/link-engine.json is out of date: the server name and the certificate of this proxy changed"* ]]
+    [[ "$stderr" == *"export-link --refresh"* ]]
+    [ "$(cat "$f")" = "$before" ]
+}
+
+@test "install warns when the API key changed, naming the key and never printing it" {
+    link_setup
+    nginx export-link --vm engine --links "$LINKS"
+    printf '%s\n' 'another-key-0123456789abcdef' >"$BATS_TEST_TMPDIR/newkey"
+    chmod 600 "$BATS_TEST_TMPDIR/newkey"
+    nginx install --server-name ai.test --api-key-file "$BATS_TEST_TMPDIR/newkey"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"is out of date: the API key of this proxy changed"* ]]
+    [[ "$output$stderr" != *another-key-0123456789abcdef* ]]
+}
+
+@test "install says nothing about the link file when nothing it holds changed, or when there is none" {
+    nginx install --server-name ai.test
+    [[ "$stderr" != *"out of date"* ]]
+    link_setup
+    nginx export-link --vm engine --links "$LINKS"
+    nginx install --server-name ai.test
+    [ "$status" -eq 0 ]
+    [[ "$stderr" != *"out of date"* ]]
+}
