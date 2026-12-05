@@ -2,15 +2,15 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)). Nothing of this is written. **Decision (developer, 2026-12-05):** before the [page of the CloudStack UI](spec-cloudstack.md) (a Rust core built for WebAssembly, contributed upstream), the first integration is **a command of the CLI that calls the Apache CloudStack (ACS) API** from the administrator's machine to create the VMs of a configuration, then **delivers the generated scripts to them by SSH**, phase 1 and phase 2 alike. **The delivery is a command of its own, `easy-cs-ai deliver`** (decided with the developer on 2026-12-05, see [decisions](#decisions)), shared with the future KVM integration. **No user-data, no cloud-init to run a script**: a phase 2 script has to be delivered by hand-like means anyway, so phase 1 uses the same way instead of a second one. No server, no UI, no Rust, no change to the install scripts. The facts about ACS come from its documentation read on 2026-12-05 (see [research](#research-and-feasibility)); **no CloudStack instance was run**, so every premise is listed in [to verify](#to-verify-on-a-real-instance).
+**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)). Nothing of this is written. **Decision (developer, 2026-12-05):** before the [page of the CloudStack UI](spec-cloudstack.md) (a Rust core built for WebAssembly, contributed upstream), the first integration is **a command of the CLI that calls the Apache CloudStack (ACS) API** from the administrator's machine to create the VMs of a configuration, then **delivers the generated scripts to them by SSH**, phase 1 and phase 2 alike. **The delivery is a command of its own, `easy-cs-ai deliver`** (decided with the developer on 2026-12-05, specified in [spec: deliver](spec-deliver.md)), shared with the KVM integration. **No user-data, no cloud-init to run a script**: a phase 2 script has to be delivered by hand-like means anyway, so phase 1 uses the same way instead of a second one. No server, no UI, no Rust, no change to the install scripts. The facts about ACS come from its documentation read on 2026-12-05 (see [research](#research-and-feasibility)); **no CloudStack instance was run**, so every premise is listed in [to verify](#to-verify-on-a-real-instance).
 
 ## Decisions
 
 Settled with the developer on 2026-12-05:
 
-1. **Host keys: trust on first use.** The key seen the first time is remembered in a `known_hosts` of the tool, a changed key is refused ([below](#the-deliver-command)).
+1. **Host keys: trust on first use.** The key seen the first time is remembered in a `known_hosts` of the tool, a changed key is refused ([spec: deliver](spec-deliver.md#rules-of-the-connection)).
 2. **Phase 2 is automated**, the engine VM's API key transiting through a private temporary folder of the administrator's machine.
-3. **The SSH delivery is a separate command, `easy-cs-ai deliver`**, because the future **KVM integration** uses it too; `cloudstack apply` calls it.
+3. **The SSH delivery is a separate command, `easy-cs-ai deliver`**, because the **KVM integration** uses it too; `cloudstack apply` calls it. It is [specified in its own document](spec-deliver.md), which holds decisions 1 and 2 as well.
 4. **ACS calls are signed by the tool** (`curl`, `openssl`, `jq`); CloudMonkey as a second backend only if a real use asks for it.
 5. **Names**: `easy-cs-ai cloudstack ...` for ACS and `easy-cs-ai deliver` for the delivery; KVM will have its own command (`kvm`), calling `deliver` as well.
 6. **`destroy` keeps the data disks** unless `--delete-data-disks` is given, after a listing and a confirmation; the target file has no `destroy` section.
@@ -36,7 +36,7 @@ It is the **simple first step** of the [CloudStack integration](spec-cloudstack.
 2. **The configuration stays cloud-agnostic.** Nothing about CloudStack (zone, offering, template, network) enters the file of [spec: config](spec-config.md), as the page spec already says. A second file, the **target file**, holds it, and the SSH access to the VMs.
 3. **Plan, then apply.** `cloudstack plan` shows what would be created and run and changes nothing in ACS (it only lists) and nothing on a VM. `apply` shows the same plan and asks for confirmation (`--yes` to skip it for a program), like the page's [creation screen](spec-cloudstack.md#screen-2-creation).
 4. **Idempotent and resumable.** Running `apply` again creates only the VMs that are missing and runs only the phases that are not done for the generation (found by [tag](#tags-and-progress)). The scripts themselves converge when re-run ([contract](spec-script-contract.md)).
-5. **Secrets stay where they are.** The ACS secret key signs and is never written. No secret in the target file, the plan, the logs or the tags. The **link files** hold an engine VM's API key: they transit through a private temporary folder of the administrator's machine, removed at the end in every case ([phase 2](#phase-2)).
+5. **Secrets stay where they are.** The ACS secret key signs and is never written. No secret in the target file, the plan, the logs or the tags. The **link files** hold an engine VM's API key: they transit through a private temporary folder of the administrator's machine, removed at the end in every case ([phase 2 of `deliver`](spec-deliver.md#phase-2)).
 6. **Only the VMs, at first.** The command creates VMs, their instance group and their tags. It creates **no network, no firewall or security-group rule, no key pair, no template**: the plan lists them as *to do by hand* (22 for the command itself, 443 of each proxy, 8443 of the chat interface) and the target file names those that exist. The rules are a [later step](#later-steps).
 7. **A read of the state before any write.** The command lists what exists (zone, offering, template, network, key pair, VMs of the group) and refuses an ambiguous or missing reference (two templates of that name, an offering that does not exist) with exit 2, before creating anything.
 
@@ -53,12 +53,12 @@ easy-cs-ai cloudstack destroy <config> --target <target-file> [--expunge] [--yes
 easy-cs-ai deliver <config> --hosts <hosts-file> [--output <dir>] [--phase 1|2] [--only <vm>]... [--timeout <s>] [--yes]
 ```
 
-All accept `--json` and `--dry-run` like the other commands ([rule](decision-json-output-rule.md)); `plan` is the dry run of `apply`. `deliver` is [described below](#the-deliver-command): `apply` is the creation of the VMs followed by one call to it.
+All accept `--json` and `--dry-run` like the other commands ([rule](decision-json-output-rule.md)); `plan` is the dry run of `apply`. `deliver` is [specified in its own document](spec-deliver.md): `apply` is the creation of the VMs followed by one call to it.
 
 - **`plan`** validates the configuration (the validation of `script`, exit 2 on an error), generates the scripts in a temporary folder (or reads the generation named by `--output`, so that what is run is what the administrator reviewed), reads ACS, and prints per VM: the offering, the template, the zone, the network, the key pair, the name, and the steps (create, phase 1, phase 2) with what is *done*, *to do* or *blocked*. It lists the resources it does not create (the ports to open) and, for a VM that exists, whether SSH answers.
 - **`apply`** does `plan`, asks for confirmation, then:
   1. **Create** the VMs missing: `deployVirtualMachine` (no `userdata`, the key pair given), waits for the jobs, tags.
-  2. **Deliver**: builds the hosts document from the target file and the addresses ACS reports (what `deliver --hosts` reads) and runs [`deliver`](#the-deliver-command) for the phases not yet done according to the [progress tags](#tags-and-progress): wait for SSH, phase 1 on every VM in parallel, then phase 2.
+  2. **Deliver**: builds the hosts document from the target file and the addresses ACS reports (what `deliver --hosts` reads) and runs [`deliver`](spec-deliver.md) for the phases not yet done according to the [progress tags](#tags-and-progress): wait for SSH, phase 1 on every VM in parallel, then phase 2.
   3. **Tags** each VM with the phase that `deliver` reports successful for it (its `--json` gives the result per VM and phase).
   4. Prints the [next steps](spec-multi-vm.md#next-steps) that remain (there are none when everything succeeded), as `script` does.
 
@@ -91,7 +91,7 @@ JSON, `schema_version` 1, a human-written file kept next to the configuration. I
 - `endpoint`: the URL of `/client/api` (the management server, or a reverse proxy in front of it). `https` only unless `--insecure-http` is given for a lab.
 - `topology`: the name of the topology (the shape of a [VM name](spec-config.md#vms)); it names the **instance group** and the tag `easy-cs-ai.topology`.
 - `vms.<name>`: one entry per VM of the configuration (**a missing entry is an error, an unknown one is a warning**); its fields override `defaults`. `template` and `service_offering` are **names** (resolved by `listTemplates` with `templatefilter=executable` and `listServiceOfferings`; an id is accepted when written `id:<uuid>`). `root_disk_gb` maps to `rootdisksize`.
-- The `ssh` section and the `address` of each VM are what `apply` passes to [`deliver`](#the-deliver-command) as its hosts document (same shape, see below).
+- The `ssh` section and the `address` of each VM are what `apply` passes to [`deliver`](spec-deliver.md) as its hosts document (same shape, see below).
 - `keypair`: an existing ACS key pair, given to `deployVirtualMachine` (`keypairs`); it is how the template puts the public key in the VM. `ssh.identity_file` is the matching private key, **a path**, never its content.
 - `ssh.user` is the user the template creates (it varies by template: `ubuntu`, `debian`, `root`); when it is not `root` the command uses `sudo` without a password, which a cloud image gives it, and checks it in the plan.
 - `vms.<name>.address`: the address the administrator's machine uses for that VM, **when it is not the one ACS reports** (a public IP in front of an isolated network, a port forwarding with `ssh_port`). Without it the command uses the address of the VM's default NIC as ACS gives it.
@@ -144,52 +144,17 @@ A tag holds no secret. A new generation (the scripts were regenerated) has anoth
 
 ## The `deliver` command
 
-```text
-easy-cs-ai deliver <config> --hosts <hosts-file> [--output <dir>] [--phase 1|2] [--only <vm>]... [--timeout <s>] [--yes]
-```
+The delivery is **not specified here**: it is [`easy-cs-ai deliver`](spec-deliver.md), shared with the KVM integration (hosts document, wait for SSH, phase 1 in parallel, [phase 2](spec-deliver.md#phase-2) with the link files, host keys, result and exit codes). `apply` creates the VMs and calls it once; what stays here is what only CloudStack does:
 
-It runs **the scripts of a generation on machines it reaches by SSH**, and knows nothing about any cloud: `cloudstack apply` calls it, and so will the KVM integration. It takes the configuration (and generates the scripts, or reads the generation of `--output`), and a **hosts document** that says where each VM of the configuration is:
-
-```json
-{
-  "schema_version": 1,
-  "ssh": { "user": "ubuntu", "identity_file": "~/.ssh/ops-key", "port": 22 },
-  "vms": {
-    "engine": { "address": "10.0.0.11" },
-    "web":    { "address": "203.0.113.20", "ssh_port": 2222 }
-  }
-}
-```
-
-(`apply` builds the same shape from the target file; a missing VM is exit 2, an unknown one a warning.) `--phase` restricts it to one phase, `--only` to some VMs; without them it does phase 1 everywhere, then phase 2. `--dry-run` prints what it would copy and run. Its `--json` document gives, per VM and phase, `done`, `failed` (with the exit code and the log) or `blocked` (with what it waits for), which is what `cloudstack apply` turns into tags. **It keeps no state of its own**: the scripts converge when re-run ([contract](spec-script-contract.md)), so running it again is safe, and the callers decide what not to pass. Exit codes as those of `apply` above (0, 1 a script failed, 2 usage, 4 unreachable or blocked, 5 network).
-
-For each VM and each phase, it does what a person does today, and nothing more:
-
-1. **Wait for SSH**: `ssh` with a short connect timeout, retried until the VM answers or `--timeout` (exit 4, naming the VM, its address and the rule to open).
-2. **Copy** the script (`scp`) into a private folder of the VM, mode `0700`, created by the command.
-3. **Run it as root** (`sudo bash <script>` for a user other than root), with the output streamed to the log of the VM (`<generation folder>/logs/<phase>-<vm>.log`, mode `0600`) and the exit code of the script kept. The scripts are re-runnable and print the `[LEVEL]` logs and the failure block described in [spec: several VMs](spec-multi-vm.md#when-a-script-fails), which the command shows as they are.
-4. **Remove** the copied script (it holds no secret, but a stale script is noise).
-
-- **Host keys** (decision 1). A new VM's host key is not known in advance. The command uses its own `known_hosts` file (`~/.config/easy-cs-ai/known_hosts`), accepts a key the **first** time it sees an address (`StrictHostKeyChecking=accept-new`) and refuses a **changed** key (exit 4, the line to remove). This is trust on first use, said in the plan.
-- **No password, no agent forwarding.** Authentication is the identity file only, `BatchMode=yes`; nothing is typed.
-- **The system `ssh` and `scp`** are used (no library); their options are fixed by the command, and a `ssh_extra_options` list in the target file is refused in the first version.
-- **Running on a VM does not need the command to stay**: the script is the same, and a lost connection leaves a phase that can be run again. (A script run in the foreground over SSH dies with the connection; the command runs it under `systemd-run --wait` when available, so that the install continues and the command re-attaches, otherwise accepts that a lost connection is a failed phase to re-run. To confirm in the first real run: the installs download models and are long.)
-
-### Phase 2
-
-For each chat-interface VM that has a link script ([the link script](spec-multi-vm.md#the-link-script)), once its phase 1 and that of the engine VMs it reads from have succeeded:
-
-1. **Fetch** the link file of each engine VM (`/var/lib/easy-cs-ai/link-<vm>.json`, root, `0600`) through `ssh` into a **private temporary folder of the administrator's machine** (mode `0700`, in the runtime directory when there is one), the file itself `0600`.
-2. **Copy** them to the chat-interface VM (`scp`, then `chmod 600` there, which the link script requires) and run the link script with `--host <engine-vm>=<address>` when the link file's server name is not enough: the address is the one **the web VM** must use, i.e. the engine VM's address **in the network the two share** as ACS reports it (the NIC), which must be one of the `certificate_names` of the link file (the proxy was installed with the addresses of the machine, [spec: several VMs](spec-multi-vm.md#the-link-script)); if it is not, the command stops for that link and says which name to add, as the link script does.
-3. The link script removes its copies on success (its default); **the temporary folder of the administrator's machine is removed by the command at the end in every case** (success, failure, interruption by a trap), and the plan says that the key transits there. Nothing prints a key.
-
-A **phase 2 that cannot be done is reported, not hidden** (`blocked`, exit 4), with what the administrator can still do by hand: it is the [same path as today](several-vms.md).
+- **The hosts document** is built from the `ssh` section of the target file and the address of each VM as ACS reports it (the NIC of the network named in the target), in the [shape `deliver` reads](spec-deliver.md#the-hosts-document).
+- **The tags** are written from the `--json` result of `deliver`: `easy-cs-ai.phase1` and `easy-cs-ai.phase2` get the generation of a phase reported `done`, nothing for `failed` or `blocked` ([tags](#tags-and-progress)).
+- **Reaching the VMs** is the main prerequisite of this integration (a public address and a rule for port 22 on an isolated network, [research](#research-and-feasibility)); `deliver` only reports the VM it cannot reach, and the plan says which rule to open.
+- **Destroying a VM** removes its line from the `known_hosts` of the tool ([host keys](spec-deliver.md#rules-of-the-connection)).
 
 ## Tests
 
-- **Unit tests (`bats`)**, against a **fake ACS** (a small local HTTP server answering the commands above from files) and a **fake `ssh`/`scp`** (a stub on the `PATH` that records its arguments and runs the script in a sandbox, in the style of `EASY_CS_AI_ROOT`): the signature against the guide's example (`Lxx1DM40AjcXU%2FcaiK8RAP0O1hU%3D`); the plan lists exactly what is created and run and nothing that exists; nothing changes before confirmation; a rerun after a failure at each step does only what is missing; a failed job or script removes nothing and the other VMs continue; an untagged VM is never destroyed; phase 2 only after the phase 1 of its VM and its engine VMs; the link files are `0600`, in a private folder, removed on success, failure and interruption; no secret in the requests, the plan, the logs or the tags; a changed host key is refused; `--json` documents; exit codes.
-- **Parity**: the scripts delivered to a VM are byte for byte the ones `script` wrote for it.
-- **Integration**: the SSH delivery and the phase 2 transfer do not need ACS at all, so [`tests/integration/multi-vm.sh`](../tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh) (three libvirt VMs) can run them through a target that gives the addresses (`deliver --hosts` with the addresses of the VMs), which tests the part that matters most before any ACS is available. The ACS part (create, tag, group, destroy) is tested on a real ACS, **not available today**: until then it is *implemented, not verified*.
+- **Unit tests (`bats`)**, against a **fake ACS** (a small local HTTP server answering the commands above from files) and the **fake `ssh`/`scp`** of [`deliver`](spec-deliver.md#tests): the signature against the guide's example (`Lxx1DM40AjcXU%2FcaiK8RAP0O1hU%3D`); the plan lists exactly what is created and run and nothing that exists; nothing changes before confirmation; a rerun after a failure at each step does only what is missing; a failed job or script removes nothing and the other VMs continue; an untagged VM is never destroyed; the tags are written from the result of `deliver`; no secret in the requests, the plan, the logs or the tags; `--json` documents; exit codes.
+- **What `deliver` tests itself** (parity of the scripts, link files, host keys, phase 2) is in its [specification](spec-deliver.md#tests); the ACS part (create, tag, group, destroy) is tested on a real ACS, **not available today**: until then it is *implemented, not verified*.
 
 ## Research and feasibility
 
@@ -231,7 +196,7 @@ Done on 2026-12-05 from the ACS 4.22 documentation (the earlier reading of 2026-
 
 ## Later steps
 
-In this order, each a change of its own, after the first real run: (1) the rules for the ports of the stack on the kinds of network the cloud uses; (2) a bastion (`--jump`) in `deliver`, and the **KVM integration**, which creates its VMs through libvirt and calls `deliver` like `apply`; (3) the configuration saved as an annotation of the group; (4) a `cmk` backend if a real use asks for it; (5) the status read from the proxy ([status document](spec-cloudstack.md#status-document-what-is-written-and-what-is-not)), joining the page spec.
+In this order, each a change of its own, after the first real run: (1) the rules for the ports of the stack on the kinds of network the cloud uses; (2) a bastion (`--jump`) in [`deliver`](spec-deliver.md#later-steps), and the **KVM integration**, which creates its VMs through libvirt and calls `deliver` like `apply`; (3) the configuration saved as an annotation of the group; (4) a `cmk` backend if a real use asks for it; (5) the status read from the proxy ([status document](spec-cloudstack.md#status-document-what-is-written-and-what-is-not)), joining the page spec.
 
 ## To verify on a real instance
 
@@ -242,13 +207,9 @@ In this order, each can change the design:
 3. **The signature**: lowercased values accepted, `%20` and `+`, and the form body of a POST signed as the guide's GET.
 4. **`createTags` wire syntax** and the key and value limits; `group` creating the instance group; filtering `listVirtualMachines` by group and by tag.
 5. **What a plain user (not admin) of the account may call**: `listTemplates`, `listServiceOfferings`, `listNetworks`, `listSSHKeyPairs`.
-6. **A long install over SSH** (models are downloaded): the connection holding, and `systemd-run --wait` re-attaching.
-7. **The address that the web VM must use** for the engine VM, against the `certificate_names` of its link file.
-8. The behaviour of an `apply` run again after a job or a script failed at each step.
+6. The behaviour of an `apply` run again after a job or a script failed at each step.
 
 ## Open questions
 
 - **The `cmk` backend**, decided as later ([decision 4](#decisions)): signing by `openssl` shows the secret key in the process list of the administrator's machine for the duration of a call, a limit that stays stated.
-- **Fingerprint option**: should the hosts document accept an optional host key fingerprint per VM for whoever wants to lock the first connection (trust on first use stays the default)?
-- **The KVM integration** will define what a hosts document is for machines it creates itself (addresses from libvirt): to align with `deliver` when that spec is written.
 - **The hostname rule** (`<topology>-<vm>`): ACS limits and uniqueness of an instance name inside a domain, to verify.
