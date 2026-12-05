@@ -1,0 +1,132 @@
+# Spec: delivering the scripts of a generation (`easy-cs-ai deliver`)
+
+[← Back to docs](README.md)
+
+**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)). Nothing of this is written. The decisions below were settled with the developer on 2026-12-05, in the specification of the first CloudStack integration, and are moved here unchanged so that the **two integrations that use `deliver` (CloudStack through its API, KVM through libvirt) point to one place**. The work of this subject is done on the branch `kvm-cloudstack-common`, the target of the pull requests of the common part, so that rc4 is not disturbed.
+
+## Purpose
+
+Today the administrator copies each phase 1 script to its VM and runs it, carries the link files from the engine VMs to the chat-interface VMs and runs the phase 2 scripts ([several VMs](several-vms.md)). `deliver` does exactly that, **by SSH, to machines that already exist**, and knows nothing about any cloud or hypervisor:
+
+```text
+integration (cloudstack, kvm)            deliver
+ creates the VMs, finds their addresses ─► hosts document ─► phase 1 on every VM (parallel)
+                                                          ─► carry the link files, phase 2
+ marks each VM with what deliver reports ◄─ its --json
+```
+
+An integration is **the creation of the VMs, followed by one call to `deliver`**; what is specific to a cloud (API, libvirt, tags, marks) stays in the integration, what is common is written once, here.
+
+## Decisions
+
+1. **Host keys: trust on first use.** The key seen the first time is remembered in a `known_hosts` of the tool, a changed key is refused ([below](#the-command)).
+2. **Phase 2 is automated**, the API key of an engine VM transiting through a private temporary folder of the administrator's machine ([phase 2](#phase-2)).
+3. **The SSH delivery is a command of its own**, `easy-cs-ai deliver`, because more than one integration uses it.
+4. **One way to deliver a script**: `scp` and `ssh`, as root, for phase 1 and phase 2 alike. **No user-data, no cloud-init to run a script**: a phase 2 script has to be delivered by SSH anyway, so phase 1 uses the same way instead of a second one. Cloud-init, where an integration uses it, only gives the VM its name, its user and the administrator's public key.
+5. **No secret in what is written.** The scripts hold none; the only secret in motion is the API key of an engine VM in phase 2, which never leaves the private temporary folder and is never printed.
+
+## The command
+
+```text
+easy-cs-ai deliver <config> --hosts <hosts-file> [--output <dir>] [--phase 1|2] [--only <vm>]... [--timeout <s>] [--yes]
+```
+
+It runs **the scripts of a generation on machines it reaches by SSH**. It takes the configuration (and generates the scripts, or reads the generation of `--output`, so that what is run is what the administrator reviewed), and a **hosts document** that says where each VM of the configuration is.
+
+### The hosts document
+
+```json
+{
+  "schema_version": 1,
+  "ssh": { "user": "ubuntu", "identity_file": "~/.ssh/ops-key", "port": 22 },
+  "vms": {
+    "engine": { "address": "10.0.0.11" },
+    "web":    { "address": "203.0.113.20", "ssh_port": 2222 }
+  }
+}
+```
+
+An integration builds this document from its own target file and from the addresses its cloud or hypervisor reports; `deliver` reads it and nothing else about the target. A VM of the configuration missing from it is exit 2, an unknown one a warning. `ssh_port` of a VM overrides the one of `ssh`.
+
+### What it does
+
+`--phase` restricts it to one phase, `--only` to some VMs; without them it does phase 1 everywhere, then phase 2. `--dry-run` prints what it would copy and run. Like the other commands it accepts `--json` ([rule](decision-json-output-rule.md)).
+
+For each VM and each phase, it does what a person does today, and nothing more:
+
+1. **Wait for SSH**: `ssh` with a short connect timeout, retried until the VM answers or `--timeout` (exit 4, naming the VM, its address and the port to open).
+2. **Copy** the script (`scp`) into a private folder of the VM, mode `0700`, created by the command.
+3. **Run it as root** (`sudo bash <script>` for a user other than root), with the output streamed to the log of the VM (`<generation folder>/logs/<phase>-<vm>.log`, mode `0600`) and the exit code of the script kept. The scripts are re-runnable and print the `[LEVEL]` logs and the failure block described in [spec: several VMs](spec-multi-vm.md#when-a-script-fails), which the command shows as they are.
+4. **Remove** the copied script (it holds no secret, but a stale script is noise).
+
+The VMs of a phase run **in parallel**; the phase 2 of a VM starts once its own phase 1 and those of the engine VMs it reads from have succeeded. A VM that fails does not stop the others: the failure is reported at the end.
+
+### The result
+
+Its `--json` document gives, per VM and phase, `done`, `failed` (with the exit code and the log) or `blocked` (with what it waits for). It is what an integration turns into its progress marks (tags in CloudStack, domain metadata in KVM). **`deliver` keeps no state of its own**: the scripts converge when re-run ([contract](spec-script-contract.md)), so running it again is safe, and the caller decides what not to pass (`--phase`, `--only`).
+
+**Exit codes** from the [contract](spec-script-contract.md#exit-codes): 0 done or nothing to do; 1 a script failed on a VM (its exit code and log are printed as given, **nothing is removed on its own**, the other VMs go on); 2 usage, invalid configuration or hosts document; 4 a VM unreachable, a changed host key, a phase 2 blocked; 5 network error.
+
+### Rules of the connection
+
+- **Host keys** (decision 1). A new VM's host key is not known in advance. The command uses its own `known_hosts` file (`~/.config/easy-cs-ai/known_hosts`), accepts a key the **first** time it sees an address (`StrictHostKeyChecking=accept-new`) and refuses a **changed** key (exit 4, the line to remove). This is trust on first use, said in the plan. An integration that destroys a VM removes its line, so that a VM made again under the same address is not refused.
+- **No password, no agent forwarding.** Authentication is the identity file only, `BatchMode=yes`; nothing is typed.
+- **The system `ssh` and `scp`** are used (no library); their options are fixed by the command, and a `ssh_extra_options` list in the hosts document is refused in the first version.
+- **Running on a VM does not need the command to stay**: the script is the same, and a lost connection leaves a phase that can be run again. (A script run in the foreground over SSH dies with the connection; the command runs it under `systemd-run --wait` when available, so that the install continues and the command re-attaches, otherwise accepts that a lost connection is a failed phase to re-run. To confirm in the first real run: the installs download models and are long.)
+
+### Phase 2
+
+For each chat-interface VM that has a link script ([the link script](spec-multi-vm.md#the-link-script)), once its phase 1 and that of the engine VMs it reads from have succeeded:
+
+1. **Fetch** the link file of each engine VM (`/var/lib/easy-cs-ai/link-<vm>.json`, root, `0600`) through `ssh` into a **private temporary folder of the administrator's machine** (mode `0700`, in the runtime directory when there is one), the file itself `0600`.
+2. **Copy** them to the chat-interface VM (`scp`, then `chmod 600` there, which the link script requires) and run the link script with `--host <engine-vm>=<address>` when the link file's server name is not enough: the address is the one **the web VM** must use, i.e. the engine VM's address **in the network the two share** as the hosts document gives it, which must be one of the `certificate_names` of the link file (the proxy was installed with the addresses of the machine, [spec: several VMs](spec-multi-vm.md#the-link-script)); if it is not, the command stops for that link and says which name to add, as the link script does.
+3. The link script removes its copies on success (its default); **the temporary folder of the administrator's machine is removed by the command at the end in every case** (success, failure, interruption by a trap), and the plan says that the key transits there. Nothing prints a key.
+
+A **phase 2 that cannot be done is reported, not hidden** (`blocked`, exit 4), with what the administrator can still do by hand: it is the [same path as today](several-vms.md).
+
+## What an integration does, and what it does not
+
+| `deliver` | The integration (`cloudstack`, `kvm`) |
+| --- | --- |
+| Reads the hosts document, nothing about the cloud | Creates the VMs, finds their addresses, builds the hosts document |
+| Waits for SSH, copies, runs, fetches and carries the link files | Gives the VM its name, its user and the public key (never a script) |
+| Reports `done`, `failed` or `blocked` per VM and phase | Marks each VM with the phase reported successful, and passes only the phases not yet done |
+| Removes nothing | Destroys only what it created and marked |
+| Keeps the `known_hosts` of the tool | Removes the line of a VM it destroys |
+
+## Tests
+
+- **Unit tests (`bats`)** with a **fake `ssh` and `scp`** (a stub on the `PATH` that records its arguments and runs the script in a sandbox, in the style of `EASY_CS_AI_ROOT`): the hosts document is validated (a missing VM is exit 2); the copied script is the one of the generation, in a `0700` folder, removed after the run; the log is `0600`; a failed script leaves the others going and is reported at the end; phase 2 only after the phase 1 of its VM and of its engine VMs; the link files are `0600`, in a private folder, removed on success, failure and interruption; no key in the output, the logs or the `--json`; a changed host key is refused (exit 4); `--phase`, `--only`, `--dry-run`; `--json` documents; exit codes.
+- **Parity**: the scripts delivered to a VM are byte for byte the ones `script` wrote for it.
+- **Integration**: `deliver` needs no cloud at all, so [`tests/integration/multi-vm.sh`](../tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh) (three libvirt VMs) can run it with a hosts document that gives the addresses of the VMs, which tests the part that matters most before any integration exists.
+
+## What it relies on
+
+- The [configuration of version 2](spec-config.md) and `script` (the scripts of a generation, per VM, with the folder per generation): implemented.
+- `run-phase`, the link file and the link script ([spec: several VMs](spec-multi-vm.md#follow-up-scripts)): implemented; they are delivered as they are. The link script's `--host` and its checks are what the transfer relies on.
+- No change to the install scripts.
+
+## Not in this version
+
+- **A bastion** (`ssh -J`, `--jump`): a [later step](#later-steps); until then the administrator's machine reaches the VMs, or the command is run from a machine that does.
+- **A user-data mode** (the script run by cloud-init at first boot, for a cloud where SSH is not reachable): not specified; it would be a second delivery of the same scripts and is only worth it if such a cloud is a real case.
+- **Creating or finding a VM**, networks, rules, keys: the integrations.
+- **A state of its own**: the callers decide what not to pass.
+
+## Later steps
+
+Each a change of its own, after the first real run: (1) a bastion (`--jump`), which a remote hypervisor or a cloud with no public address needs; (2) an optional host key fingerprint per VM in the hosts document ([open question](#open-questions)).
+
+## To verify on a real run
+
+In this order, each can change the design:
+
+1. **The SSH user** of the images has `sudo` with no password, and the public key reaches it, on a template of CloudStack and on a cloud image under KVM.
+2. **A long install over SSH** (models are downloaded): the connection holding, and `systemd-run --wait` re-attaching.
+3. **The address that the web VM must use** for the engine VM, against the `certificate_names` of its link file, on a shared network and on a NAT network.
+
+## Open questions
+
+- **Who builds the hosts document**: `cloudstack` and `kvm` each turn their target's `ssh` section and the addresses of their cloud into it. Whether they share the code that does it, or only the **format** read by `deliver`, is to settle before the first of them is written. Proposal: share the format only (a validation function in `deliver`), since the sources of the addresses have nothing in common.
+- **Fingerprint option**: should the hosts document accept an optional host key fingerprint per VM for whoever wants to lock the first connection (trust on first use stays the default)?
+- **The skeleton of the integration commands** (`plan`, `apply`, `status`, `destroy`, the target file, the marks) is written once in [spec: the commands of an integration](spec-integration-commands.md).
