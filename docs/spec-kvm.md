@@ -32,15 +32,12 @@ It reuses what the project already does for its own tests: [`tests/integration/v
 
 ## Principles
 
-1. **Same shape as the CloudStack integration.** `plan`, `apply`, `status`, `destroy`; a **target file** that holds everything the configuration must not hold; progress marks that make `apply` resumable; creation by the hypervisor's own interface, delivery by [`deliver`](spec-deliver.md). What is common is written once, in [spec: deliver](spec-deliver.md).
-2. **The configuration stays cloud-agnostic.** Nothing about libvirt (network, pool, image, size) enters the file of [spec: config](spec-config.md). The target file holds it. The same configuration can be given to `kvm apply` and to `cloudstack apply`.
-3. **Run on the hypervisor, locally.** The command talks to the libvirt of the machine it runs on (`qemu:///system`). It does not reach a remote libvirt (see [not in this version](#not-in-this-version)). The VMs are reached over the virtual network, which the hypervisor sees.
-4. **No script runs through cloud-init.** The seed of cloud-init gives the VM its **name, its user and the public key** of the administrator, and nothing else (same rule as the CloudStack integration: one way to deliver a script, `deliver`). No user-data script, therefore no size limit and no secret in the seed.
-5. **Plan, then apply.** `plan` reads the hypervisor and changes nothing; `apply` shows the same plan and asks for confirmation (`--yes` to skip it for a program).
-6. **Idempotent and resumable.** `apply` creates only what is missing and runs only the phases that are not done for the generation (found by the [marks](#marks-and-progress)). A re-run after a failure at any step doubles nothing.
-7. **Only what it created, and it marks it.** `status` and `destroy` list and touch **only** domains that carry the topology mark. A domain made by hand is never changed, even with the same name: that is an error (exit 2), not an adoption.
-8. **No secret in what it writes.** The seed, the libvirt metadata, the plan and the logs hold none. The only secret in motion is the API key of an engine VM in phase 2, which `deliver` carries through a private temporary folder ([decision 2 of spec: deliver](spec-deliver.md#decisions)).
-9. **A read of the state before any write.** The command checks the hypervisor (KVM available, network, pool, free memory and disk, image) and refuses a missing or ambiguous reference before creating anything.
+The principles of every integration (cloud-agnostic configuration, one way to deliver a script, plan then apply, a read before any write, idempotent and resumable, only what it created and marks, no secret) are in [spec: the commands of an integration](spec-integration-commands.md#principles). Here, what is specific to KVM:
+
+1. **Run on the hypervisor, locally.** The command talks to the libvirt of the machine it runs on (`qemu:///system`). It does not reach a remote libvirt (see [not in this version](#not-in-this-version)). The VMs are reached over the virtual network, which the hypervisor sees.
+2. **The seed of cloud-init gives the VM its name, its user and the public key** of the administrator, and nothing else: no user-data script, therefore no size limit and no secret in the seed.
+3. **The metadata of the domain holds the marks** ([below](#marks-and-progress)), the libvirt metadata, the plan and the logs hold no secret.
+4. **The hypervisor is checked first**: KVM available, network, pool, free memory and disk, image. A missing or ambiguous reference is refused before anything is created.
 
 ## Commands
 
@@ -51,20 +48,13 @@ easy-cs-ai kvm status  <config> --target <target-file>
 easy-cs-ai kvm destroy <config> --target <target-file> [--keep-disks] [--yes]
 ```
 
-All accept `--json` and `--dry-run` like the other commands ([rule](decision-json-output-rule.md)); `plan` is the dry run of `apply`.
+The behaviour of the four verbs, `--json`, `--dry-run`, `--create-only`, `--only` and the exit codes is that of [spec: the commands of an integration](spec-integration-commands.md#commands); the delivery is [`deliver`](spec-deliver.md). What KVM adds:
 
-- **`plan`** validates the configuration (the validation of `script`, exit 2 on an error), generates the scripts in a temporary folder (or reads the generation of `--output`, so that what is run is what was reviewed), reads libvirt and prints: the checks of the hypervisor, the image (cached or to download), and per VM the domain name, vCPU, memory, disk, network and the steps (create, phase 1, phase 2) as *done*, *to do* or *blocked*. It warns when a VM is smaller than the `plan` of [model fit](spec-model-fit.md) for its models, and when the VMs together ask for more memory or disk than the hypervisor has free; it never blocks on a size.
-- **`apply`** does `plan`, asks for confirmation, then:
-  1. **Image**: downloads the base image if it is not cached and verifies it ([the image](#the-image)).
-  2. **Create** the VMs missing, in the order of the configuration: disk, seed, domain, [marks](#marks-and-progress), start.
-  3. **Deliver**: builds the hosts document from the target file and the addresses libvirt reports, and runs `deliver` for the phases not yet done according to the marks (wait for SSH, phase 1 on every VM in parallel, then phase 2).
-  4. **Marks** each VM with the phase that `deliver` reports successful for it (its `--json`).
-  5. Prints the [next steps](spec-multi-vm.md#next-steps) that remain (none when everything succeeded), as `script` does.
-
-  `--create-only` stops after step 2; `--only <vm>` restricts every step to the named VMs, and a phase 2 whose phase 1 is not done is *blocked*, not run.
-- **`status`** lists the VMs of the topology (name, libvirt state, address, size), what is missing, and the progress marks. It says what libvirt knows and **does not look inside a VM** (`easy-cs-ai status` on the VM stays the way).
-- **`destroy`** lists the domains carrying the topology mark with their disks, asks, then stops the domains, undefines them (with their NVRAM) and **deletes their disks and seeds**: unlike a cloud, the root disk is where the models and the accounts are, and a domain without it is useless; `--keep-disks` leaves them in the pool (listed, so that the administrator knows what remains). It touches **only marked domains**.
-- **Exit codes** from the [contract](spec-script-contract.md#exit-codes): 0 done or nothing to do; 1 a libvirt operation or a script on a VM failed (the error or the exit code and the log are printed as given, **nothing is removed on its own**, the other VMs go on and the failure is reported at the end); 2 usage, invalid configuration or target, a domain of that name that is not ours; 4 a precondition not met (no KVM, a network or pool that does not exist, not enough room, a stale volume, a VM unreachable by SSH, a phase 2 whose phase 1 failed); 5 libvirt unreachable or refusing the connection (not in the `libvirt` group).
+- **`plan`** prints the checks of the hypervisor, the image (cached or to download), and per VM the domain name, vCPU, memory, disk and network. It also warns when the VMs together ask for more memory or disk than the hypervisor has free.
+- **`apply`**: its **prepare** step downloads the base image if it is not cached and verifies it ([the image](#the-image)); its **create** step makes, per missing VM and in the order of the configuration, the disk, the seed, the domain, the [marks](#marks-and-progress), and starts it; its **deliver** step builds the hosts document from `ssh` of the target and the addresses libvirt reports.
+- **`status`** says what libvirt knows (state, address, size).
+- **`destroy`** stops the marked domains, undefines them (with their NVRAM) and **deletes their disks and seeds**: unlike a cloud, the root disk is where the models and the accounts are, and a domain without it is useless; `--keep-disks` leaves them in the pool (listed, so that the administrator knows what remains).
+- **Exit codes** are the common ones; in KVM, 4 is also no KVM, a network or pool that does not exist, not enough room, a stale volume, and 5 libvirt unreachable or refusing the connection (not in the `libvirt` group).
 
 ## The target file
 
@@ -86,13 +76,13 @@ JSON, `schema_version` 1, written by hand and kept next to the configuration. It
 }
 ```
 
-- `topology`: the name of the topology (the shape of a [VM name](spec-config.md#vms)); it is in the domain names and in the mark. A domain is named `<topology>-<vm>`.
+- `topology`, `ssh`, `defaults` and `vms` are the [common fields of the target file](spec-integration-commands.md#the-target-file); a domain is named `<topology>-<vm>`.
 - `network`: the name of an **existing** libvirt network that the VMs join (NAT, bridged or isolated, as the administrator made it). All the VMs of a topology are on it, so that they reach one another (the web VM reaches the engine VM on the HTTPS port of its proxy, [next step 3](spec-multi-vm.md#next-steps)). The command creates **no network** in this version.
 - `pool`: the libvirt storage pool for the disks and the seeds (a directory pool, `default` by default).
-- `image`: see [the image](#the-image). `ssh.user` is the user the image's cloud-init creates (`ubuntu`, `debian`); `ssh.identity_file` is **a path** to a private key whose `.pub` goes in the seed, never its content. The command does not generate keys.
-- `vms.<name>`: one entry per VM of the configuration (**a missing entry is an error, an unknown one a warning**), its fields override `defaults`. **`--size-from-plan`** (on `plan` and `apply`, [decision 5](#decisions)) gives a VM that has no size of its own, in its entry or in `defaults`, the sizing of [`plan`](spec-model-fit.md) for its models; it needs llmfit and says so (exit 4) when it is absent, and the sizes it picks are printed in the plan as estimates, never as measurements. A size written in the target always wins. Sizes are `vcpus`, `memory_mb`, `disk_gb` (the virtual size of the root disk, which holds the system, the components and the models). A VM that needs more than the hypervisor has is said in the plan, never worked around.
+- `image`: see [the image](#the-image). `ssh.user` is the user the image's cloud-init creates; the `.pub` of `ssh.identity_file` goes in the seed.
+- In `vms.<name>`, **`--size-from-plan`** (on `plan` and `apply`, [decision 5](#decisions)) gives a VM that has no size of its own, in its entry or in `defaults`, the sizing of [`plan`](spec-model-fit.md) for its models; it needs llmfit and says so (exit 4) when it is absent, and the sizes it picks are printed in the plan as estimates, never as measurements. A size written in the target always wins. Sizes are `vcpus`, `memory_mb`, `disk_gb` (the virtual size of the root disk, which holds the system, the components and the models). A VM that needs more than the hypervisor has is said in the plan, never worked around.
 - `autostart` (default `true`): whether the domain starts again when the hypervisor does. A local AI is a service, and a stack that stays down after a reboot is the first thing an administrator would hit.
-- **No credential in this file.** There is none to give: libvirt is reached as the user running the command.
+- **No credential in this file**: there is none to give, libvirt is reached as the user running the command.
 
 ## What `apply` calls on the hypervisor
 
@@ -128,7 +118,7 @@ libvirt has no tags. A domain carries its marks in its **`<metadata>`** (a names
 | `phase1` | The identifier of the [generation](spec-multi-vm.md#names) whose phase 1 script ran successfully on the VM |
 | `phase2` | The same for the link script, on a chat-interface VM |
 
-The same rules as the CloudStack tags: no secret, a new generation has another identifier so `apply` runs the new scripts (the strict [update path](spec-update.md)), and removing a mark by hand makes the command run the phase again (the scripts converge). **A domain without the topology mark is not part of the topology.** The configuration is **not** stored on the hypervisor: the file stays with the administrator, as in the CloudStack spec.
+These are the [marks of every integration](spec-integration-commands.md#marks) (tags in CloudStack, metadata here): no secret, a new generation has another identifier, removing a mark by hand makes the command run the phase again. **A domain without the topology mark is not part of the topology.**
 
 ## Reaching the VMs
 
@@ -140,8 +130,7 @@ The same rules as the CloudStack tags: no secret, a new generation has another i
 
 ## Tests
 
-- **Unit tests (`bats`)**, with **fake `virsh`, `virt-install`, `qemu-img` and `xorriso`** (stubs on the `PATH` that record their arguments and keep a small state of domains, pools and networks in files) and the fake `ssh` and `scp` of `deliver`: the plan lists exactly what is created and run and nothing that exists; nothing changes before confirmation; a re-run after a failure at each step does only what is missing; a failed step removes nothing and the other VMs go on; a domain without the mark is exit 2 and never touched, nor destroyed; the seed holds the key and no script and no secret; the marks are written and read; `--only`, `--create-only`; a missing network, pool, image or tool is exit 4 before any write; the sizes against the hypervisor and against `plan`; `destroy` with and without `--keep-disks`; `--json` documents; exit codes.
-- **Parity**: the scripts delivered to a VM are byte for byte the ones `script` wrote for it (already the rule of `deliver`).
+- **Unit tests (`bats`)**, with **fake `virsh`, `virt-install`, `qemu-img` and `xorriso`** (stubs on the `PATH` that record their arguments and keep a small state of domains, pools and networks in files), for the [tests common to every integration](spec-integration-commands.md#tests) and: a domain without the mark is exit 2 and never touched, nor destroyed; the seed holds the key and no script and no secret; a missing network, pool, image or tool is exit 4 before any write; the sizes against the hypervisor and against `plan`; `destroy` with and without `--keep-disks`.
 - **Integration** on a real hypervisor, by hand like the other scenarios ([tests/integration](../tests/integration/README.md)): `multi-vm.sh` is the model, with `kvm apply` creating the three VMs where `vm.sh` does today. Whether `multi-vm.sh` then **calls the command** (and `vm.sh` shrinks to what only the tests need), or stays as the independent check of the same flow, is [open](#open-questions). Until it is run, the command is *implemented, not verified*; the part already verified is the one `vm.sh` shares (the image, the seed, `virt-install`).
 
 ## What it relies on
