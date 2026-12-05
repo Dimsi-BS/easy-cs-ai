@@ -2,7 +2,7 @@
 # A throw-away Ubuntu VM under libvirt/KVM to run the install scripts for real, see
 # tests/integration/README.md.
 #
-#   vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] [--reuse] | link <config.json> --vm <name> [--host <vm>=<host>]... <link-file>... | destroy [--all | --net]
+#   vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] [--reuse] [--update <version> [--upgrade] | --previous] | link <config.json> --vm <name> [--host <vm>=<host>]... <link-file>... | destroy [--all | --net]
 #
 # create    downloads the cloud image of ECSAI_VM_DISTRO (checked against the published sums), makes a NAT
 #           network of its own and the VM, and waits until it answers over SSH
@@ -11,6 +11,11 @@
 #           for a configuration that names several VMs, --vm says which script this VM runs;
 #           --reuse runs a script of the generation already made (the last one), without building or
 #           generating again, so that every VM of a scenario runs scripts of the same generation
+#           --update <v> installs a SECOND package on the machine as the update does: this working tree with its
+#           CLI_VERSION set to <v>, a new generation pinning it (with --upgrade the scripts run apply --upgrade);
+#           the installed package is not removed, the script itself decides; the generation it replaces is kept
+#           as previous-generation. --previous runs the install script of that previous generation again, on the
+#           machine as it is (no build, no download): the no-downgrade rule makes it stop
 # link      runs the link script (phase 2) of --vm from the last generation on this VM, with the
 #           link files read from the machine that runs this command (they are copied, then removed)
 # ssh       a shell on the VM as the user `tester` (commands as arguments, or on stdin)
@@ -352,7 +357,7 @@ cmd_destroy() {
 # $WORK/last-generation. A configuration that names several VMs gives one script per VM: --vm picks the
 # one of this VM. Returns the exit code of the script.
 cmd_run() {
-    local config="${1:-}" which="" name version dist script gen folder gw http_pid="" rc=0 end reuse=0 arg
+    local config="${1:-}" which="" name version dist script gen folder gw http_pid="" rc=0 end reuse=0 arg update="" upgrade=0 previous=0 src
     shift || true
     while [[ $# -gt 0 ]]; do
         arg="$1"
@@ -360,10 +365,15 @@ cmd_run() {
         case "$arg" in
         --vm) which="${1:-}"; shift || true ;;
         --reuse) reuse=1 ;;
-        *) die "usage: $0 run <config.json> [--vm <name>] [--reuse]" ;;
+        --update) update="${1:-}"; shift || true; [[ -n "$update" ]] || die "--update needs a version" ;;
+        --upgrade) upgrade=1 ;;
+        --previous) previous=1 ;;
+        *) die "usage: $0 run <config.json> [--vm <name>] [--reuse] [--update <version> [--upgrade] | --previous]" ;;
         esac
     done
-    [[ -r "$config" ]] || die "usage: $0 run <config.json> [--vm <name>] [--reuse]"
+    [[ -r "$config" ]] || die "usage: $0 run <config.json> [--vm <name>] [--reuse] [--update <version> [--upgrade] | --previous]"
+    ((!upgrade)) || [[ -n "$update" ]] || die "--upgrade goes with --update <version>"
+    ((!previous)) || [[ -z "$update" ]] || die "--previous and --update exclude each other"
     local package_url
     if [[ -n "$REMOTE" ]]; then
         need python3 sha256sum ssh scp jq
@@ -375,7 +385,27 @@ cmd_run() {
     version="$(sed -n 's/^readonly CLI_VERSION=//p' "$ROOT/package/bin/easy-cs-ai")"
     dist="$WORK/dist"
     gen="$WORK/generation"
-    if ((reuse)); then
+    if [[ -n "$update" ]]; then
+        # the second package: this working tree, its CLI_VERSION set to the version of the update
+        version="$update"
+        dist="$WORK/dist-update"
+        src="$WORK/update-tree"
+        if ((reuse)); then
+            [[ -d "$WORK/last-generation" && -f "$dist/easy-cs-ai-$version.tar.gz" ]] || die "--reuse --update $update: no update generation made yet"
+        else
+            rm -rf "$gen" "$src"
+            mkdir -p "$dist" "$gen" "$src"
+            cp -a "$ROOT/package" "$ROOT/install_scripts" "$ROOT/vm_script" "$src/"
+            sed -i "s/^readonly CLI_VERSION=.*/readonly CLI_VERSION=$update/" "$src/package/bin/easy-cs-ai"
+            # a component that really moves: the default version of Ollama in the new package (a release that exists)
+            if [[ -n "${ECSAI_UPDATE_OLLAMA_VERSION:-}" ]]; then
+                sed -i "s/^readonly DEFAULT_VERSION=.*/readonly DEFAULT_VERSION=$ECSAI_UPDATE_OLLAMA_VERSION/" "$src/install_scripts/engine/ollama.sh"
+            fi
+            bash "$src/package/build.sh" --output "$dist" >/dev/null
+        fi
+    elif ((previous)); then
+        [[ -d "$WORK/previous-generation" ]] || die "--previous: no previous generation (run with --update first)"
+    elif ((reuse)); then
         [[ -d "$WORK/last-generation" && -f "$dist/easy-cs-ai-$version.tar.gz" ]] || die "--reuse: no generation made yet by a run without it"
     else
         rm -rf "$gen"
@@ -389,16 +419,24 @@ cmd_run() {
         gw="$(gateway)"
         package_url="http://$gw:$HTTP_PORT/easy-cs-ai-$version.tar.gz"
     fi
-    if ((!reuse)); then
+    local gflags=()
+    ((!upgrade)) || gflags+=(--upgrade)
+    if ((!reuse && !previous)); then
         EASY_CS_AI_CLI_VERSION="$version" bash "$ROOT/vm_script/script.sh" "$config" --package-format tarball \
             --package-url "$package_url" --package-file "$dist/easy-cs-ai-$version.tar.gz" \
-            --package-version "$version" --output "$gen" >&2
+            --package-version "$version" "${gflags[@]}" --output "$gen" >&2
         # one new folder per generation: the install script of each VM is phase 1 (easy-cs-ai-1-install-<vm>.sh)
         folder="$(find "$gen" -maxdepth 1 -name 'easy-cs-ai-*' | sort | tail -1)"
+        # an update keeps the generation it replaces: the old script is run once more after it
+        if [[ -n "$update" && -d "$WORK/last-generation" ]]; then
+            rm -rf "$WORK/previous-generation"
+            mv "$WORK/last-generation" "$WORK/previous-generation"
+        fi
         rm -rf "$WORK/last-generation"
         mv "$folder" "$WORK/last-generation"
     fi
     folder="$WORK/last-generation"
+    ((!previous)) || folder="$WORK/previous-generation"
     if jq -e '(.vms | length) > 1' "$config" >/dev/null; then
         [[ -n "$which" ]] || die "$config names several VMs: say which one this VM is with --vm <name>"
         script="$folder/easy-cs-ai-1-install-$which.sh"
@@ -416,8 +454,11 @@ cmd_run() {
 
     # the generated script skips the download when this version is installed: remove the
     # package so that it is the code of this working tree that runs (the components stay)
-    vm_ssh 'sudo rm -rf /opt/easy-cs-ai /usr/local/bin/easy-cs-ai'
-    if [[ -n "$REMOTE" ]]; then
+    # (an update or the run of the previous generation leaves the installed package: the script decides)
+    if [[ -z "$update" ]] && ((!previous)); then vm_ssh 'sudo rm -rf /opt/easy-cs-ai /usr/local/bin/easy-cs-ai'; fi
+    if ((previous)); then
+        :
+    elif [[ -n "$REMOTE" ]]; then
         vm_ssh 'rm -rf /tmp/ecsai-package && mkdir -p /tmp/ecsai-package'
         copy_to_vm "$dist/easy-cs-ai-$version.tar.gz" "/tmp/ecsai-package/easy-cs-ai-$version.tar.gz"
     else

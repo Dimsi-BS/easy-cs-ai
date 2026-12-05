@@ -20,7 +20,7 @@ Network access is needed from the VM (Ubuntu mirrors, Docker, GitHub, `ghcr.io`)
 ## The VM: `vm.sh`
 
 ```text
-tests/integration/vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] [--reuse] | link <config.json> --vm <name> <link-file>... | destroy [--all | --net]
+tests/integration/vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] [--reuse] [--update <version> [--upgrade] | --previous] | link <config.json> --vm <name> <link-file>... | destroy [--all | --net]
 ```
 
 | Command | What it does |
@@ -28,7 +28,7 @@ tests/integration/vm.sh create | start | stop | status | ssh [command] | run <co
 | `create` | downloads the Ubuntu 24.04 cloud image (checked against the published SHA256SUMS, cached), makes a NAT network of its own and the VM `ecsai-test` (4 vCPU, 6 GB, 40 GB), waits for SSH |
 | `start`, `stop`, `status` | power and address |
 | `ssh [command]` | a shell on the VM as `tester` (passwordless sudo); commands as arguments or on stdin |
-| `run <config> [--vm <name>] [--reuse]` | builds the package from **this working tree**, generates the VM script from the configuration with `easy-cs-ai script`, serves the package to the VM over HTTP, runs the script as root, prints its log lines and exits with its exit code. A configuration that names several VMs gives one script per VM: `--vm` says which one this VM runs |
+| `run <config> [--vm <name>] [--reuse] [--update <v> [--upgrade] \| --previous]` | builds the package from **this working tree**, generates the VM script from the configuration with `easy-cs-ai script`, serves the package to the VM over HTTP, runs the script as root, prints its log lines and exits with its exit code. `--update <v>` installs a second package as an update does (this tree with its `CLI_VERSION` set to `<v>`, a new generation pinning it, `--upgrade` for `apply --upgrade`; the installed package is not removed; `ECSAI_UPDATE_OLLAMA_VERSION` gives Ollama another default in it), and `--previous` runs the install script of the generation it replaced, which must stop with exit 1. A configuration that names several VMs gives one script per VM: `--vm` says which one this VM runs |
 | `link <config> --vm <name> [--host <vm>=<host>]... <link-file>...` | runs the link script (phase 2) of that VM from the last generation, with the link files of the engine VMs copied to it (and removed by the script). `run --reuse` runs a script of that generation without building or generating again, so that all the VMs of a scenario run the same generation (the link script refuses a link file of another one). Used by `multi-vm.sh` |
 | `destroy [--all \| --net]` | removes the VM, its disk and its network (a network shared through `ECSAI_VM_NETWORK` stays, unless `--net`); `--all` also removes the image cache |
 
@@ -47,6 +47,7 @@ tests/integration/lifecycle.sh [--keep]
 Creates the VM if needed, then, with assertions (`ok` / `FAIL`, exit 1 if anything fails):
 
 1. installs llmfit, nginx (self-signed), Ollama, LibreChat and one model from a generated script, on an empty machine; checks the health of the four components, the API (401 without the key, 200 with it), the site (no key), the endpoint seen by LibreChat, the open registration, a login and a chat through the API;
+1b. **update** (written, not run; step 1b of the script): a second package is installed by the scripts of a new generation, first without `--upgrade` (the components stay, the state, secrets, certificate and start times are the same) then with it (the models, the account and the secrets are kept, the answer of the model still comes through the API); the script of the old generation, run once more, stops with exit 1 and changes nothing; the new scripts a second time change nothing;
 2. runs the same script again: nothing changes;
 3. reboots the VM: the stack is back by itself, the account is still there;
 4. closes the registration: only the `api` container is recreated, new accounts get 403, the existing one still logs in;
@@ -73,6 +74,7 @@ With assertions (`ok` / `FAIL`, exit 1 if anything fails):
 1. the install script (phase 1) of the engine VM, then the one of each web VM, run as root from **one generation** (`vm.sh run` generates once, the others `run --reuse`): each VM is healthy, nothing of another VM is on it, the header of each script says its VM, and each LibreChat comes up with no model in its list;
 2. the link file written by the install script of the engine VM, copied to the machine that runs the test (mode 600 on the VM, the generation of the scripts, the model and the link it holds; the host of the URL is one the certificate covers, an address of the VM is among them; when the name of the engine VM is not known to the DNS of the network, which is the case on the libvirt network of the test, the address replaces the host and is given to the link script with `--host`), then the network step checked from each web VM (401 without the key, 200 with it, the self-signed certificate refused without its copy);
 3. the link, once per web VM: on the first the **link script** (phase 2, `vm.sh link`) with the link file, which names the endpoint `web-ollama-<model>` and marks it `link-script` (read with `list-endpoints`); on the second `add-endpoint` by hand with the key and the certificate. LibreChat lists the endpoint, the key is a secret of its own (mode 600, nowhere else), and the api container, with the key from its environment and the certificate from its bundle, gets a message answered by the engine VM; without the bundle the certificate is refused;
+3b. **update** (written, not run; step 4 of the script): the same as `lifecycle.sh` 1b on the three VMs, the engine VM first, then the new link file taken by the link script of the first web VM;
 4. the three scripts again change nothing (the same files, key and certificate included, on every VM), and both links survive;
 5. `uninstall --all --purge` on all three VMs leaves nothing of the project, the link file included.
 

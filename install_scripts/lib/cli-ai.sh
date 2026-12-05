@@ -642,13 +642,20 @@ run_with_result() {
     else
         doc="$(jq -Rnc --argjson sv "$AI_SCHEMA_VERSION" --arg c "$command" --argjson exit "$rc" --rawfile steps "$steps" '
             [inputs | select(startswith("[ERROR] ")) | sub("^\\[ERROR\\] "; "")] as $errors
-            | ($steps | split("\n") | map(select(length > 0) | split("\t") | {step: .[0], exit: (.[1] | tonumber)})) as $s
+            | ($steps | split("\n") | map(select(length > 0) | split("\t"))) as $rows
+            | ([$rows[] | select(.[0] | startswith("~") | not) | {step: .[0], exit: (.[1] | tonumber)}]) as $s
+            # the lines "~<component>" are the statuses of the components (apply, run-phase install)
+            | ([$rows[] | select(.[0] | startswith("~")) | {component: (.[0] | ltrimstr("~")), status: .[2],
+                version_before: (if (.[3] // "") == "" then null else .[3] end),
+                version: (if (.[4] // "") == "" then null else .[4] end)}
+                + (if (.[5] // "") == "" then {} else {available: .[5]} end)]) as $comps
             | {schema_version: $sv, command: $c, ok: ($exit == 0), exit: $exit,
                failed_step: (if $exit == 0 then null else
                    (([$s[] | select(.exit != 0)] | last | .step)
                     // ([$errors[] | select(startswith("apply: ")) | capture("^apply: (?<s>.*) failed \\(exit") | .s] | first)) end),
                message: (if $exit == 0 then null else ($errors[0] // null) end),
-               steps: $s, rollback_complete: ($exit != 7)}' <"$errf")"
+               steps: $s, rollback_complete: ($exit != 7)}
+              + (if ($comps | length) > 0 then {components: $comps} else {} end)' <"$errf")"
     fi
     rm -f "$steps" "$errf"
     unset EASY_CS_AI_STEPS_FILE

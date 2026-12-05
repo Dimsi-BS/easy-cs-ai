@@ -114,7 +114,7 @@ print_tree() {
     tree_row 0 '' "$T" 'remove' 'unwire a model and remove it'
     tree_row 1 "$V" "$T" '<model> [--engine <n>]' 'one model'
     tree_row 1 "$V" "$L" '--all [--engine <n>]' 'every model'
-    tree_row 0 '' "$T" 'apply <file|-> [--vm <n>] [--prune]' 'make the machine match a file'
+    tree_row 0 '' "$T" 'apply <file|-> [--vm <n>] [--prune] [--upgrade]' 'make the machine match a file'
     tree_row 0 '' "$T" 'config' 'the configuration: create, edit, check'
     tree_row 1 "$V" "$T" 'new' 'create a configuration (session)'
     tree_row 1 "$V" "$T" 'edit <file>' 'change a configuration (session)'

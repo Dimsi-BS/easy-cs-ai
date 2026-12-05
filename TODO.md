@@ -27,15 +27,10 @@ Unit-tested with fake components, and run for real by `tests/integration/multi-v
 
 ## Release candidate 4
 
-The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). One specification to get approved before any code (the other one, the copy of the link file, is approved):
+The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). The update of a package ([spec](docs/spec-update.md)) is implemented; what is left of it is to run it.
 
-- [ ] **The update of a package on a running stack** is specified in [docs/spec-update.md](docs/spec-update.md) (accepted). Nothing below exists yet; each item is to implement:
-  - [ ] **No downgrade by an old install script**: `vm_script/templates/vm-script.sh.tpl` compares the installed version with the pinned one (pre-releases ordered) and stops with exit 1 when the installed one is newer or unreadable.
-  - [ ] **`apply --upgrade`**: without it, an installed component keeps the version of its state (and `<new> available` is reported); with it, a component with no `version` in the file follows the default of the package.
-  - [ ] **`script --upgrade`**: writes `"upgrade": true` in the bundle (`schema_version` stays 1), and `run-phase install` passes it to `apply`.
-  - [ ] **`unchanged` / `reconfigured` / `upgraded` statuses** (with both versions) in the output and in `--json` of `apply` and `run-phase`, and `apply --dry-run` showing installed and available versions.
-  - [ ] **Tests**: the `bats` cases of the [spec](docs/spec-update.md#tests) (fake components, install-script template, state of the previous release) and the `update` step of `tests/integration/multi-vm.sh` and `lifecycle.sh`, run on a VM before the tag.
-  - [ ] **Documentation after the code**: the update task of [docs/maintenance.md](docs/maintenance.md), the `Status` of the spec, [docs/rc4.md](docs/rc4.md) (case of work 4) and the roadmap.
+- [ ] **The `update` step of the integration scenarios is written, not run**: `tests/integration/multi-vm.sh` (step 4) and `lifecycle.sh` (step 1b) install a second package on the VMs with `vm.sh run --update <version> [--upgrade]`, check what is kept and that the script of the old generation stops (`vm.sh run --previous`); no VM was available when it was written, so [exit criterion 3 of rc4](docs/rc4.md#exit-criteria) stands until it is run. Not covered by the step even then: a marker written in a conversation (only the account is checked), and a component that really moves unless `ECSAI_UPDATE_OLLAMA_VERSION` names another release of Ollama ([spec: update](docs/spec-update.md#tests)).
+- [ ] **The pending manifest of a component that fails to upgrade** is not asserted by the bats test of the update: the fake components write none, the real ones write the manifest of an install that fails ([spec: state format](docs/spec-state-format.md#pending-manifest)); the scenarios do not make an upgrade fail.
 
 ## Maintenance by hand: gaps
 
@@ -46,7 +41,6 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 - [ ] **Move a model from one engine VM to another** ([spec](docs/spec-maintenance-commands.md#5-moving-a-model)): proposed with **no new command**: the sequence is a change of configuration (new generation, install script of the new engine VM, link script with `--prune`, then `remove` on the old one), plus a warning of `remove` when the link file of the VM names the model. Not documented or run yet.
 - [ ] **No command generates a new API key** ([spec](docs/spec-maintenance-commands.md#2-component-proxy-nginx-rotate-key)): `component proxy nginx rotate-key [--api-key-file]`, touching the key only, rewriting the link file, the old key getting a 401; today a key is rotated by passing one with `--api-key-file` to an install again (which resets the options not repeated).
 - [ ] **Installing again resets the options it does not repeat** ([decision](docs/decision-reinstall-options.md)): keep the reset (`install` and `apply` are declarations), warn about each option that goes back to its default, and add `--keep-options` to `install` (option C, accepted).
-- [ ] **The update of a package**: [specification to write](#release-candidate-4), the task of the page points to it and describes no sequence.
 - [ ] **Not tested**: the restart of the services after a change of the port or the bind of Ollama, the 401 of the old key after a rotation (both need a VM; the step `rotate` of [the spec](docs/spec-maintenance-commands.md#2-component-proxy-nginx-rotate-key) covers the second); the tasks of the page have not been run on a VM.
 
 ## Components

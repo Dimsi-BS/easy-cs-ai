@@ -23,6 +23,9 @@ are up.
   --package-format <f>     deb (default), rpm or tarball
   --package-sha256 <hex>   checksum the script verifies
   --package-file <path>    compute the checksum from a local copy of the package
+  --upgrade                the install scripts run `apply --upgrade`: a component of the VM that
+                           the file does not pin to a version moves to the default of the package
+                           (without it a new generation updates the CLI only, see docs/spec-update.md)
   --dry-run                run everything, print the result on stderr, write nothing
   --json                   print one JSON document on stdout (validation, warnings, plan,
                            the generation, its folder, the scripts and the next steps)
@@ -43,6 +46,7 @@ parse_args() {
         --version) printf '%s\n' "$GENERATOR_VERSION"; exit 0 ;;
         --verbose) export EASY_CS_AI_VERBOSE=1 ;;
         --dry-run) DRY=1 ;;
+        --upgrade) UPGRADE=1 ;;
         --json) _OPT_JSON=1 ;;
         --output | --package-url | --package-version | --package-format | --package-sha256 | --package-file)
             [[ $# -gt 0 ]] || die "$EXIT_USAGE" "$arg needs a value"

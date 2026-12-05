@@ -683,3 +683,128 @@ FAKE
     grep -qx 'plan m1@eng m2@eng --component provisioning/llmfit --component proxy/prox --component engine/eng' "$CALLS"
     [ "$(jq -c '[.vms[0].components[] | .models[]? | .model]' cfg.json)" = '["m1","m2"]' ]
 }
+
+# --- the update: the install script against the installed package, and script --upgrade ---------------------
+# (docs/spec-update.md#the-trap-to-close-an-old-script-must-not-downgrade)
+
+# run_install <installed|none|raw:<text>> <pinned> [<sha>]: generate the install script of a lone VM pinning
+# <pinned>, then run it as if root (its root check removed), with a fake easy-cs-ai that answers
+# --version with <installed> (and a commit, as a release does), a fake curl serving a payload, a fake apt-get.
+# Everything the fakes are asked is in $CALLS.
+run_install() {
+    local installed="$1" pinned="$2" sha payload bin d
+    export CALLS="$BATS_TEST_TMPDIR/calls"
+    : >"$CALLS"
+    bin="$BATS_TEST_TMPDIR/bin"
+    rm -rf "$bin"
+    mkdir -p "$bin"
+    payload="$BATS_TEST_TMPDIR/payload"
+    printf 'the package' >"$payload"
+    sha="${3:-$(sha256sum "$payload" | cut -d' ' -f1)}"
+    printf '%s' '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"engine/eng"}]}]}' >one.json
+    gen one.json "--package-version" "$pinned" --package-sha256 "$sha" --output out
+    [ "$status" -eq 0 ]
+    d="$(gdir)"
+    sed '/^\[\[ "${EUID/d' "$d/easy-cs-ai-1-install.sh" >"$BATS_TEST_TMPDIR/install.sh"
+    cat >"$bin/curl" <<CURL
+#!/usr/bin/env bash
+echo "curl \$*" >>"$CALLS"
+while [[ \$# -gt 0 ]]; do if [[ "\$1" == -o ]]; then cp "$payload" "\$2"; fi; shift; done
+CURL
+    printf '#!/usr/bin/env bash\necho "apt-get $*" >>"%s"\n' "$CALLS" >"$bin/apt-get"
+    # the CLI of the package: in the PATH from the start, or put there by apt-get when there was none
+    [[ "$installed" != none ]] || installed="$pinned"
+    cat >"$BATS_TEST_TMPDIR/cli" <<CLI
+#!/usr/bin/env bash
+if [[ "\$1" == --version ]]; then
+    case "$installed" in raw:*) printf '%s\n' "${installed#raw:}" ;; *) echo "$installed (abc1234)" ;; esac
+    exit 0
+fi
+echo "easy-cs-ai \$*" >>"$CALLS"
+CLI
+    chmod +x "$BATS_TEST_TMPDIR/cli"
+    if [[ "$1" != none ]]; then
+        cp "$BATS_TEST_TMPDIR/cli" "$bin/easy-cs-ai"
+    else
+        printf 'cp "%s" "%s/easy-cs-ai"\n' "$BATS_TEST_TMPDIR/cli" "$bin" >>"$bin/apt-get"
+    fi
+    chmod +x "$bin"/*
+    run --separate-stderr env PATH="$bin:$PATH" bash "$BATS_TEST_TMPDIR/install.sh"
+}
+
+installed_pkg() { grep -q '^apt-get install' "$CALLS"; }
+phase_ran() { grep -q '^easy-cs-ai run-phase install' "$CALLS"; }
+
+@test "install script: no package installed: it downloads, verifies the checksum, installs and runs the phase" {
+    run_install none 0.1.0-rc4
+    [ "$status" -eq 0 ]
+    grep -q '^curl ' "$CALLS" && installed_pkg && phase_ran
+}
+
+@test "install script: the same version (a release prints its commit too) is already installed, nothing downloaded" {
+    run_install 0.1.0-rc4 0.1.0-rc4
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"easy-cs-ai 0.1.0-rc4 is already installed"* ]]
+    run ! grep -q '^curl ' "$CALLS"
+    phase_ran
+}
+
+@test "install script: an older package is replaced by the pinned one, then the phase runs" {
+    run_install 0.1.0-rc3 0.1.0-rc4
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"0.1.0-rc3 is installed, installing 0.1.0-rc4"* ]]
+    installed_pkg && phase_ran
+}
+
+@test "install script: a newer package stops it, exit 1, nothing downloaded or installed or run, the message names both" {
+    run_install 0.1.0-rc4 0.1.0-rc3
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"[ERROR] easy-cs-ai 0.1.0-rc4 is installed, newer than the 0.1.0-rc3 this script pins"* ]]
+    [[ "$stderr" == *"--package-version 0.1.0-rc4"* && "$stderr" == *"by hand"* ]]
+    [ ! -s "$CALLS" ]
+}
+
+@test "install script: pre-releases are ordered rc3 < rc4 < rc10 < the release" {
+    local pair installed pinned
+    for pair in "0.1.0-rc3 0.1.0-rc4 install" "0.1.0-rc4 0.1.0-rc10 install" "0.1.0-rc4 0.1.0 install" "0.1.0 0.1.0-rc4 stop" \
+        "0.1.0-rc10 0.1.0-rc4 stop" "0.1.0 0.1.0 same" "0.1.0 0.1.1 install" "0.2.0 0.1.9 stop" "0.10.0 0.9.0 stop" "1.0.0-rc.2 1.0.0-rc.10 install"; do
+        read -r installed pinned action <<<"$pair"
+        run_install "$installed" "$pinned"
+        case "$action" in
+        install) [ "$status" -eq 0 ] && installed_pkg || { echo "$pair: $stderr"; return 1; } ;;
+        same) [ "$status" -eq 0 ] && ! installed_pkg || { echo "$pair: $stderr"; return 1; } ;;
+        stop) [ "$status" -eq 1 ] && [ ! -s "$CALLS" ] || { echo "$pair: $status $stderr"; return 1; } ;;
+        esac
+    done
+}
+
+@test "install script: an installed version that cannot be read stops it, exit 1, nothing changed" {
+    run_install "raw:not a version" 0.1.0-rc4
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"cannot be read"* ]]
+    [ ! -s "$CALLS" ]
+    run_install "raw:" 0.1.0-rc4
+    [ "$status" -eq 1 ]
+    [ ! -s "$CALLS" ]
+}
+
+@test "install script: a checksum that does not match is exit 5, nothing installed, nothing run" {
+    run_install 0.1.0-rc3 0.1.0-rc4 "$SHA"
+    [ "$status" -eq 5 ]
+    [[ "$stderr" == *"checksum mismatch, nothing installed"* ]]
+    run ! installed_pkg
+    run ! phase_ran
+}
+
+@test "script --upgrade writes \"upgrade\": true in the bundle of the install scripts, schema_version stays 1; without it no field" {
+    two_vm_file f.json
+    gen f.json "${PKG[@]}" --output out
+    [ "$status" -eq 0 ]
+    [ "$(bundle "$(gdir)/easy-cs-ai-1-install-engine.sh" | jq -c '[.schema_version, has("upgrade")]')" = '[1,false]' ]
+    gen f.json "${PKG[@]}" --upgrade --output out
+    [ "$status" -eq 0 ]
+    [ "$(bundle "$(gdir)/easy-cs-ai-1-install-engine.sh" | jq -c '[.schema_version, .upgrade]')" = '[1,true]' ]
+    [ "$(bundle "$(gdir)/easy-cs-ai-1-install-web.sh" | jq -c '[.schema_version, .upgrade]')" = '[1,true]' ]
+    # a link script has no components to move
+    [ "$(bundle "$(gdir)/easy-cs-ai-2-link-web.sh" | jq -c 'has("upgrade")')" = false ]
+}

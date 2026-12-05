@@ -150,6 +150,69 @@ expect "the new account logs in" 200 "$(login_code)"
 expect "LibreChat lists the endpoint" true "$(out "TOK=\$(curl -s -X POST http://127.0.0.1:3080/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"lifecycle@example.test\",\"password\":\"$PW\"}' | jq -r .token); curl -s http://127.0.0.1:3080/api/endpoints -H \"Authorization: Bearer \$TOK\" | jq 'has(\"$UP\")'")"
 expect "a chat reaches the model through the API" true "$(out "curl -s --cacert $CERT -H \"Authorization: Bearer \$(sudo easy-cs-ai component proxy nginx show-key)\" -H 'Content-Type: application/json' https://localhost/$UP/v1/chat/completions -d '{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello.\"}],\"max_tokens\":16,\"stream\":false}' | jq '(.choices[0].message.content | length) > 0'")"
 
+# --- 1b. update ---------------------------------------------------------------------------------
+# Written, NOT RUN yet (needs the VM): the proof asked by the exit criterion 3 of docs/rc4.md,
+# docs/spec-update.md#tests. A second package (this tree with its CLI_VERSION raised, see `vm.sh run
+# --update`) is installed by the scripts of a new generation, without --upgrade (the components stay), then
+# with it. ECSAI_UPDATE_OLLAMA_VERSION, a release of Ollama other than the default of this tree, makes the
+# new package ship another default so that the component really moves; without it the step checks that
+# nothing changes. Not covered here: a marker written in a conversation (only the account is checked).
+
+# bump_version <v>: the patch number plus one, the pre-release dropped (0.1.0-rc4 -> 0.1.1)
+bump_version() { local core="${1%%-*}"; printf '%s.%s.%s' "${core%%.*}" "$(cut -d. -f2 <<<"$core")" "$(($(cut -d. -f3 <<<"$core") + 1))"; }
+
+# snapshot: the state files, the secrets, the certificate and the start time of the services
+# shellcheck disable=SC2016 # expanded on the VM
+snapshot() {
+    out 'sudo sh -c "cd /var/lib/easy-cs-ai/components && sha256sum *.json"; sudo sh -c "cd /etc/easy-cs-ai/secrets && sha256sum * | sort"; sudo sha256sum /etc/easy-cs-ai/nginx/server.crt; for u in $(ls /etc/systemd/system | grep -E "ollama|librechat" | grep "\.service$"); do systemctl show -p ActiveEnterTimestamp "$u"; done'
+}
+kept() { out 'sudo sh -c "cd /etc/easy-cs-ai/secrets && sha256sum * | sort"; sudo sha256sum /etc/easy-cs-ai/nginx/server.crt'; }
+models() { out 'sudo easy-cs-ai component engine ollama list-models' | jq -c '[.[].name]'; }
+ollama_version() { out 'sudo jq -r .version /var/lib/easy-cs-ai/components/ollama.json'; }
+
+step "1b. update: the package of a new version, the scripts of a new generation"
+CURV="$(sed -n 's/^readonly CLI_VERSION=//p' "$HERE/../../package/bin/easy-cs-ai")"
+NEWV="$(bump_version "$CURV")"
+MODELS_BEFORE="$(models)"
+OLLAMA_BEFORE="$(ollama_version)"
+KEPT_BEFORE="$(kept)"
+SNAP_BEFORE="$(snapshot)"
+
+step "   without --upgrade: the new package is installed, no component moves, nothing is restarted"
+"$VM" run "$CONFIG" --update "$NEWV" >/dev/null
+expect "the script of the update exits 0" 0 "$?"
+expect "the installed package is the new one" "$NEWV" "$(out 'easy-cs-ai --version' | cut -d' ' -f1)"
+expect "the state, the secrets, the certificate and the start times are the same" "$SNAP_BEFORE" "$(snapshot)"
+expect "the models are the same" "$MODELS_BEFORE" "$(models)"
+expect "the account still logs in" 200 "$(login_code)"
+
+step "   with --upgrade: a component the file does not pin follows the package, what is kept is kept"
+"$VM" run "$CONFIG" --update "$NEWV" --upgrade >/dev/null
+expect "the script of the update exits 0" 0 "$?"
+if [[ -n "${ECSAI_UPDATE_OLLAMA_VERSION:-}" ]]; then
+    expect "Ollama moved to the default of the new package" "$ECSAI_UPDATE_OLLAMA_VERSION" "$(ollama_version)"
+else
+    expect "no component moves when the new package ships the same defaults" "$OLLAMA_BEFORE" "$(ollama_version)"
+fi
+expect "the models are the same" "$MODELS_BEFORE" "$(models)"
+expect "the secrets and the certificate are the same" "$KEPT_BEFORE" "$(kept)"
+check "the four components are healthy" all_healthy
+check "LibreChat answers" wait_ready
+expect "the account still logs in" 200 "$(login_code)"
+expect "a chat reaches the model through the API after the update" true "$(out "curl -s --cacert $CERT -H \"Authorization: Bearer \$(sudo easy-cs-ai component proxy nginx show-key)\" -H 'Content-Type: application/json' https://localhost/$UP/v1/chat/completions -d '{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello.\"}],\"max_tokens\":16,\"stream\":false}' | jq '(.choices[0].message.content | length) > 0'")"
+
+step "   the script of the old generation, run once more, stops and changes nothing"
+SNAP_UPDATED="$(snapshot)"
+"$VM" run "$CONFIG" --previous >/dev/null
+expect "the old install script exits 1 (it would downgrade the package)" 1 "$?"
+expect "the installed package is still the new one" "$NEWV" "$(out 'easy-cs-ai --version' | cut -d' ' -f1)"
+expect "nothing changed" "$SNAP_UPDATED" "$(snapshot)"
+
+step "   the new scripts a second time change nothing"
+"$VM" run "$CONFIG" --update "$NEWV" --upgrade >/dev/null
+expect "the script exits 0" 0 "$?"
+expect "the state, the secrets, the certificate and the start times are the same" "$SNAP_UPDATED" "$(snapshot)"
+
 # --- 2. again -----------------------------------------------------------------------------------
 
 step "2. the same script again changes nothing"

@@ -84,8 +84,8 @@ Written and unit-tested, never run on real VMs (see [TODO.md](../TODO.md)). Noth
 ### 4. Update and maintenance by hand
 
 - [ ] A page `docs/maintenance.md`, task by task, each with the command and the state it leaves: see what runs, add and remove a model, change the options of a component, rotate the API key, link and unlink a chat interface, close the registration of LibreChat, update to a newer package, remove the stack of a VM, wipe the data.
-- [ ] **Update** is specified ([spec: update](spec-update.md), approved, to implement, [AGENTS.md](../AGENTS.md)) and tested: install the new package, run the scripts or `apply` again; models, accounts and data are kept.
 - [ ] **Replacing the engine VM** and **moving a model**: the commands that make the change exist (a missing one is a gap to close), and the sequence is run once. The missing commands and the sequences are specified in [spec: maintenance commands](spec-maintenance-commands.md) (`show-certificate`, `rotate-key`, `export-link --refresh`, `relink`; moving a model is a change of configuration), accepted, to implement; the reset of the options of an install again is [decided](decision-reinstall-options.md) (option C).
+- [x] **Update** is specified ([spec: update](spec-update.md), approved), implemented and unit-tested with fake components: install the new package, run the scripts or `apply` again (`--upgrade` moves the components); models, accounts and data are kept. The `update` step of `multi-vm.sh` and `lifecycle.sh` is written and **not run on a VM** yet ([exit criterion 3](#exit-criteria), [TODO](../TODO.md#release-candidate-4)).
 - [ ] Each task of the page is tested (a bats test with fake components, or a step of an integration scenario) and has been run on a VM. A command that is documented and not tested is removed from the page.
 
 ### 5. Keep the documents true

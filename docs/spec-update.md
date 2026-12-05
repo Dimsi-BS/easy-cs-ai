@@ -2,7 +2,9 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted (approved by the developer, 2026-12-05), **not implemented** (see [TODO](../TODO.md#release-candidate-4)). Written for [rc4](rc4.md#specifications-to-write-first) (decision "Update of a package"). Nothing here is implemented; see [TODO](../TODO.md#release-candidate-4).
+**Status:** accepted (approved by the developer, 2026-12-05), **implemented and unit-tested** with fake components: the no-downgrade rule of the install script, `apply --upgrade`, `script --upgrade`, the `unchanged` / `reconfigured` / `upgraded` statuses (a first install is reported `installed`). The `update` step of the integration scenarios is written and **not run on a VM** (see [TODO](../TODO.md#release-candidate-4)). Written for [rc4](rc4.md#specifications-to-write-first) (decision "Update of a package").
+
+Implementation notes: `script_version` of the state moves with `version` (a newer script that keeps the component at its version rewrites nothing, so an update without `--upgrade` leaves the state byte for byte the same); `easy-cs-ai --version` prints the commit after the version in a release, so the install script reads the first word only; `apply` checks that every installed component of the file has a readable state before any step; `apply --dry-run --json` still prints the document of `config validate` (the versions are in the human plan).
 
 ## Purpose
 

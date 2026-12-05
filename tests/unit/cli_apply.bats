@@ -364,3 +364,195 @@ JSON
     [ "$status" -ne 0 ]
     [[ "$stderr" == *"[ERROR] stopped at step "* ]]
 }
+
+# --- the update of a package (docs/spec-update.md) -----------------------------------------------------
+#
+# A fake engine `ver` and a fake proxy `pv` with a `version` option. FAKE_DEFAULT is the default version of
+# the "package" (what a new package would ship), FAKE_SCRIPT_V the version of the script. A first install also
+# writes the fields an update must keep: models, data_dirs, secrets.
+
+make_versioned() { # <type> <name>
+    cat >"$EASY_CS_AI_HOME/$1/$2.sh" <<FAKE
+#!/usr/bin/env bash
+source "\$EASY_CS_AI_LIB/common.sh"
+action="\$1"; shift
+echo "$2 \$action \$*" >>"\$CALLS"
+[[ " \${FAKE_FAIL:-} " == *" $2-\$action "* ]] && exit 5
+case "\$action" in
+describe) jq -n --arg v "\${FAKE_DEFAULT:-1}" '{name: "$2", type: "$1", component_version: \$v, requires: [], options: [
+    {name: "port", secret: false}, {name: "version", secret: false}]}' ;;
+install)
+    v="\${FAKE_DEFAULT:-1}"; port=""
+    while [[ \$# -gt 0 ]]; do case "\$1" in --version) v="\$2"; shift ;; --port) port="\$2"; shift ;; esac; shift; done
+    if state_read $2 >/dev/null 2>&1; then extra='{}'; else extra='{"models":[{"name":"m1","exposed_via":null,"linked_to":[]}],"data_dirs":["/var/lib/$2"],"secrets":["/etc/easy-cs-ai/secrets/$2"]}'; fi
+    state_write $2 "\$(jq -n --arg v "\$v" --arg sv "\${FAKE_SCRIPT_V:-1}" --arg p "\$port" --argjson x "\$extra" '{name: "$2", type: "$1", version: \$v, script_version: \$sv, requires: []} + (if \$p == "" then {} else {params: {port: \$p}} end) + \$x')" ;;
+uninstall) state_remove $2 ;;
+esac
+exit 0
+FAKE
+}
+
+versioned_file() { # [<options-json> of the engine]
+    printf '{"schema_version":2,"vms":[{"name":"vm-1","components":[{"component":"engine/ver","name":"ver"%s},{"component":"proxy/pv"}]}]}' \
+        "${1:+,\"options\":$1}" >"$CFG"
+}
+
+setup_versioned() {
+    make_versioned engine ver
+    make_versioned proxy pv
+    printf 'engine ver\nproxy pv\nchat-interface chat\nprovisioning fit\n' >"$EASY_CS_AI_HOME/ranks.conf"
+    versioned_file
+}
+
+# the first run, then an old updated_at in the state so that a rewrite shows
+first_run() {
+    FAKE_DEFAULT=1 cli apply "$CFG"
+    [ "$status" -eq 0 ]
+    sed -i 's/"updated_at": *"[^"]*"/"updated_at":"2020-01-01T00:00:00Z"/' "$STATE/ver.json" "$STATE/pv.json"
+    : >"$CALLS"
+}
+
+@test "update: the same file again is exit 0, every component unchanged, the state byte for byte the same" {
+    setup_versioned
+    first_run
+    cp -r "$STATE" "$BATS_TEST_TMPDIR/before"
+    cli apply "$CFG"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"engine ver: unchanged (1)"* && "$stderr" == *"proxy pv: unchanged (1)"* ]]
+    diff -r "$BATS_TEST_TMPDIR/before" "$STATE"
+}
+
+@test "update: a new default without --upgrade passes the installed version, reports unchanged and what is available" {
+    setup_versioned
+    first_run
+    cp "$STATE/ver.json" "$BATS_TEST_TMPDIR/ver.before"
+    FAKE_DEFAULT=2 FAKE_SCRIPT_V=2 cli apply "$CFG"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"engine ver: unchanged (1), 2 available"* ]]
+    grep -q '^ver install .*--version 1' "$CALLS"
+    cmp "$STATE/ver.json" "$BATS_TEST_TMPDIR/ver.before"
+}
+
+@test "update: with --upgrade a component with no version follows the new default, and what is kept is kept" {
+    setup_versioned
+    first_run
+    cp "$STATE/ver.json" "$BATS_TEST_TMPDIR/ver.before"
+    FAKE_DEFAULT=2 FAKE_SCRIPT_V=2 cli apply "$CFG" --upgrade
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"engine ver: upgraded 1 -> 2"* ]]
+    run ! grep -q -- '--version' <(grep '^ver install' "$CALLS")
+    [ "$(jq -r '.version, .script_version' "$STATE/ver.json" | paste -sd,)" = "2,2" ]
+    [ "$(jq -S 'del(.version, .script_version, .updated_at)' "$STATE/ver.json")" = "$(jq -S 'del(.version, .script_version, .updated_at)' "$BATS_TEST_TMPDIR/ver.before")" ]
+    [ "$(jq -r '.updated_at' "$STATE/ver.json")" != "2020-01-01T00:00:00Z" ]
+    [ "$(jq -r '.installed_at' "$STATE/ver.json")" = "$(jq -r '.installed_at' "$BATS_TEST_TMPDIR/ver.before")" ]
+    [ "$(jq -r '(.models | length), .data_dirs[0], .secrets[0], .default' "$STATE/ver.json" | paste -sd,)" = "1,/var/lib/ver,/etc/easy-cs-ai/secrets/ver,true" ]
+}
+
+@test "update: a version pinned in the file is left at it, with or without --upgrade" {
+    setup_versioned
+    first_run
+    versioned_file '{"version":"1"}'
+    FAKE_DEFAULT=2 cli apply "$CFG" --upgrade
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"engine ver: unchanged (1)"* && "$stderr" != *"engine ver: unchanged (1), "* ]]
+    [ "$(jq -r .version "$STATE/ver.json")" = 1 ]
+    # a pin changed by the administrator is the upgrade in place of the contract, without --upgrade
+    versioned_file '{"version":"3"}'
+    FAKE_DEFAULT=2 cli apply "$CFG"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"engine ver: upgraded 1 -> 3"* ]]
+}
+
+@test "update: a changed option with the same component version is reconfigured, not upgraded" {
+    setup_versioned
+    first_run
+    versioned_file '{"port":9999}'
+    cli apply "$CFG"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"engine ver: reconfigured (1)"* ]]
+    [ "$(jq -r .version "$STATE/ver.json")" = 1 ]
+}
+
+@test "update: --dry-run shows installed and available, then old -> new with --upgrade, and changes nothing" {
+    setup_versioned
+    first_run
+    cp -r "$STATE" "$BATS_TEST_TMPDIR/before"
+    FAKE_DEFAULT=2 cli apply "$CFG" --dry-run
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"engine ver: 1 installed, 2 available"* ]]
+    FAKE_DEFAULT=2 cli apply "$CFG" --dry-run --upgrade
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"engine ver: 1 -> 2"* ]]
+    run ! grep -q "install" <(grep -v describe "$CALLS")
+    diff -r "$BATS_TEST_TMPDIR/before" "$STATE"
+}
+
+@test "update: --json lists the statuses of the components with both versions" {
+    setup_versioned
+    first_run
+    FAKE_DEFAULT=2 cli --json apply "$CFG"
+    [ "$(jq -c '[.components[] | select(.component == "engine/ver") | .status, .available]' <<<"$output")" = '["unchanged","2"]' ]
+    FAKE_DEFAULT=2 cli --json apply "$CFG" --upgrade
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '[.components[] | select(.component == "engine/ver") | .status, .version_before, .version]' <<<"$output")" = '["upgraded","1","2"]' ]
+    [ "$(jq -r '.components[] | select(.component == "proxy/pv") | .status' <<<"$output")" = "upgraded" ]
+}
+
+@test "update: a first install is reported installed" {
+    setup_versioned
+    cli --json apply "$CFG"
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.components[] | select(.component == "engine/ver") | .status' <<<"$output")" = "installed" ]
+}
+
+@test "update: a component that fails to upgrade stops the run with its exit code, the old file stays, a second run completes" {
+    setup_versioned
+    first_run
+    cp "$STATE/pv.json" "$BATS_TEST_TMPDIR/pv.before"
+    FAKE_DEFAULT=2 FAKE_FAIL="pv-install" cli --json apply "$CFG" --upgrade
+    [ "$status" -eq 5 ]
+    [ "$(jq -r .failed_step <<<"$output")" = "install proxy pv" ]
+    cmp "$STATE/pv.json" "$BATS_TEST_TMPDIR/pv.before"
+    # the components already upgraded stay upgraded (no global rollback)
+    [ "$(jq -r .version "$STATE/ver.json")" = 2 ]
+    FAKE_DEFAULT=2 cli apply "$CFG" --upgrade
+    [ "$status" -eq 0 ]
+    [ "$(jq -r .version "$STATE/pv.json")" = 2 ]
+    [[ "$stderr" == *"engine ver: unchanged (2)"* && "$stderr" == *"proxy pv: upgraded 1 -> 2"* ]]
+}
+
+@test "update: a state of a newer schema stops the run before any change, naming the file" {
+    setup_versioned
+    first_run
+    jq '.schema_version = 99' "$STATE/pv.json" >"$STATE/pv.tmp" && mv "$STATE/pv.tmp" "$STATE/pv.json"
+    cp -r "$STATE" "$BATS_TEST_TMPDIR/before"
+    FAKE_DEFAULT=2 cli apply "$CFG" --upgrade
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"pv.json"* && "$stderr" == *"cannot be read"* ]]
+    diff -r "$BATS_TEST_TMPDIR/before" "$STATE"
+    run ! grep -q "install" <(grep -v describe "$CALLS")
+}
+
+@test "update: a state written by the previous release is read as it is, unknown fields kept" {
+    setup_versioned
+    first_run
+    # the state of an rc3 install: no script_version, a field this version does not know
+    jq 'del(.script_version) | .legacy_field = {"kept": true}' "$STATE/ver.json" >"$STATE/ver.tmp" && mv "$STATE/ver.tmp" "$STATE/ver.json"
+    FAKE_DEFAULT=2 cli apply "$CFG" --upgrade
+    [ "$status" -eq 0 ]
+    [ "$(jq -c .legacy_field "$STATE/ver.json")" = '{"kept":true}' ]
+    [ "$(jq -r .version "$STATE/ver.json")" = 2 ]
+}
+
+@test "update: a model removed with remove is not brought back by a run of apply that does not name it" {
+    printf '{"schema_version":2,"vms":[{"name":"vm-1","components":[{"component":"proxy/prox"},{"component":"provisioning/fit"},{"component":"engine/eng","name":"eng","models":[{"model":"m1","name":"m1"}]}]}]}' >"$CFG"
+    cli apply "$CFG"
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.models[].name' "$STATE/eng.json")" = m1 ]
+    cli remove m1 --engine eng
+    [ "$status" -eq 0 ]
+    printf '{"schema_version":2,"vms":[{"name":"vm-1","components":[{"component":"proxy/prox"},{"component":"provisioning/fit"},{"component":"engine/eng","name":"eng"}]}]}' >"$CFG"
+    cli apply "$CFG"
+    [ "$status" -eq 0 ]
+    [ "$(jq '.models | length' "$STATE/eng.json")" = 0 ]
+}

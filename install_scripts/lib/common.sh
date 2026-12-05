@@ -609,7 +609,11 @@ _state_write_unlocked() {
     # Unknown fields of the existing file are kept (old + new, new wins).
     merged="$(jq --argjson old "$old" --arg now "$now" --argjson v "$STATE_SCHEMA_VERSION" \
         '$old + . | .schema_version = (.schema_version // $v)
-         | .installed_at = ($old.installed_at // .installed_at // $now)' <<<"$json")"
+         | .installed_at = ($old.installed_at // .installed_at // $now)
+         # script_version follows the component: it moves with `version`, so a new package that keeps the
+         # component at its version rewrites nothing (docs/spec-update.md#what-changes)
+         | if ($old.version != null and $old.version == .version and $old.script_version != null)
+           then .script_version = $old.script_version else . end' <<<"$json")"
 
     # The first component of a type becomes its default, unless told otherwise.
     if [[ "$(jq 'has("default")' <<<"$merged")" == "false" ]]; then
