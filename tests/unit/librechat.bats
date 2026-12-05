@@ -819,3 +819,43 @@ secret_of() { printf '%s/librechat-endpoint-%s.env' "$SECRETS" "$1"; }
     [ "$status" -eq 2 ]
     [ "$(jq -c '.endpoints' "$STATE/components/librechat.json")" = '[]' ]
 }
+
+# --- installing again and the options it does not repeat (docs/decision-reinstall-options.md) ---
+
+@test "installing again warns about each option that goes back to its default" {
+    lc install --port 4000 --allow-registration false
+    lc install --allow-registration false
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"[WARN] librechat: port was 4000 and goes back to its default 3080"* ]]
+    [[ "$stderr" == *"use --keep-options to keep the recorded options, or repeat --port 4000"* ]]
+    [[ "$stderr" != *"allow-registration was"* ]]
+}
+
+@test "no warning on a first install or when the options are repeated" {
+    lc install --port 4000
+    [[ "$stderr" != *"goes back"* ]]
+    lc install --port 4000
+    [[ "$stderr" != *"goes back"* ]]
+}
+
+@test "--keep-options changes the registration and keeps the port and the secrets, an option given wins" {
+    lc install --port 4000
+    pw="$(sed -n 's/^POSTGRES_PASSWORD=//p' "$SECRETS/librechat-db.env")"
+    jwt="$(sed -n 's/^JWT_SECRET=//p' "$SECRETS/librechat.env")"
+    lc install --keep-options --allow-registration false
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.params.port' "$STATE/components/librechat.json")" = "4000" ]
+    [ "$(jq -r '.params["allow-registration"]' "$STATE/components/librechat.json")" = "false" ]
+    grep -q '^ALLOW_REGISTRATION=false$' "$SECRETS/librechat.env"
+    [ "$(sed -n 's/^POSTGRES_PASSWORD=//p' "$SECRETS/librechat-db.env")" = "$pw" ]
+    [ "$(sed -n 's/^JWT_SECRET=//p' "$SECRETS/librechat.env")" = "$jwt" ]
+    lc install --keep-options --port 4100
+    [ "$(jq -r '.params.port' "$STATE/components/librechat.json")" = "4100" ]
+    [ "$(jq -r '.params["allow-registration"]' "$STATE/components/librechat.json")" = "false" ]
+}
+
+@test "--keep-options is refused by the other actions" {
+    lc install
+    lc status --keep-options
+    [ "$status" -eq 2 ]
+}

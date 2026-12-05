@@ -294,15 +294,17 @@ _OPT_HELP=0
 _OPT_VERSION=0
 _OPT_DRY_RUN=0
 _OPT_JSON=0
+_OPT_KEEP=0
 
 wants_help() { [[ "$_OPT_HELP" == "1" ]]; }
 wants_version() { [[ "$_OPT_VERSION" == "1" ]]; }
 is_dry_run() { [[ "$_OPT_DRY_RUN" == "1" ]]; }
 wants_json() { [[ "$_OPT_JSON" == "1" ]]; }
+wants_keep_options() { [[ "$_OPT_KEEP" == "1" ]]; }
 
 # parse_common_options <args…>: consume the options shared by every script
-# (--help, --version, --verbose, --dry-run, --json), to be read with
-# wants_help, wants_version, is_dry_run and wants_json (--verbose turns on
+# (--help, --version, --verbose, --dry-run, --json, --keep-options), to be read with
+# wants_help, wants_version, is_dry_run, wants_json and wants_keep_options (--verbose turns on
 # log_debug for this script and the ones it starts). Everything else is left,
 # in order, in the array COMMON_REST for the script's own parse_args. Unknown
 # options are not an error here: the script rejects them (exit 2) once it has
@@ -310,7 +312,7 @@ wants_json() { [[ "$_OPT_JSON" == "1" ]]; }
 COMMON_REST=()
 parse_common_options() {
     COMMON_REST=()
-    _OPT_HELP=0 _OPT_VERSION=0 _OPT_DRY_RUN=0 _OPT_JSON=0
+    _OPT_HELP=0 _OPT_VERSION=0 _OPT_DRY_RUN=0 _OPT_JSON=0 _OPT_KEEP=0
     local arg
     for arg in "$@"; do
         case "$arg" in
@@ -319,9 +321,79 @@ parse_common_options() {
             --verbose) export EASY_CS_AI_VERBOSE=1 ;;
             --dry-run) _OPT_DRY_RUN=1 ;;
             --json) _OPT_JSON=1 ;;
+            --keep-options) _OPT_KEEP=1 ;;
             *) COMMON_REST+=("$arg") ;;
         esac
     done
+}
+
+# --- Installing again and the options it does not repeat ----------------------
+# docs/decision-reinstall-options.md (option C). `install` is a declaration: an
+# option that is not given takes its default, not its recorded value. A script
+# calls options_reset_begin <component> <option>... before resolve_options
+# (the non-secret options it records in the `params` of its state), and
+# options_reset_end after it. With --keep-options an option not given (neither
+# flag nor environment) takes the recorded value; without it, each option that
+# goes back to a different value is announced by a WARN, before anything changes.
+
+_RESET_COMP=""
+_RESET_OPTS=()
+_RESET_JSON=""
+
+# options_reset_begin <component> <option>...
+options_reset_begin() {
+    _RESET_COMP="$1"
+    shift
+    _RESET_OPTS=()
+    _RESET_JSON=""
+    local json opt rec stale
+    json="$(state_read "$_RESET_COMP" 2>/dev/null)" || json=""
+    [[ -n "$json" ]] || return 0
+    _RESET_JSON="$json"
+    for opt in "$@"; do
+        [[ -z "$(get_option "$_RESET_COMP" "$opt")" ]] || continue
+        if wants_keep_options; then
+            rec="$(jq -r --arg k "$opt" '.params[$k] // empty' <<<"$json")"
+            if [[ -n "$rec" ]]; then
+                set_option "$_RESET_COMP" "$opt" "$rec"
+                continue
+            fi
+        fi
+        _RESET_OPTS+=("$opt")
+    done
+    if wants_keep_options; then
+        # recorded, but dropped from the component by a newer package
+        stale="$(jq -r --args '(.params // {}) | keys[] as $k | select(($ARGS.positional | index($k)) == null) | $k' "$@" <<<"$json")"
+        while IFS= read -r opt; do
+            [[ -z "$opt" ]] || log_warn "$_RESET_COMP: the recorded option $opt no longer exists and is ignored"
+        done <<<"$stale"
+    fi
+}
+
+# options_reset_end: after resolve_options, one WARN per option that was not
+# given, was recorded with another value and now takes its default.
+options_reset_end() {
+    [[ -n "$_RESET_JSON" ]] || return 0
+    local opt old new repeat=""
+    for opt in "${_RESET_OPTS[@]}"; do
+        old="$(jq -r --arg k "$opt" '.params[$k] // empty' <<<"$_RESET_JSON")"
+        new="$(get_option "$_RESET_COMP" "$opt")"
+        if [[ -n "$old" && "$old" != "$new" ]]; then
+            log_warn "$_RESET_COMP: $opt was $old and goes back to its default $new (not repeated on this command line)"
+            repeat+=" --$opt $old"
+        fi
+    done
+    if [[ -n "$repeat" ]]; then
+        log_warn "$_RESET_COMP: use --keep-options to keep the recorded options, or repeat$repeat"
+    fi
+    return 0
+}
+
+# reject_keep_options: --keep-options belongs to install alone.
+reject_keep_options() {
+    if wants_keep_options; then
+        die "$EXIT_USAGE" "--keep-options is an option of install"
+    fi
 }
 
 # reject_unknown_options <args…>: usage error (exit 2) for any leftover option.

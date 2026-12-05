@@ -375,3 +375,19 @@ fake_program() { # <name> <exit code> [<output>]
     vllm uninstall --force
     [ "$status" -eq 0 ]
 }
+
+# --- installing again and the options it does not repeat (docs/decision-reinstall-options.md) ---
+
+@test "installing again warns about an option that goes back to its default, --keep-options keeps it" {
+    vllm install --base-port 8200
+    vllm install
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"[WARN] vllm: base-port was 8200 and goes back to its default"* ]]
+    vllm install --base-port 8200
+    vllm install --keep-options
+    [ "$status" -eq 0 ]
+    [[ "$stderr" != *"goes back"* ]]
+    [ "$(state '.params["base-port"]')" = "8200" ]
+    vllm install --keep-options --base-port 8300
+    [ "$(state '.params["base-port"]')" = "8300" ]
+}

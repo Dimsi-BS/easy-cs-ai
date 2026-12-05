@@ -70,6 +70,7 @@ Options:
   --default               install: make llmfit the default of its type
   --force                 uninstall: even if another component requires it
   --purge                 uninstall: accepted and ignored, llmfit keeps no data
+  --keep-options          install: an option not given keeps its recorded value instead of its default
   --help --version --verbose --dry-run --json
 EOF
 }
@@ -796,6 +797,8 @@ main() {
         describe
         return 0
     fi
+    # llmfit records no option: --keep-options is accepted by install and changes nothing
+    [[ "$ACTION" == install ]] || reject_keep_options
     resolve_options
     case "$ACTION" in
     install) cmd_install ;;
