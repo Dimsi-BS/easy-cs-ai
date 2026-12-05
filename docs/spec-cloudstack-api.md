@@ -32,13 +32,12 @@ It is the **simple first step** of the [CloudStack integration](spec-cloudstack.
 
 ## Principles
 
-1. **One way to deliver a script.** The scripts of a generation, phase 1 and phase 2, are copied by `scp` and run as root through `ssh`. ACS is used to **create and find the VMs**, never to run anything in them (no `userdata`).
-2. **The configuration stays cloud-agnostic.** Nothing about CloudStack (zone, offering, template, network) enters the file of [spec: config](spec-config.md), as the page spec already says. A second file, the **target file**, holds it, and the SSH access to the VMs.
-3. **Plan, then apply.** `cloudstack plan` shows what would be created and run and changes nothing in ACS (it only lists) and nothing on a VM. `apply` shows the same plan and asks for confirmation (`--yes` to skip it for a program), like the page's [creation screen](spec-cloudstack.md#screen-2-creation).
-4. **Idempotent and resumable.** Running `apply` again creates only the VMs that are missing and runs only the phases that are not done for the generation (found by [tag](#tags-and-progress)). The scripts themselves converge when re-run ([contract](spec-script-contract.md)).
-5. **Secrets stay where they are.** The ACS secret key signs and is never written. No secret in the target file, the plan, the logs or the tags. The **link files** hold an engine VM's API key: they transit through a private temporary folder of the administrator's machine, removed at the end in every case ([phase 2 of `deliver`](spec-deliver.md#phase-2)).
-6. **Only the VMs, at first.** The command creates VMs, their instance group and their tags. It creates **no network, no firewall or security-group rule, no key pair, no template**: the plan lists them as *to do by hand* (22 for the command itself, 443 of each proxy, 8443 of the chat interface) and the target file names those that exist. The rules are a [later step](#later-steps).
-7. **A read of the state before any write.** The command lists what exists (zone, offering, template, network, key pair, VMs of the group) and refuses an ambiguous or missing reference (two templates of that name, an offering that does not exist) with exit 2, before creating anything.
+The principles of every integration (cloud-agnostic configuration, one way to deliver a script, plan then apply, a read before any write, idempotent and resumable, only what it created and marks, no secret) are in [spec: the commands of an integration](spec-integration-commands.md#principles). Here, what is specific to CloudStack:
+
+1. **ACS is used to create and find the VMs**, never to run anything in them (no `userdata`): the scripts are delivered by [`deliver`](spec-deliver.md).
+2. **The ACS secret key signs and is never written.** The credentials are those of the [next section](#credentials); the plan says that the link files transit through a private temporary folder of the administrator's machine ([phase 2 of `deliver`](spec-deliver.md#phase-2)).
+3. **Only the VMs, at first.** The command creates VMs, their instance group and their tags. It creates **no network, no firewall or security-group rule, no key pair, no template**: the plan lists them as *to do by hand* (22 for the command itself, 443 of each proxy, 8443 of the chat interface) and the target file names those that exist. The rules are a [later step](#later-steps).
+4. **The references are resolved by listing**: zone, offering, template, network, key pair and the VMs of the group. Two templates of that name, or an offering that does not exist, is exit 2 before anything is created.
 
 ## Commands
 
@@ -46,26 +45,16 @@ It is the **simple first step** of the [CloudStack integration](spec-cloudstack.
 easy-cs-ai cloudstack plan    <config> --target <target-file> [--output <dir>]
 easy-cs-ai cloudstack apply   <config> --target <target-file> [--output <dir>] [--yes] [--create-only] [--only <vm>]...
 easy-cs-ai cloudstack status  <config> --target <target-file>
-easy-cs-ai cloudstack destroy <config> --target <target-file> [--expunge] [--yes]
+easy-cs-ai cloudstack destroy <config> --target <target-file> [--expunge] [--delete-data-disks] [--yes]
 ```
 
-```text
-easy-cs-ai deliver <config> --hosts <hosts-file> [--output <dir>] [--phase 1|2] [--only <vm>]... [--timeout <s>] [--yes]
-```
+The behaviour of the four verbs, `--json`, `--dry-run`, `--create-only`, `--only` and the exit codes is that of [spec: the commands of an integration](spec-integration-commands.md#commands); the delivery is [`deliver`](spec-deliver.md). What CloudStack adds:
 
-All accept `--json` and `--dry-run` like the other commands ([rule](decision-json-output-rule.md)); `plan` is the dry run of `apply`. `deliver` is [specified in its own document](spec-deliver.md): `apply` is the creation of the VMs followed by one call to it.
-
-- **`plan`** validates the configuration (the validation of `script`, exit 2 on an error), generates the scripts in a temporary folder (or reads the generation named by `--output`, so that what is run is what the administrator reviewed), reads ACS, and prints per VM: the offering, the template, the zone, the network, the key pair, the name, and the steps (create, phase 1, phase 2) with what is *done*, *to do* or *blocked*. It lists the resources it does not create (the ports to open) and, for a VM that exists, whether SSH answers.
-- **`apply`** does `plan`, asks for confirmation, then:
-  1. **Create** the VMs missing: `deployVirtualMachine` (no `userdata`, the key pair given), waits for the jobs, tags.
-  2. **Deliver**: builds the hosts document from the target file and the addresses ACS reports (what `deliver --hosts` reads) and runs [`deliver`](spec-deliver.md) for the phases not yet done according to the [progress tags](#tags-and-progress): wait for SSH, phase 1 on every VM in parallel, then phase 2.
-  3. **Tags** each VM with the phase that `deliver` reports successful for it (its `--json` gives the result per VM and phase).
-  4. Prints the [next steps](spec-multi-vm.md#next-steps) that remain (there are none when everything succeeded), as `script` does.
-
-  `--create-only` stops after step 1 (the VMs exist, nothing runs on them); `--only <vm>` restricts every step to the named VMs, and a phase 2 whose phase 1 is not done is reported as *blocked*, not run (`deliver` says so).
-- **`status`** lists the VMs of the topology (name, ACS state, address as ACS reports it, offering), what is missing, and the progress tags ([phase 1 and 2 done for which generation](#tags-and-progress)). It says what ACS knows; **it does not look inside a VM** (the [status document](spec-cloudstack.md#the-status-document) of the page spec, not needed here; `easy-cs-ai status` on the VM, or `ssh`, stays the way).
-- **`destroy`** lists the VMs carrying the topology tag, asks, then `destroyVirtualMachine` (`--expunge` also expunges). **The data disks are kept** (listed in the message, so that the administrator knows what remains); `--delete-data-disks` removes them after listing them and a second confirmation, since models and accounts are lost with them. It touches **only tagged resources**, never one created by hand.
-- **Exit codes** from the [contract](spec-script-contract.md#exit-codes): 0 done or nothing to do; 1 an ACS job or a script on a VM failed (the error or the exit code and the log of the script are printed as given, **nothing is removed on its own**; the other VMs go on and the failure is reported at the end, with every failed VM and its exit code in `--json`); 2 usage, invalid configuration or target, ambiguous reference; 4 a precondition not met (a name of the target not found in ACS, no credentials, a VM that stays unreachable by SSH, a phase 2 whose phase 1 failed); 5 ACS unreachable or refusing the credentials (HTTP 401, TLS failure).
+- **`plan`** prints per VM the offering, the template, the zone, the network, the key pair and the name, and for a VM that exists whether SSH answers. It lists the resources it does not create (the ports to open).
+- **`apply`**: its **create** step is `deployVirtualMachine` (no `userdata`, the key pair given), waits for the jobs, then tags; its **deliver** step builds the hosts document from the target file and the addresses ACS reports ([what `apply` calls on ACS](#what-apply-calls-on-acs)); the marks are the [tags](#tags-and-progress).
+- **`status`** says what ACS knows (state, address as ACS reports it, offering, the progress tags); the [status document](spec-cloudstack.md#the-status-document) of the page spec is not needed here.
+- **`destroy`** runs `destroyVirtualMachine` on the VMs carrying the topology tag (`--expunge` also expunges). **The data disks are kept** (listed in the message, so that the administrator knows what remains); `--delete-data-disks` removes them after listing them and a second confirmation, since models and accounts are lost with them.
+- **Exit codes** are the common ones; in CloudStack, 1 is also an ACS job that failed, 4 a name of the target not found in ACS or no credentials, 5 ACS unreachable or refusing the credentials (HTTP 401, TLS failure).
 
 ## The target file
 
@@ -89,13 +78,11 @@ JSON, `schema_version` 1, a human-written file kept next to the configuration. I
 ```
 
 - `endpoint`: the URL of `/client/api` (the management server, or a reverse proxy in front of it). `https` only unless `--insecure-http` is given for a lab.
-- `topology`: the name of the topology (the shape of a [VM name](spec-config.md#vms)); it names the **instance group** and the tag `easy-cs-ai.topology`.
-- `vms.<name>`: one entry per VM of the configuration (**a missing entry is an error, an unknown one is a warning**); its fields override `defaults`. `template` and `service_offering` are **names** (resolved by `listTemplates` with `templatefilter=executable` and `listServiceOfferings`; an id is accepted when written `id:<uuid>`). `root_disk_gb` maps to `rootdisksize`.
-- The `ssh` section and the `address` of each VM are what `apply` passes to [`deliver`](spec-deliver.md) as its hosts document (same shape, see below).
-- `keypair`: an existing ACS key pair, given to `deployVirtualMachine` (`keypairs`); it is how the template puts the public key in the VM. `ssh.identity_file` is the matching private key, **a path**, never its content.
-- `ssh.user` is the user the template creates (it varies by template: `ubuntu`, `debian`, `root`); when it is not `root` the command uses `sudo` without a password, which a cloud image gives it, and checks it in the plan.
+- `topology`, `ssh`, `defaults` and `vms` are the [common fields of the target file](spec-integration-commands.md#the-target-file); here `topology` also names the **instance group** and the tag `easy-cs-ai.topology`.
+- In `vms.<name>`, `template` and `service_offering` are **names** (resolved by `listTemplates` with `templatefilter=executable` and `listServiceOfferings`; an id is accepted when written `id:<uuid>`). `root_disk_gb` maps to `rootdisksize`.
+- `keypair`: an existing ACS key pair, given to `deployVirtualMachine` (`keypairs`); it is how the template puts the public key in the VM. `ssh.identity_file` is the matching private key. `ssh.user` is the user the template creates (it varies by template); the plan checks that it has `sudo` without a password.
 - `vms.<name>.address`: the address the administrator's machine uses for that VM, **when it is not the one ACS reports** (a public IP in front of an isolated network, a port forwarding with `ssh_port`). Without it the command uses the address of the VM's default NIC as ACS gives it.
-- **No credential in this file**, none accepted: a key named `apikey`, `secretkey` or `password` is exit 2.
+- **No credential in this file**: a key named `apikey`, `secretkey` or `password` is exit 2.
 - The ACS compute offering is the administrator's choice. The command can **warn** when it sees that an offering is smaller than the `plan` of [model fit](spec-model-fit.md) for that VM, never block on it; sizing in ACS terms (custom offerings, GPU) is the page's job ([not in this version](#not-in-this-version)).
 
 ## Credentials
@@ -133,14 +120,7 @@ The group is the parameter `group` of the deploy: ACS creates the *instance grou
 
 ### Tags and progress
 
-The [tags of the page spec](spec-cloudstack.md#tags) (`easy-cs-ai.topology`, `easy-cs-ai.vm`, `easy-cs-ai.version`), plus two short progress tags, set by the command after a phase succeeded and read by `status` and by a re-run:
-
-| Key | Value |
-| --- | --- |
-| `easy-cs-ai.phase1` | The identifier of the [generation](spec-multi-vm.md#names) whose phase 1 script ran successfully on the VM |
-| `easy-cs-ai.phase2` | The same for the link script, on a chat-interface VM |
-
-A tag holds no secret. A new generation (the scripts were regenerated) has another identifier, so `apply` runs the new scripts: that is the update path of a topology ([spec: update](spec-update.md)) and it is **strict on purpose**, as the link script already is. `--only` and the tags make a re-run cheap; **removing a tag by hand** makes the command run the phase again, which the scripts allow (they converge).
+The [tags of the page spec](spec-cloudstack.md#tags) (`easy-cs-ai.topology`, `easy-cs-ai.vm`, `easy-cs-ai.version`) plus the progress tags `easy-cs-ai.phase1` and `easy-cs-ai.phase2`: the [marks of every integration](spec-integration-commands.md#marks), written in CloudStack as tags, which hold no secret.
 
 ## The `deliver` command
 
@@ -153,7 +133,7 @@ The delivery is **not specified here**: it is [`easy-cs-ai deliver`](spec-delive
 
 ## Tests
 
-- **Unit tests (`bats`)**, against a **fake ACS** (a small local HTTP server answering the commands above from files) and the **fake `ssh`/`scp`** of [`deliver`](spec-deliver.md#tests): the signature against the guide's example (`Lxx1DM40AjcXU%2FcaiK8RAP0O1hU%3D`); the plan lists exactly what is created and run and nothing that exists; nothing changes before confirmation; a rerun after a failure at each step does only what is missing; a failed job or script removes nothing and the other VMs continue; an untagged VM is never destroyed; the tags are written from the result of `deliver`; no secret in the requests, the plan, the logs or the tags; `--json` documents; exit codes.
+- **Unit tests (`bats`)** against a **fake ACS** (a small local HTTP server answering the commands above from files), for the [tests common to every integration](spec-integration-commands.md#tests) and: the signature against the guide's example (`Lxx1DM40AjcXU%2FcaiK8RAP0O1hU%3D`); an untagged VM is never destroyed; a key named `apikey` in the target is refused.
 - **What `deliver` tests itself** (parity of the scripts, link files, host keys, phase 2) is in its [specification](spec-deliver.md#tests); the ACS part (create, tag, group, destroy) is tested on a real ACS, **not available today**: until then it is *implemented, not verified*.
 
 ## Research and feasibility
