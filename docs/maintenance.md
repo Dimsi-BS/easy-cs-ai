@@ -49,7 +49,7 @@ easy-cs-ai remove --all
 ```
 
 - **State left:** the model is unlinked from the chat interface and the proxy **of this VM**, then deleted from the engine with its files. The proxy, the chat interface and the engine stay. There is no rollback (the model would have to be downloaded again): a failure stops at its step and running `remove` again resumes.
-- An endpoint of **another VM** that shows this model is not reachable from here and stays: see [the link between VMs](#link-and-unlink-a-chat-interface). When the **link file of this VM** (`/var/lib/easy-cs-ai/link-<vm>.json`) names the model, `remove` prints before it removes a `WARN` that names each endpoint to take care of on the other VMs (it does not stop and does not ask: the exit code is unchanged). The file may be stale (written before a link was configured): the warning says what the file knows. To move the model, not to lose it, see [Move a model](#move-a-model-to-another-engine-vm).
+- An endpoint of **another VM** that shows this model is not reachable from here and stays: see [the link between VMs](#link-and-unlink-a-chat-interface). When the **link file of this VM** (`/var/lib/easy-cs-ai/link-<vm>.json`) names the model, `remove` prints before it removes a `WARN` that names each endpoint to take care of on the other VMs (it does not stop and does not ask: the exit code is unchanged). The file may be stale (written before a link was configured): the warning says what the file knows.
 - **Test:** bats (`cli_models.bats`, the warning included).
 
 ## Change the options of a component
@@ -181,23 +181,6 @@ easy-cs-ai uninstall --all --purge
 - `--purge` also applies to one component: `easy-cs-ai uninstall chat-interface librechat --purge`.
 - **Test:** bats (`ollama.bats`, `librechat.bats`, `nginx.bats`), scenario (`lifecycle.sh` step 7, `multi-vm.sh` at its end: nothing left).
 
-## Move a model to another engine VM
-
-There is **no command that moves a model**: moving it changes which engine holds it, which the configuration says ([spec](spec-maintenance-commands.md#5-moving-a-model)); a command that moved it on the VMs would make them disagree with the file, and the next run of the old install script would put the model back. It is a **change of configuration**, then commands that exist. Example: `llama3.2:3b` goes from the engine VM `a` to the engine VM `b`, shown in the web VM `w`.
-
-| # | Where | What | State after |
-| - | ----- | ---- | ----------- |
-| 1 | the administrator's machine | `easy-cs-ai config edit <file>`: take the model out of `a` (`m a`), add it to `b` (`m b`), say it is shown in `w` (`l`); then `easy-cs-ai script <file>` | a new folder (generation); nothing changed on the VMs |
-| 2 | VM `b` | `easy-cs-ai-1-install-b.sh` of the new folder (or `apply`) | the model on `a` **and** `b`; `link-b.json` written |
-| 3 | VM `w` | copy `link-b.json` there, then `easy-cs-ai-2-link-w.sh --prune link-b.json` (with the file of every other engine VM it reads from) | the endpoint `b-ollama-llama3.2-3b` created, the endpoint `a-ollama-llama3.2-3b` that a link script created removed; the chat shows the model from `b` |
-| 4 | VM `a` | `easy-cs-ai remove llama3.2:3b` | the model is gone from `a` (a `WARN` lists the endpoints that still show it, none after step 3) |
-| 5 | VM `a` | `easy-cs-ai-1-install-a.sh` of the new folder (idempotent) | its link file no longer names the model; it removes nothing |
-
-- **The order is the point**: the model is added where it goes (2) and shown there (3) before it is removed (4), so the chat is never without it; step 4, the only one that destroys data, comes last and is the one you type.
-- **Do not use `apply --prune` for step 4**: it also uninstalls the components the file does not name; `remove` removes exactly one model. The install script runs `apply` without `--prune`.
-- `--prune` removes only the endpoints **a link script created**; an endpoint added by hand is never touched (remove it with `easy-cs-ai component chat-interface librechat remove-endpoint <name>`).
-- **Not run on VMs, no scenario yet**: the sequence is covered piece by piece by bats (`remove` and its warning, the link script and its `--prune`), never run end to end. See also [several VMs](several-vms.md#move-a-model-to-another-engine-vm).
-
 ## Replace the engine VM
 
 **Not a documented sequence yet.** What the commands give today:
@@ -207,9 +190,8 @@ There is **no command that moves a model**: moving it changes which engine holds
 | Install the new engine VM | its install script, or `apply` | yes |
 | Get its key and its certificate | `component proxy nginx show-key` and `show-certificate`; the link file written by its install script holds both | `show-certificate` prints the certificate; the link file is the one of a **generation** |
 | Link a web VM to it again | the link script (`run-phase link`) refuses a link file of another generation; `add-endpoint` by hand needs the key and the certificate as two files | **gap** |
-| Move a model | [a change of configuration and commands that exist](#move-a-model-to-another-engine-vm) | yes |
 
-The gaps are listed, each with what blocks it, in [TODO.md](../TODO.md#maintenance-by-hand-gaps), and **specified** (proposed, awaiting approval) in [spec: maintenance commands](spec-maintenance-commands.md), which gives the sequences of [replacing an engine VM](spec-maintenance-commands.md#the-tasks-it-closes) and of [moving a model](spec-maintenance-commands.md#5-moving-a-model). No sequence is given here before the commands exist and have been run: rc4 asks that the commands make the change, not a procedure made of edited files ([decisions](rc4.md#decisions-of-the-review)). **Not tested.**
+The gaps are listed, each with what blocks it, in [TODO.md](../TODO.md#maintenance-by-hand-gaps), and **specified** (proposed, awaiting approval) in [spec: maintenance commands](spec-maintenance-commands.md), which gives the sequences of [replacing an engine VM](spec-maintenance-commands.md#the-tasks-it-closes). No sequence is given here before the commands exist and have been run: rc4 asks that the commands make the change, not a procedure made of edited files ([decisions](rc4.md#decisions-of-the-review)). **Not tested.**
 
 ## Where each task is covered
 
@@ -225,5 +207,4 @@ The gaps are listed, each with what blocks it, in [TODO.md](../TODO.md#maintenan
 | Update | yes | `lifecycle.sh` step 1b and `multi-vm.sh` step 4 (written, not run) | no |
 | Remove the stack | yes | `lifecycle.sh`, `multi-vm.sh` | no |
 | Wipe the data | yes | `lifecycle.sh`, `multi-vm.sh` | no |
-| Move a model | yes (`remove` warning, link script `--prune`) | no | no |
 | Replace the engine VM | no, gaps | no | no |

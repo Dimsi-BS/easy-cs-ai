@@ -8,7 +8,7 @@ This directory contains design decisions and write-ups about the project, comple
 
 - [Release candidate 4](rc4.md) — what is stabilized for a local AI on several VMs (first install by scripts, maintenance by hand), the work left and the exit criteria (proposed)
 - [Maintenance by hand](maintenance.md) — task by task, the command and the state it leaves: see what runs, models, options, API key, link, registration, update (to specify), remove, wipe; what is tested and run (proposed, rc4)
-- [Spec: the commands of maintenance that are missing](spec-maintenance-commands.md) — `show-certificate`, `rotate-key`, `export-link --refresh`, `relink`, and moving a model as a change of configuration (accepted; moving a model, `show-certificate`, `rotate-key`, `export-link --refresh` and `relink` implemented)
+- [Spec: the commands of maintenance that are missing](spec-maintenance-commands.md) — `show-certificate`, `rotate-key`, `export-link --refresh`, `relink` (accepted; moving a model is out of rc4; `show-certificate`, `rotate-key`, `export-link --refresh` and `relink` implemented)
 - [Decision: installing again and the options it does not repeat](decision-reinstall-options.md) — keep the reset, warn about it, add `--keep-options` (accepted, implemented)
 - [Install on several VMs](several-vms.md) — the administrator's path: `config new`, `script`, the install scripts, the link scripts, and what to do when a script fails
 - [CLI commands](cli-commands.md) — the planned `easy-cs-ai` command reference

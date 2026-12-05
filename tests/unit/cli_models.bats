@@ -340,7 +340,6 @@ write_link_file() { # <file name> <model> <endpoint> <web vm>
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"[WARN] m1 is shown by other VMs: the endpoint a-eng-m1 of the VM w stops answering once it is removed."* ]]
     [[ "$stderr" == *"easy-cs-ai component chat-interface librechat remove-endpoint a-eng-m1"* ]]
-    [[ "$stderr" == *"see the move of a model"* ]]
     # the removal itself is unchanged, and the warning came first
     run calls
     [ "${lines[2]}" = "eng remove-model m1" ]
