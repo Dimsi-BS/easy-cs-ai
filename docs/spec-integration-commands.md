@@ -107,7 +107,9 @@ A mark holds no secret. A new generation (the scripts were regenerated) has anot
 
 Common to every integration, with a **fake of the place** (a local HTTP server answering from files for CloudStack, stubs of `virsh`, `virt-install`, `qemu-img` and `xorriso` for KVM) and the fake `ssh` and `scp` of [`deliver`](spec-deliver.md#tests): the plan lists exactly what is created and run and nothing that exists; nothing changes before confirmation; a re-run after a failure at each step does only what is missing; a failed step removes nothing and the other VMs go on; a resource without the mark is never touched, nor destroyed; the marks are written from the result of `deliver` and read again; `--only`, `--create-only`; a missing reference or tool is refused before any write; no secret in the requests, the plan, the logs or the marks; `--json` documents; exit codes. **Parity**: the scripts delivered to a VM are byte for byte the ones `script` wrote for it.
 
-## Open questions
+## Decisions
 
-- **A shared library**: whether the checks of the target file, the plan printing and the marks live in one library of the package used by both commands, or in each. Proposal: one library for the target file (the table above) and the plan/apply loop, and each integration brings its own functions for the place; to settle when the first of them is written.
-- **The name of the commands**: `cloudstack` and `kvm` as the first two; a later integration follows the same four verbs.
+Settled with the developer on 2026-12-05 (the specification as a whole still waits for approval before any code):
+
+1. **One library for the common part.** The package has one library for the target file (the table above) and the plan, apply and marks loop; each integration brings only its own functions for the place (check and resolve, find, create, address, destroy). The two commands do not copy each other's code.
+2. **The four verbs are the interface of an integration**: `cloudstack` and `kvm` are the first two, and a later one follows the same verbs.
