@@ -57,6 +57,15 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 - [ ] **What a failed script prints** (the journal, run the same script again, [spec](docs/spec-multi-vm.md#when-a-script-fails)): unit-tested with fake components, never seen on a VM after a real failure; [docs/several-vms.md](docs/several-vms.md) says the same.
 - [ ] **The scenario of several VMs** ([tests](tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh)): written, to be run.
 
+## KVM integration
+
+Specification only, nothing written ([spec: KVM](docs/spec-kvm.md)). Pull requests of this subject target the branch `kvm-v1`, not `main`.
+
+- [ ] **Approve the spec** with the developer (decisions of 2026-12-05 are in the spec; what stays open: details of `--size-from-plan`, DNS names, the hosts document shared with CloudStack) before any code ([AGENTS.md](AGENTS.md)).
+- [ ] **`easy-cs-ai deliver`**, a dependency of `kvm apply` ([spec](docs/spec-cloudstack-api.md#the-deliver-command), PR 39): to take from `main` or `cloudstack-v1` once merged.
+- [ ] **`kvm plan` and `kvm apply --create-only`**: checks of the hypervisor, image, disk, seed, `virt-install`, marks; unit tests with fake `virsh`, `virt-install`, `qemu-img`, `xorriso`.
+- [ ] **`kvm apply` with delivery, `status`, `destroy`**, then a run on a real hypervisor ([to verify](docs/spec-kvm.md#to-verify-on-a-real-hypervisor)).
+
 ## Apache CloudStack integration
 
 Specification only, nothing written ([spec: CloudStack](docs/spec-cloudstack.md)). The format of version 2 it needs is implemented.
