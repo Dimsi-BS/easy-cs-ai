@@ -522,13 +522,101 @@ apply_prune() {
     done < <(uninstall_order "")
 }
 
+# apply_versions <config> <desc> <type> <name> <upgrade>: what a run does to the version of a component
+# (docs/spec-update.md#what-changes), in the variables APPLY_V_*:
+#   INSTALLED  the `version` of its state, empty when it is not installed
+#   AVAILABLE  the default of this package (`component_version` of its describe), empty when it has none
+#   PIN        the `version` option of the file, empty when it does not give one
+#   PASS       the version the run gives to the script (--version), empty when it adds none: the installed
+#              one when the component is installed, has a `version` option, the file pins none and
+#              <upgrade> is 0 (a component never moves with the package unless --upgrade says so)
+#   TARGET     the version the component ends at, empty when unknown
+apply_versions() {
+    local config="$1" desc="$2" type="$3" name="$4" upgrade="$5" has
+    APPLY_V_INSTALLED="" APPLY_V_AVAILABLE="" APPLY_V_PIN="" APPLY_V_PASS="" APPLY_V_TARGET=""
+    if is_installed "$name"; then
+        APPLY_V_INSTALLED="$(state_read "$name" 2>/dev/null | jq -r '.version // empty | if type == "string" then . else empty end' 2>/dev/null || true)"
+    fi
+    APPLY_V_AVAILABLE="$(jq -r --arg k "$type/$name" '.[$k].component_version // empty' <<<"$desc")"
+    APPLY_V_PIN="$(jq -r --arg k "$type/$name" '(.vms[0].components[] | select(.component == $k) | .options.version) // empty | tostring' <<<"$config")"
+    has="$(jq -r --arg k "$type/$name" '(.[$k].options // []) | any(.name == "version")' <<<"$desc")"
+    if [[ "$has" != true ]]; then
+        # no version to choose (nginx: the package of the distribution): the script keeps its own rules
+        APPLY_V_TARGET="$APPLY_V_INSTALLED"
+        [[ -n "$APPLY_V_INSTALLED" ]] || APPLY_V_TARGET="$APPLY_V_AVAILABLE"
+        return 0
+    fi
+    if [[ -n "$APPLY_V_PIN" ]]; then
+        APPLY_V_TARGET="$APPLY_V_PIN"
+    elif [[ -n "$APPLY_V_INSTALLED" && "$upgrade" != 1 ]]; then
+        APPLY_V_PASS="$APPLY_V_INSTALLED"
+        APPLY_V_TARGET="$APPLY_V_INSTALLED"
+    else
+        APPLY_V_TARGET="${APPLY_V_AVAILABLE:-$APPLY_V_INSTALLED}"
+    fi
+}
+
+# apply_available_note: ", <new> available" when the package ships another default than the version a
+# component keeps (the last apply_versions call), nothing otherwise.
+apply_available_note() {
+    if [[ -n "$APPLY_V_INSTALLED" && -z "$APPLY_V_PIN" && -n "$APPLY_V_PASS" && -n "$APPLY_V_AVAILABLE" && "$APPLY_V_AVAILABLE" != "$APPLY_V_INSTALLED" ]]; then
+        printf ', %s available' "$APPLY_V_AVAILABLE"
+    fi
+}
+
+# apply_plan_versions <type> <name>: the dry-run line of a component (the last apply_versions call):
+# `engine ollama: 0.5.7 installed, 0.6.0 available` when it stays, `0.5.7 -> 0.6.0` when it moves.
+apply_plan_versions() {
+    local type="$1" name="$2" shown="${APPLY_V_TARGET:-?}"
+    if [[ -z "$APPLY_V_INSTALLED" ]]; then
+        log_info "plan: $type $name: not installed, installs ${APPLY_V_TARGET:-its default version}"
+    elif [[ -n "$APPLY_V_TARGET" && "$APPLY_V_TARGET" != "$APPLY_V_INSTALLED" ]]; then
+        log_info "plan: $type $name: $APPLY_V_INSTALLED -> $shown"
+    elif [[ -n "$(apply_available_note)" ]]; then
+        log_info "plan: $type $name: $APPLY_V_INSTALLED installed$(apply_available_note)"
+    else
+        log_info "plan: $type $name: $APPLY_V_INSTALLED installed, unchanged"
+    fi
+}
+
+# apply_report_component <type> <name> <before-state> <after-state>: say what the run did to a component,
+# on the log and in the steps file of a result document (a line starting with "~", read by
+# run_with_result): installed (it was not there), upgraded (its version changed, both are given),
+# reconfigured (the content of its state changed) or unchanged. Uses the last apply_versions call.
+apply_report_component() {
+    local type="$1" name="$2" before="$3" after="$4" status from to note="" avail=""
+    from="$(jq -r '.version // empty' <<<"${before:-null}" 2>/dev/null || true)"
+    to="$(jq -r '.version // empty' <<<"${after:-null}" 2>/dev/null || true)"
+    if [[ -z "$before" ]]; then
+        status=installed
+    elif [[ "$from" != "$to" ]]; then
+        status=upgraded
+    elif [[ "$(jq -S 'del(.updated_at)' <<<"$before")" != "$(jq -S 'del(.updated_at)' <<<"${after:-null}")" ]]; then
+        status=reconfigured
+    else
+        status=unchanged
+    fi
+    [[ "$status" != unchanged && "$status" != reconfigured ]] || note="$(apply_available_note)"
+    [[ -z "$note" ]] || avail="$APPLY_V_AVAILABLE"
+    case "$status" in
+    installed) log_info "$type $name: installed ${to:+($to)}" ;;
+    upgraded) log_info "$type $name: upgraded $from -> $to" ;;
+    reconfigured) log_info "$type $name: reconfigured (${to:-no version})$note" ;;
+    *) log_info "$type $name: unchanged (${to:-no version})$note" ;;
+    esac
+    [[ -z "${EASY_CS_AI_STEPS_FILE:-}" ]] ||
+        printf '~%s/%s\t0\t%s\t%s\t%s\t%s\n' "$type" "$name" "$status" "$from" "$to" \
+            "$avail" >>"$EASY_CS_AI_STEPS_FILE"
+}
+
 cmd_apply() {
-    local source="" prune=0 vm="" arg config desc order line type name start=$SECONDS rc=0 model engine chat force
+    local source="" prune=0 upgrade=0 vm="" arg config desc order line type name start=$SECONDS rc=0 model engine chat force
     while [[ $# -gt 0 ]]; do
         arg="$1"
         shift
         case "$arg" in
         --prune) prune=1 ;;
+        --upgrade) upgrade=1 ;;
         --vm)
             [[ $# -gt 0 ]] || fail "$EXIT_USAGE" "--vm needs a VM name"
             vm="$1"
@@ -560,12 +648,21 @@ cmd_apply() {
     # the file goes on as the slice of the selected VM
     config="$(apply_slice "$config" "$vm")"
     order="$(apply_order "$config" "$desc")"
+    # a state this package cannot read (a newer schema_version, a damaged file) stops the run before any change
+    while read -r type name; do
+        [[ -n "$name" && -f "$(_state_file "$name")" ]] || continue
+        (state_read "$name" >/dev/null) || fail "$EXIT_ERROR" "apply stops before any change: the state of $name cannot be read" \
+            "install the package that wrote it, or repair the file"
+    done <<<"$order"
     ((DRY)) || need_root apply "$source"
     local models
     models="$(apply_models "$config")"
     if ((DRY)); then
         while read -r type name; do
-            [[ -n "$name" ]] && log_info "plan: install $type $name $(apply_install_args "$config" "$type" "$name" | tr '\n' ' ')"
+            [[ -n "$name" ]] || continue
+            apply_versions "$config" "$desc" "$type" "$name" "$upgrade"
+            log_info "plan: install $type $name $(apply_install_args "$config" "$type" "$name" | tr '\n' ' ')${APPLY_V_PASS:+--version $APPLY_V_PASS}"
+            apply_plan_versions "$type" "$name"
         done <<<"$order"
         while IFS=$'\t' read -r model engine chat force; do
             [[ -n "$model" ]] && log_info "plan: add $model to $engine (chat interface: $chat)"
@@ -583,6 +680,10 @@ cmd_apply() {
         [[ -n "$name" ]] || continue
         local args=()
         mapfile -t args < <(apply_install_args "$config" "$type" "$name")
+        apply_versions "$config" "$desc" "$type" "$name" "$upgrade"
+        [[ -z "$APPLY_V_PASS" ]] || args+=(--version "$APPLY_V_PASS")
+        local before after=""
+        before="$(state_read "$name" 2>/dev/null || true)"
         step=$((step + 1))
         progress "$step" "$steps" "install $type $name"
         (
@@ -593,6 +694,8 @@ cmd_apply() {
             log_error "apply: install $type $name failed (exit $rc)"
             break
         }
+        after="$(state_read "$name" 2>/dev/null || true)"
+        apply_report_component "$type" "$name" "$before" "$after"
     done <<<"$order"
     if ((rc == 0)); then
         while IFS=$'\t' read -r model engine chat force; do

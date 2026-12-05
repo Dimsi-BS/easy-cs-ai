@@ -108,9 +108,33 @@ easy-cs-ai install chat-interface librechat --allow-registration false
 
 ## Update to a newer package
 
-**Specified separately, not written here:** what is run after installing a newer package, what is kept and what changes is the subject of [spec: update](spec-update.md) (accepted, not implemented). Until it is implemented, do not follow any sequence from this page for an update. What holds today, and is not new: installing a package touches nothing on a running stack, and a component installed again keeps its models, endpoints, sites and secrets.
+Installing the package touches nothing on a running stack; the update is running the scripts or `apply` again. The whole specification is [spec: update](spec-update.md). One VM at a time, in any order.
 
-- **Test:** none until the specification is implemented. **Not tested.**
+**With the scripts** (the path of a first install). Install the new package on each VM (`apt install ./easy-cs-ai_<version>_all.deb`, `dnf install`, or unpack the tarball), then on the machine that holds the configuration:
+
+```powershell
+easy-cs-ai script stack.json --package-version 0.1.0 --output .
+easy-cs-ai script stack.json --package-version 0.1.0 --upgrade --output .
+```
+
+Run the `easy-cs-ai-1-install-<vm>.sh` of the **new folder** as root on each VM, then the `easy-cs-ai-2-link-<vm>.sh` of the same folder again with the new link file of each engine VM (the link script refuses a link file of another generation). The first command updates the CLI and moves **no component**; with `--upgrade` the install scripts run `apply --upgrade`.
+
+**With `apply`** (the configuration is on the VM):
+
+```powershell
+easy-cs-ai apply stack.json --dry-run
+sudo easy-cs-ai apply stack.json
+sudo easy-cs-ai apply stack.json --upgrade
+```
+
+`--dry-run` says, for each installed component, `engine ollama: 0.5.7 installed, 0.6.0 available` without `--upgrade` and `engine ollama: 0.5.7 -> 0.6.0` with it. `apply` does not write a link file: use the scripts when a link changes.
+
+- **What is kept, always:** the models and the data directories, the accounts and conversations (the volume of LibreChat), the registration state, the secrets, the certificate while it covers the server name, the state (`installed_at`), the endpoints of the chat interface. An update never runs `uninstall`, `remove` or `--prune` by itself.
+- **What moves, and only when asked:** without `--upgrade`, an installed component keeps the version of its state (it is passed as `--version`) and the run says `<new> available`; with `--upgrade`, a component whose entry has **no** `version` follows the default of the new package, and one that pins a `version` stays at it. Only the services whose files, version or image changed are restarted: the engine or the web interface is unavailable during its restart (no zero downtime).
+- **What the run says:** each component is `unchanged`, `reconfigured` or `upgraded <old> -> <new>` (a first install is `installed`), in the log and in the `components` of the result of `--json` (`apply` and `run-phase install`). A run with the same package and the same file changes nothing: every component `unchanged`, the state files byte for byte the same.
+- **An old script cannot downgrade:** an install script of an older generation, run on a VM whose package is newer, stops with exit 1 before downloading or running anything, and says to generate the scripts again with `--package-version <installed>`. An unreadable installed version stops it the same way.
+- **When something fails:** the failing component stops the run with the exit code of its script, the components already upgraded stay upgraded (no global rollback), read the log, fix, run again. A state this package cannot read (a `schema_version` higher than it knows) stops `apply` before any change.
+- **Test:** bats (`cli_apply.bats`, `cli_phase.bats`, `generator_vm.bats`, `common_state.bats`: unchanged, available, `--upgrade`, pin, dry run, `--json`, failure and resume, unreadable state, the no-downgrade rule of the script), scenarios written and **not run** (`multi-vm.sh` step 4, `lifecycle.sh` step 1b). **Not run on a VM.**
 
 ## Remove the stack of a VM
 
@@ -159,7 +183,7 @@ The gaps are listed, each with what blocks it, in [TODO.md](../TODO.md#maintenan
 | Rotate the API key | yes | no | no |
 | Link, unlink | yes | `multi-vm.sh` | no |
 | Close the registration | yes | `lifecycle.sh` | no |
-| Update | no, to specify | no | no |
+| Update | yes | `lifecycle.sh` step 1b and `multi-vm.sh` step 4 (written, not run) | no |
 | Remove the stack | yes | `lifecycle.sh`, `multi-vm.sh` | no |
 | Wipe the data | yes | `lifecycle.sh`, `multi-vm.sh` | no |
 | Replace the engine VM, move a model | no, gaps | no | no |

@@ -510,3 +510,79 @@ hand-made
     run ! grep -q add-endpoint "$CALLS"
 }
 
+
+# --- the update: "upgrade" in the bundle (docs/spec-update.md) ------------------------------------------------
+
+# a fake engine `ver` whose default version is FAKE_DEFAULT and which takes --version
+make_versioned() {
+    cat >"$EASY_CS_AI_HOME/engine/ver.sh" <<'FAKE'
+#!/usr/bin/env bash
+source "$EASY_CS_AI_LIB/common.sh"
+action="$1"; shift
+echo "ver $action $*" >>"$CALLS"
+case "$action" in
+describe) jq -n --arg v "${FAKE_DEFAULT:-1}" '{name: "ver", type: "engine", component_version: $v, requires: [], options: [{name: "version", secret: false}]}' ;;
+install)
+    v="${FAKE_DEFAULT:-1}"
+    while [[ $# -gt 0 ]]; do case "$1" in --version) v="$2"; shift ;; esac; shift; done
+    state_write ver "$(jq -n --arg v "$v" '{name: "ver", type: "engine", version: $v, requires: [], models: []}')" ;;
+esac
+exit 0
+FAKE
+    printf 'engine ver\nproxy prox\nchat-interface chat\nprovisioning fit\n' >"$EASY_CS_AI_HOME/ranks.conf"
+}
+
+versioned_bundle() { # [true|false: the upgrade field, absent when empty]
+    cat >"$BUNDLE" <<'JSON'
+{ "schema_version": 1, "phase": "install", "generation": "easy-cs-ai-20261205-090000", "vm": null,
+  "slice": { "schema_version": 2, "vms": [ { "components": [ { "component": "engine/ver", "name": "ver" } ] } ] },
+  "links": [] }
+JSON
+    if [[ -n "${1:-}" ]]; then jq --argjson u "$1" '.upgrade = $u' "$BUNDLE" >"$BUNDLE.2" && mv "$BUNDLE.2" "$BUNDLE"; fi
+}
+
+@test "install: without upgrade in the bundle the components stay, and the log says what is available" {
+    make_versioned
+    versioned_bundle
+    FAKE_DEFAULT=1 cli run-phase install "$BUNDLE"
+    [ "$status" -eq 0 ]
+    : >"$CALLS"
+    FAKE_DEFAULT=2 cli run-phase install "$BUNDLE"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"engine ver: unchanged (1), 2 available"* ]]
+    run ! grep -q -- '--upgrade' "$CALLS"
+    [ "$(jq -r .version "$STATE/ver.json")" = 1 ]
+}
+
+@test "install: \"upgrade\": true is passed to apply, the component follows the default of the package" {
+    make_versioned
+    versioned_bundle
+    FAKE_DEFAULT=1 cli run-phase install "$BUNDLE"
+    versioned_bundle true
+    : >"$CALLS"
+    FAKE_DEFAULT=2 cli run-phase install "$BUNDLE"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"engine ver: upgraded 1 -> 2"* ]]
+    [ "$(jq -r .version "$STATE/ver.json")" = 2 ]
+}
+
+@test "install: --json gives the status of each component with both versions, and the dry run says --upgrade" {
+    make_versioned
+    versioned_bundle true
+    FAKE_DEFAULT=1 cli run-phase install "$BUNDLE"
+    FAKE_DEFAULT=2 cli --json run-phase install "$BUNDLE"
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '.components' <<<"$output")" = '[{"component":"engine/ver","status":"upgraded","version_before":"1","version":"2"}]' ]
+    [ "$(jq -c '[.steps[].step]' <<<"$output")" = '["apply"]' ]
+    cli --dry-run run-phase install "$BUNDLE"
+    [[ "$stderr" == *"apply the slice of this VM with --upgrade"* ]]
+}
+
+@test "install: an upgrade field that is not true or false is exit 2" {
+    make_versioned
+    versioned_bundle
+    jq '.upgrade = "yes"' "$BUNDLE" >"$BUNDLE.2" && mv "$BUNDLE.2" "$BUNDLE"
+    cli run-phase install "$BUNDLE"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"upgrade"* ]]
+}

@@ -42,7 +42,7 @@ easy-cs-ai [global options] <command> [arguments…]
 | `add <model> [--engine <name>] [--chat-interface <name>]` | Add a model to an engine and wire it |
 | `remove <model> [--engine <name>]` | Unwire a model and remove it from its engine |
 | `remove --all [--engine <name>]` | Remove every model (of one engine, or of all) |
-| `apply <file\|-> [--vm <name>] [--prune]` | Make the machine match a configuration file (`--vm` selects one VM of a file that has several; not needed with one) |
+| `apply <file\|-> [--vm <name>] [--prune] [--upgrade]` | Make the machine match a configuration file (`--vm` selects one VM of a file that has several; not needed with one) |
 | `config new` | The interactive session that **creates** a configuration and writes the configuration file. It writes no script |
 | `config edit <file>` | The interactive session that **edits** a configuration and writes the configuration file. It writes no script |
 | `script <file> [--output <path>] [package options…]` | Generate the parameterless VM post-install script from a configuration, one per VM when it names several. It never prompts |
@@ -88,7 +88,7 @@ easy-cs-ai
 ├── remove                                         unwire a model and remove it
 │   ├── <model> [--engine <n>]                     one model
 │   └── --all [--engine <n>]                       every model
-├── apply <file|-> [--vm <n>] [--prune]            make the machine match a file
+├── apply <file|-> [--vm <n>] [--prune] [--upgrade]        make the machine match a file
 ├── config                                         the configuration: edit, check, format
 │   ├── edit [<file>]                              create or edit a configuration (session)
 │   ├── validate <file|-> [--target] [--vm <n>]    check a file, show its plan
@@ -388,10 +388,10 @@ The CLI uses the **script contract codes** with the same meaning, and passes the
 ## `apply`
 
 ```text
-easy-cs-ai apply <file|-> [--vm <name>] [--prune] [--dry-run]
+easy-cs-ai apply <file|-> [--vm <name>] [--prune] [--upgrade] [--dry-run]
 ```
 
-`--vm <name>` applies one VM of a file that has several (it is refused without it, see [spec: config](spec-config.md#slices)); a file with one VM, which is also what a generated script embeds, does not need it. Reads a [configuration file](spec-config.md) and runs the equivalent of `install` for each listed component (in `requires` order), then `add` for each listed model, with the same rollback as `add`. It converges, installs nothing the file does not name, and removes nothing unless `--prune` is given. Exit codes are those of the steps it runs, see [spec: config](spec-config.md#apply) for the semantics, failure and resume.
+`--vm <name>` applies one VM of a file that has several (it is refused without it, see [spec: config](spec-config.md#slices)); a file with one VM, which is also what a generated script embeds, does not need it. Reads a [configuration file](spec-config.md) and runs the equivalent of `install` for each listed component (in `requires` order), then `add` for each listed model, with the same rollback as `add`. It converges, installs nothing the file does not name, and removes nothing unless `--prune` is given. Exit codes are those of the steps it runs, see [spec: config](spec-config.md#apply) for the semantics, failure and resume. `--upgrade` moves, with the new package, the components whose entry pins no `version` (without it each installed component keeps the version of its state and the run says what is available), see [spec: update](spec-update.md
 
 ## `config new` and `config edit` (the sessions)
 
@@ -410,7 +410,7 @@ Hands over to the session of the generator (see [spec: VM script generator](spec
 ## `script`
 
 ```text
-easy-cs-ai script <file> [--output <path>] [--package-url <url>] [--package-version <v>] [--package-format <f>] [--package-sha256 <hash> | --package-file <path>] [--dry-run] [--json]
+easy-cs-ai script <file> [--output <path>] [--package-url <url>] [--package-version <v>] [--package-format <f>] [--package-sha256 <hash> | --package-file <path>] [--upgrade] [--dry-run] [--json]
 ```
 
 Generates the layer 3 scripts from a [configuration](spec-config.md): **one per VM** of the file (one for a file of one VM, see [spec: several VMs](spec-multi-vm.md)), each named `<output>-<vm>.<extension>` (a lone VM with no name: exactly `<output>`, no `VM:` line in the header). It **never prompts**: `<file>` is required and must be complete, the validation is the one of `config validate --target fresh` and an invalid file is exit 2. The summary is printed on stderr and not asked for confirmation. The [package source](spec-vm-generator.md#package-source) comes from its own options. There is no script for layer 1: the CLI chains components with `apply`.

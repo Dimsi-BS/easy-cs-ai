@@ -319,6 +319,102 @@ link_one W web script
 link_one W2 web2 hand
 rm -f "$LINKFILE"
 
+# --- 4. update ----------------------------------------------------------------------------------------
+# Written, NOT RUN yet (needs the three VMs): the proof asked by the exit criterion 3 of docs/rc4.md.
+# docs/spec-update.md#tests: a second package (this tree, its CLI_VERSION raised, see `vm.sh run --update`) is
+# installed by the scripts of a new generation, first without --upgrade (the components stay), then with it.
+# ECSAI_UPDATE_OLLAMA_VERSION, a release of Ollama other than the default of this tree, makes the package
+# ship another default, so that the component really moves; without it the components stay at their version
+# whatever the options, and the step checks that nothing changes.
+
+# bump_version <v>: the patch number plus one, the pre-release dropped (0.1.0-rc4 -> 0.1.1)
+bump_version() { local core="${1%%-*}"; printf '%s.%s.%s' "${core%%.*}" "$(cut -d. -f2 <<<"$core")" "$(($(cut -d. -f3 <<<"$core") + 1))"; }
+
+# snapshot <E|W|W2>: what an update must not touch without --upgrade: the state files, the secrets, the
+# certificate, the models and the start time of the services of the stack
+# shellcheck disable=SC2016 # expanded on the VM
+snapshot() {
+    out "$1" 'sudo sh -c "cd /var/lib/easy-cs-ai/components && sha256sum *.json"; sudo sh -c "cd /etc/easy-cs-ai/secrets && sha256sum * | sort"; sudo sha256sum /etc/easy-cs-ai/nginx/server.crt; for u in $(ls /etc/systemd/system | grep -E "ollama|librechat" | grep "\.service$"); do systemctl show -p ActiveEnterTimestamp "$u"; done'
+}
+
+# run_update <extra vm.sh options…>: the scripts of one generation, the engine VM first, then both web VMs
+run_update() {
+    E run "$CONFIG" --vm engine --update "$NEWV" "$@" >/dev/null
+    expect "the engine script of the update exits 0" 0 "$?"
+    W run "$CONFIG" --vm web --update "$NEWV" --reuse >/dev/null
+    expect "the web script of the update exits 0" 0 "$?"
+    W2 run "$CONFIG" --vm web2 --update "$NEWV" --reuse >/dev/null
+    expect "the web2 script of the update exits 0" 0 "$?"
+}
+
+step "4. update: the package of a new version, the scripts of a new generation"
+CURV="$(sed -n 's/^readonly CLI_VERSION=//p' "$HERE/../../package/bin/easy-cs-ai")"
+NEWV="$(bump_version "$CURV")"
+MODELS_BEFORE="$(out E 'sudo easy-cs-ai component engine ollama list-models' | jq -c '[.[].name]')"
+OLLAMA_BEFORE="$(out E 'sudo jq -r .version /var/lib/easy-cs-ai/components/ollama.json')"
+kept_of() { out "$1" 'sudo sh -c "cd /etc/easy-cs-ai/secrets && sha256sum * | sort"; sudo sha256sum /etc/easy-cs-ai/nginx/server.crt'; }
+declare -A KEPT_BEFORE=([E]="$(kept_of E)" [W]="$(kept_of W)" [W2]="$(kept_of W2)")
+declare -A SNAP_BEFORE=([E]="$(snapshot E)" [W]="$(snapshot W)" [W2]="$(snapshot W2)")
+
+step "   without --upgrade: the new package is installed, no component moves, nothing is restarted"
+# the generation is made once (E, which builds), the web VMs run its scripts
+run_update
+for side in E W W2; do
+    expect "$side: the installed package is the new one" "$NEWV" "$(out "$side" 'easy-cs-ai --version' | cut -d' ' -f1)"
+    expect "$side: the state, the secrets, the certificate and the start times are the same" "${SNAP_BEFORE[$side]}" "$(snapshot "$side")"
+done
+expect "the models of the engine VM are the same" "$MODELS_BEFORE" "$(out E 'sudo easy-cs-ai component engine ollama list-models' | jq -c '[.[].name]')"
+for i in 0 1; do
+    side="${WEB_SIDES[$i]}" label="${WEB_LABELS[$i]}"
+    expect "the account of the $label VM still logs in" 200 "$(login_code "$side")"
+done
+
+step "   with --upgrade: a component the file does not pin follows the package, what is kept is kept"
+run_update --upgrade
+if [[ -n "${ECSAI_UPDATE_OLLAMA_VERSION:-}" ]]; then
+    expect "Ollama moved to the default of the new package" "$ECSAI_UPDATE_OLLAMA_VERSION" "$(out E 'sudo jq -r .version /var/lib/easy-cs-ai/components/ollama.json')"
+else
+    expect "no component moves when the new package ships the same defaults" "$OLLAMA_BEFORE" "$(out E 'sudo jq -r .version /var/lib/easy-cs-ai/components/ollama.json')"
+fi
+expect "the models of the engine VM are the same" "$MODELS_BEFORE" "$(out E 'sudo easy-cs-ai component engine ollama list-models' | jq -c '[.[].name]')"
+for side in E W W2; do
+    expect "$side: the secrets and the certificate are the same" "${KEPT_BEFORE[$side]}" "$(kept_of "$side")"
+done
+check "the engine VM is healthy" healthy E 3
+for i in 0 1; do
+    side="${WEB_SIDES[$i]}" label="${WEB_LABELS[$i]}"
+    check "the $label VM is healthy" healthy "$side" 2
+    check "LibreChat is ready on the $label VM" wait_ready "$side"
+    expect "the account of the $label VM still logs in" 200 "$(login_code "$side")"
+done
+# the link of the new generation: the link file of the engine VM is written again, the link script takes it
+LINKFILE="$WORK/link-engine.json"
+(umask 077; out E 'sudo cat /var/lib/easy-cs-ai/link-engine.json' >"$LINKFILE")
+expect "the new link file names the new generation" "$(sed -n "/<<'EASY_CS_AI_BUNDLE'/,/^EASY_CS_AI_BUNDLE\$/p" "$WORK/last-generation/easy-cs-ai-1-install-engine.sh" | sed '1d;$d' | jq -r .generation)" "$(jq -r '.generation' "$LINKFILE")"
+host_args=()
+[[ -z "$LINK_HOST" ]] || host_args=(--host "engine=$LINK_HOST")
+W link "$CONFIG" --vm web "${host_args[@]}" "$LINKFILE" >/dev/null 2>&1
+expect "the link script of the new generation exits 0" 0 "$?"
+rm -f "$LINKFILE"
+expect "the engine still answers through the link, after the update" "200 true" "$(chat_from_container W '')"
+
+step "   the script of the old generation, run once more, stops and changes nothing"
+declare -A SNAP_UPDATED=([E]="$(snapshot E)" [W]="$(snapshot W)" [W2]="$(snapshot W2)")
+E run "$CONFIG" --vm engine --previous >/dev/null
+expect "the old install script of the engine VM exits 1 (it would downgrade the package)" 1 "$?"
+W run "$CONFIG" --vm web --previous >/dev/null
+expect "the old install script of the web VM exits 1" 1 "$?"
+for side in E W; do
+    expect "$side: the installed package is still the new one" "$NEWV" "$(out "$side" 'easy-cs-ai --version' | cut -d' ' -f1)"
+    expect "$side: nothing changed" "${SNAP_UPDATED[$side]}" "$(snapshot "$side")"
+done
+
+step "   the new scripts a second time change nothing"
+run_update --upgrade
+for side in E W W2; do
+    expect "$side: the state, the secrets, the certificate and the start times are the same" "${SNAP_UPDATED[$side]}" "$(snapshot "$side")"
+done
+
 # --- 5. again -----------------------------------------------------------------------------------------
 
 step "5. the three scripts again change nothing, and both links survive"

@@ -40,7 +40,7 @@ source "$EASY_CS_AI_LIB/cli-ai.sh"
 # shellcheck source=questions.sh
 source "$HERE/lib/questions.sh"
 
-DRY=0
+DRY=0 UPGRADE=0
 CONFIG_FILE="" OUTPUT=""
 REPORT_DOC="" SCRIPT_BYTES=0
 PACKAGE_URL="" PACKAGE_VERSION="" PACKAGE_FORMAT=deb PACKAGE_SHA256="" PACKAGE_FILE="" PACKAGE_EXT=deb
@@ -183,9 +183,10 @@ emit_generation() {
     for vm in "${names[@]}"; do
         i=$((i + 1))
         slice="$(apply_slice "$config" "$vm")"
-        bundle="$(jq -n --arg g "$GEN_ID" --arg vm "$vm" --argjson slice "$slice" --argjson links "$links" '{
+        bundle="$(jq -n --arg g "$GEN_ID" --arg vm "$vm" --argjson slice "$slice" --argjson links "$links" --argjson up "$( ((UPGRADE)) && printf true || printf false)" '{
             schema_version: 1, phase: "install", generation: $g, vm: (if $vm == "" then null else $vm end), slice: $slice,
-            links: [$links[] | select(.from_vm == $vm) | { model: { engine: .engine, model: .model }, to: { vm: .to_vm, component: .to_component }, endpoint: .endpoint }] }')"
+            links: [$links[] | select(.from_vm == $vm) | { model: { engine: .engine, model: .model }, to: { vm: .to_vm, component: .to_component }, endpoint: .endpoint }] }
+            + (if $up then {upgrade: true} else {} end)')"
         comps="$(jq -r '[.vms[0].components[].component | split("/")[1]] | join(", ")' <<<"$slice")"
         content="$(build_script install "$(jq . <<<"$bundle")" "$(header "$slice" "1 install" "$vm" "$i" "$total")")"
         entries_add 1 install "$vm" "$comps" "$content"

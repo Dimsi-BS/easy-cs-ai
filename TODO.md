@@ -27,15 +27,10 @@ Unit-tested with fake components, and run for real by `tests/integration/multi-v
 
 ## Release candidate 4
 
-The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). One specification to get approved before any code (the other one, the copy of the link file, is approved):
+The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). The update of a package ([spec](docs/spec-update.md)) is implemented; what is left of it is to run it.
 
-- [ ] **The update of a package on a running stack** is specified in [docs/spec-update.md](docs/spec-update.md) (accepted). Nothing below exists yet; each item is to implement:
-  - [ ] **No downgrade by an old install script**: `vm_script/templates/vm-script.sh.tpl` compares the installed version with the pinned one (pre-releases ordered) and stops with exit 1 when the installed one is newer or unreadable.
-  - [ ] **`apply --upgrade`**: without it, an installed component keeps the version of its state (and `<new> available` is reported); with it, a component with no `version` in the file follows the default of the package.
-  - [ ] **`script --upgrade`**: writes `"upgrade": true` in the bundle (`schema_version` stays 1), and `run-phase install` passes it to `apply`.
-  - [ ] **`unchanged` / `reconfigured` / `upgraded` statuses** (with both versions) in the output and in `--json` of `apply` and `run-phase`, and `apply --dry-run` showing installed and available versions.
-  - [ ] **Tests**: the `bats` cases of the [spec](docs/spec-update.md#tests) (fake components, install-script template, state of the previous release) and the `update` step of `tests/integration/multi-vm.sh` and `lifecycle.sh`, run on a VM before the tag.
-  - [ ] **Documentation after the code**: the update task of [docs/maintenance.md](docs/maintenance.md), the `Status` of the spec, [docs/rc4.md](docs/rc4.md) (case of work 4) and the roadmap.
+- [ ] **The `update` step of the integration scenarios is written, not run**: `tests/integration/multi-vm.sh` (step 4) and `lifecycle.sh` (step 1b) install a second package on the VMs with `vm.sh run --update <version> [--upgrade]`, check what is kept and that the script of the old generation stops (`vm.sh run --previous`); no VM was available when it was written, so [exit criterion 3 of rc4](docs/rc4.md#exit-criteria) stands until it is run. Not covered by the step even then: a marker written in a conversation (only the account is checked), and a component that really moves unless `ECSAI_UPDATE_OLLAMA_VERSION` names another release of Ollama ([spec: update](docs/spec-update.md#tests)).
+- [ ] **The pending manifest of a component that fails to upgrade** is not asserted by the bats test of the update: the fake components write none, the real ones write the manifest of an install that fails ([spec: state format](docs/spec-state-format.md#pending-manifest)); the scenarios do not make an upgrade fail.
 
 ## Maintenance by hand: gaps
 

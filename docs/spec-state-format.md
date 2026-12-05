@@ -108,7 +108,7 @@ The default component of a type is **explicit**: it is the one whose file has `"
 | `name`, `type` | string | Component name and type (`engine`, `chat-interface`, `proxy`, `provisioning`), same as in `describe` |
 | `default` | boolean | `true` when this is the default component of its type, see [Defaults](#defaults) |
 | `version` | string | Installed component version (the pinned or `--version` one) |
-| `script_version` | string | Version of the install script that wrote the state |
+| `script_version` | string | Version of the install script that wrote the state; it moves with `version`: a newer script that keeps the component at the same version leaves it as it was ([update](spec-update.md#what-changes)) |
 | `installed_at`, `updated_at` | string | ISO 8601 UTC; `updated_at` changes on any rewrite that changes content |
 | `params` | object | Resolved **non-secret** parameters, so a re-install or a generated script reproduces the setup |
 | `endpoint` | object, optional | How other components reach this one. `protected` is `true` when it already enforces HTTPS and API key itself (so `add` does not wrap it with the proxy); it repeats what the `describe` of the engine declares as its [`endpoint.protected`](spec-script-contract.md#describe) |

@@ -105,6 +105,7 @@ Never asked: it belongs to `script`, which has no prompt, and is given as option
 | `--package-version` | Version to install, **pinned** | The version of the installed CLI |
 | `--package-format` | `deb`, `rpm` or `tarball` | `deb` (primary target, see [packaging](decision-packaging.md)) |
 | `--package-sha256` | Checksum the script verifies | Else computed from `--package-file <path>` (a local copy of the package), else read from `<package-url>.sha256` (first field of its first line), which a release publishes next to each package. Neither available: exit 5 |
+| `--upgrade` | The install scripts run `apply --upgrade` (`"upgrade": true` in the bundle): a component the file does not pin moves to the default of the package, see [spec: update](spec-update.md#what-changes) | Off: a new generation updates the CLI only |
 
 The generator never emits a script without a checksum.
 

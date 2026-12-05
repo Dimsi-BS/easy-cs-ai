@@ -23,6 +23,8 @@ phase_bundle() {
         fail "$EXIT_USAGE" "the bundle is not one of the phase '$phase': $path"
     jq -e '(.generation | type == "string") and (.links | type == "array")' <<<"$doc" >/dev/null ||
         fail "$EXIT_USAGE" "the bundle lacks its generation or its links: $path"
+    jq -e '(has("upgrade") | not) or (.upgrade | type == "boolean")' <<<"$doc" >/dev/null ||
+        fail "$EXIT_USAGE" "the bundle has an \"upgrade\" that is not true or false: $path"
     printf '%s\n' "$doc"
 }
 
@@ -59,7 +61,7 @@ phase_install() {
         fail "$EXIT_PRECONDITION" "a link leaves this VM but its slice has no proxy to publish the models"
     fi
     if ((DRY)); then
-        log_info "plan: apply the slice of ${vm:-this VM}"
+        log_info "plan: apply the slice of ${vm:-this VM}$([[ "$(jq -r '.upgrade // false' <<<"$doc")" != true ]] || printf ' with --upgrade')"
         ((nlinks == 0)) || log_info "plan: write the link file of ${vm:-this VM} (proxy $proxy, $nlinks link(s))"
         return 0
     fi
@@ -67,8 +69,14 @@ phase_install() {
     slice="$(mktemp)"
     chmod 600 "$slice"
     jq '.slice' <<<"$doc" >"$slice"
-    phase_cli apply "$slice" ${EASY_CS_AI_VERBOSE:+--verbose} || rc=$?
-    rm -f "$slice"
+    local sf aflags=()
+    sf="$(mktemp)"
+    [[ "$(jq -r '.upgrade // false' <<<"$doc")" != true ]] || aflags+=(--upgrade)
+    [[ -z "${EASY_CS_AI_VERBOSE:-}" ]] || aflags+=(--verbose)
+    # apply writes the status of its components in its own steps file; run-phase reports them as its own
+    env EASY_CS_AI_STEPS_FILE="$sf" bash "$CLI_SELF" apply "$slice" "${aflags[@]}" || rc=$?
+    if [[ -n "${EASY_CS_AI_STEPS_FILE:-}" ]]; then grep '^~' "$sf" >>"$EASY_CS_AI_STEPS_FILE" || true; fi
+    rm -f "$slice" "$sf"
     record_step "apply" "$rc"
     ((rc == 0)) || exit "$rc"
     ((nlinks > 0)) || return 0

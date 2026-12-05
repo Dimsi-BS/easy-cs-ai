@@ -203,7 +203,7 @@ The validation also checks, for each model, what [`add`](spec-cli.md#add) will n
 ## `apply`
 
 ```text
-easy-cs-ai apply <file|-> [--vm <name>] [--prune] [--dry-run]
+easy-cs-ai apply <file|-> [--vm <name>] [--prune] [--upgrade] [--dry-run]
 ```
 
 `--vm <name>` selects one VM of a file that has several, see [Slices](#slices); with one VM it is not needed. `-` reads the configuration from stdin. Requires root (exit 4), except with `--dry-run`. The CLI never prompts, as for the other commands.

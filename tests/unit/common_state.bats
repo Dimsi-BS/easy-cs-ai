@@ -223,3 +223,15 @@ comp() { printf '{"name":"%s","type":"%s","version":"1.0"}' "$1" "$2"; }
     [ "$status" -eq 0 ]
     [ -f "$STATE/ollama.json" ]
 }
+
+@test "state_write: script_version moves with the version of the component, not with a new script alone (docs/spec-update.md)" {
+    sh "state_write ollama '{\"name\":\"ollama\",\"type\":\"engine\",\"version\":\"1.0\",\"script_version\":\"0.1.0\"}'"
+    cp "$STATE/ollama.json" "$BATS_TEST_TMPDIR/first.json"
+    # a newer script at the same component version: nothing is written, the file is the same bytes
+    sh "state_write ollama '{\"name\":\"ollama\",\"type\":\"engine\",\"version\":\"1.0\",\"script_version\":\"0.2.0\"}'"
+    [ "$status" -eq 0 ]
+    cmp "$STATE/ollama.json" "$BATS_TEST_TMPDIR/first.json"
+    # the component moves: both follow
+    sh "state_write ollama '{\"name\":\"ollama\",\"type\":\"engine\",\"version\":\"2.0\",\"script_version\":\"0.2.0\"}'"
+    [ "$(jq -r '.version, .script_version' "$STATE/ollama.json" | paste -sd,)" = "2.0,0.2.0" ]
+}
