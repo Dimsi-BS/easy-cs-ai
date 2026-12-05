@@ -21,14 +21,14 @@ Two ways, the same result. One VM at a time, in any order, since [the VMs are in
 ### With the scripts (the path of a first install)
 
 1. Install the new package on the VM (`apt install ./easy-cs-ai_<version>_all.deb`, `dnf install`, or unpack the tarball).
-2. On the machine that holds the configuration: `easy-cs-ai script <file> --package-version <version>` (a new package version needs a new generation, since a generated script is [a snapshot](spec-vm-generator.md#generated-script) that pins one version). It writes a **new folder** of scripts; the old one is left alone.
+2. On the machine that holds the configuration: `easy-cs-ai script <file> --package-version <version> [--upgrade]` (a new package version needs a new generation, since a generated script is [a snapshot](spec-vm-generator.md#generated-script) that pins one version). It writes a **new folder** of scripts; the old one is left alone.
 3. Run the `easy-cs-ai-1-install-<vm>.sh` of the new folder as root on each VM. The script installs the pinned package when the VM does not have it yet, then runs `run-phase install` (so `apply`, then the new link file when a link leaves the VM).
 4. For a link between VMs: run the `easy-cs-ai-2-link-<vm>.sh` of the **same new folder** again, with the new link file of each engine VM. The link script refuses a link file of another generation ([spec: several VMs](spec-multi-vm.md#the-link-script)); that refusal is what tells the administrator to redo it.
 
 ### With `apply` (when the configuration is on the VM)
 
 1. Install the new package.
-2. `sudo easy-cs-ai apply <file> [--vm <name>]` on each VM, with the configuration the stack was installed from. `apply --dry-run` first prints the plan and, for every component whose version would change, the line `engine ollama: 0.5.7 -> 0.6.0` (see [what changes](#what-changes)).
+2. `sudo easy-cs-ai apply <file> [--vm <name>] [--upgrade]` on each VM, with the configuration the stack was installed from. `apply --dry-run` first prints the plan: for every component for which the new package has another default version, `engine ollama: 0.5.7 installed, 0.6.0 available` without `--upgrade`, `engine ollama: 0.5.7 -> 0.6.0` with it (see [what changes](#what-changes)).
 
 `apply` does not write a link file or run the link phase: after an update that changes nothing about a link, **nothing to do** for the link (the endpoint is already in the chat interface); after one that does (a rotated key, a new certificate), use the scripts path, step 3 and 4.
 
@@ -67,7 +67,7 @@ An update never runs `uninstall`, `remove` or `--prune` by itself. `--prune` sta
 
 1. **The CLI and the layer 1 scripts**: the files of the package (`/usr/lib/easy-cs-ai`, `/usr/bin/easy-cs-ai`). This is all that the package install changes.
 2. **The package version pinned in a script already generated**: it does **not** change. A generated script is a snapshot ([spec](spec-vm-generator.md#generated-script)): the new version comes from a new generation (`script … --package-version`), and the old folder keeps pinning the old version, with the no-downgrade rule above.
-3. **The components, at the next run of `apply`**: a component whose entry in the configuration has **no `version`** follows the default of the script it runs; if the new package pins another default (a new Ollama, a new LibreChat image digest, a new nginx), the contract says "different `--version`: upgrade in place" and the component is upgraded, with its data kept. A component whose entry **pins a `version`** is left at it. The administrator who wants no component to move pins its version in the file, and the way to see what would move is `apply --dry-run`.
+3. **The components move only when the administrator asks** (decided 2026-12-05): a version of a component other than the one the package was tested with may change its configuration or its data, so `apply` never upgrades a component by itself. Without `--upgrade`, `apply` gives each installed component the version **it already has** (the `version` of its state, passed as `--version`), so the component is `unchanged` even when the new package ships another default, and the run says `0.6.0 available`. With `--upgrade`, a component whose entry has **no `version`** follows the default of the new package (a new Ollama, LibreChat image digest or nginx): the contract says "different `--version`: upgrade in place", data kept. A component whose entry **pins a `version`** is always left at it. On the scripts path, `script <file> --upgrade` writes `"upgrade": true` in the bundle (an optional field, `schema_version` stays 1) and `run-phase install` passes `--upgrade` to `apply`; without it the new generation updates the CLI only. `--dry-run` shows what would move.
 4. **The state**: `version` and `script_version` of an upgraded component, `updated_at` when the content changed. A migration of the state format happens only for a [`schema_version` bump](spec-state-format.md#versioning-and-evolution), done by the CLI under the state lock with the `.bak-v<old>` backup; rc4 makes none, and a test checks that a state of the previous release is read as it is.
 5. **Services restarted**: only those of a component whose rendered files, version or image changed ([the rule of the contract](spec-script-contract.md#idempotence)); the others are not touched. A component restarted for an upgrade is down for the time of its restart (the engine and the web interface are unavailable then): the spec promises no zero downtime.
 
@@ -109,16 +109,16 @@ A **rollback to the previous package** is not an operation of its own: it is ins
 
 ## Open questions
 
-1. **Should a component with no pinned `version` move with the package?** In plain words: the file says "install Ollama" without a version. Today the new package may bring a newer Ollama by default. Either `apply` upgrades it at the next run (proposed, `--dry-run` shows it first), or it keeps the old one until the administrator asks for the upgrade. Proposed: it upgrades (point 3 of [what changes](#what-changes)), with `apply --dry-run` showing it, because pinning every component in every file is heavy and a stack that never moves its components is not updated at all. The alternative: an option `--keep-versions` of `apply`, or a rule "never move a component without `--upgrade`" (safer for an engine serving users, one more flag to remember). To decide at approval.
+1. **Decided (2026-12-05): components do not move with the package unless `--upgrade` is given** (point 3 of [what changes](#what-changes)), because a newer component may not be supported by this version of easy-cs-ai.
 2. **Decided (2026-12-05): an installed package newer than the pinned one stops the script** (exit 1), instead of continuing: a script is a snapshot made for one version and does not run on another.
 
 ## Tests
 
 - **`bats` with fake components** (`EASY_CS_AI_ROOT` mode, in `tests/unit`; the install-script template tests extend `generator_vm.bats`, the rest `cli_apply.bats`, `common_state.bats` and `cli_phase.bats`):
   - `apply` again on the same file: exit 0, every component `unchanged`, state files byte for byte identical, no call to the install of a script that logs `already installed`, no fake `systemctl restart`.
-  - A fake component whose script version and default `version` changed: `apply` reports `upgraded` with both versions, the state `version` and `script_version` follow, `data_dirs`, `models`, `secrets`, `installed_at` and the default flag are unchanged, `updated_at` changes.
+  - A fake component whose script version and default `version` changed: without `--upgrade`, `apply` reports `unchanged` and `<new> available`, passes the installed version, state untouched; with `--upgrade`, `upgraded` with both versions, the state `version` and `script_version` follow, `data_dirs`, `models`, `secrets`, `installed_at` and the default flag are unchanged, `updated_at` changes. Same with the `upgrade` field of the bundle on `run-phase install`.
   - Same component with the `version` pinned in the file: left at it, `unchanged`.
-  - `apply --dry-run` prints `old -> new` for an upgrade and changes nothing.
+  - `apply --dry-run` prints `installed, available` without `--upgrade` and `old -> new` with it, and changes nothing.
   - A component that fails to upgrade: exit code of the step, step named, old component file untouched, a pending manifest, the components already upgraded kept; a second run completes.
   - A state with a `schema_version` higher than known: exit 1 before any change; a state of the previous release (fixture of rc3) read and kept as it is.
   - A model removed with `remove` is not brought back by `apply`; a configuration whose option became invalid fails at the validation with no side effect.
@@ -128,8 +128,8 @@ A **rollback to the previous package** is not an operation of its own: it is ins
 - **A step of an integration scenario** (`tests/integration`, on real VMs, [as for the other scenarios](../tests/integration/README.md)): a new `update` step in `multi-vm.sh` and in `lifecycle.sh`, after the conversation through LibreChat and before the second run:
   1. build a second package (the working tree with its `CLI_VERSION` raised, or a package of the previous release for the other direction), install it by hand on each VM;
   2. record before: the models of the engine, an account created through the API of LibreChat, a marker written in a conversation, the state files, the secrets, the start times of the services;
-  3. generate a new generation of the scripts with the new `--package-version`, run the install scripts and the link script (and, on the one-VM lifecycle, `apply`);
-  4. assert after: the same models, the same account (login through the API) and the conversation, the secrets and the certificate unchanged, a reply through LibreChat, the components at the versions of the new package where the file does not pin them, the old script of the old generation run once more **stops with exit 1 and changes nothing**;
+  3. generate a new generation of the scripts with the new `--package-version` (first without `--upgrade`: components unchanged, then with it: components upgraded), run the install scripts and the link script (and, on the one-VM lifecycle, `apply`);
+  4. assert after: the same models, the same account (login through the API) and the conversation, the secrets and the certificate unchanged, a reply through LibreChat, the components at the versions of the new package after the run with `--upgrade`, where the file does not pin them, the old script of the old generation run once more **stops with exit 1 and changes nothing**;
   5. run the new scripts a second time: nothing changes (state files and start times identical).
 
   The step is the proof asked by [exit criterion 3 of rc4](rc4.md#exit-criteria): it must be run on a VM before the tag.
