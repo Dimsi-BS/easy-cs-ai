@@ -48,10 +48,12 @@ describe) jq -n '{name: "$1", type: "chat-interface", requires: [], options: [],
 install) state_write $1 '{"name":"$1","type":"chat-interface","version":"1","requires":[],"models":[]}' ;;
 status) state_read $1 >/dev/null 2>&1 || exit 4 ;;
 add-endpoint)
-    ep="\$1"; url="\$2"; shift 2; by=""; model=""; key=""; ca=""
+    ep="\$1"; url="\$2"; shift 2; by=""; model=""; key=""; ca=""; repl=""; dry=0
     while [[ \$# -gt 0 ]]; do
         case "\$1" in
         --created-by) by="\$2"; shift ;;
+        --replaces) repl="\$2"; shift ;;
+        --dry-run) dry=1 ;;
         --model) model="\$2"; shift ;;
         --api-key-file) key="\$(cat "\$2")"; echo "key=\$key" >>"\$CALLS"; echo "keymode=\$(stat -c %a "\$2")" >>"\$CALLS"; shift ;;
         --ca-file) ca="\$(cat "\$2")"; echo "ca=\$ca" >>"\$CALLS"; shift ;;
@@ -60,6 +62,13 @@ add-endpoint)
     done
     fp="\$url|\$model|\$key|\$ca|\$by"
     old="\$(awk -F'\t' -v n="\$ep" '\$1 == n { print \$5 }' "\$EPS")"
+    if [[ \$dry == 1 ]]; then
+        echo "dry-run \$ep" >>"\$CALLS"
+        oldkey="\$(cut -d'|' -f3 <<<"\$old")"; oldca="\$(cut -d'|' -f4 <<<"\$old")"
+        jq -n --arg k "\$([[ "\$oldkey" == "\$key" ]] && echo same || echo changed)" --arg c "\$([[ "\$oldca" == "\$ca" ]] && echo same || echo changed)" '{dry_run: true, url: "x", key: \$k, certificate: \$c, changed: true}'
+        exit 0
+    fi
+    [[ -z "\$repl" ]] || { grep -v "^\$repl	" "\$EPS" >"\$EPS.t"; mv -f "\$EPS.t" "\$EPS"; echo "recreate" >>"\$CALLS"; }
     grep -v "^\$ep	" "\$EPS" >"\$EPS.t"; mv -f "\$EPS.t" "\$EPS"
     printf '%s\t%s\t%s\t%s\t%s\n' "\$ep" "\$url" "\$model" "\$by" "\$fp" >>"\$EPS"
     if [[ "\$old" == "\$fp" ]]; then echo '{"url":"x","changed":false}'; else echo '{"url":"x","changed":true}'; fi ;;
@@ -234,7 +243,9 @@ endpoints() { jq -Rsc 'split("\n") | map(select(length > 0) | split("\t") | .[0]
     [ "$status" -eq 0 ]
     [ "$(endpoints)" = '["gpu-eng-m1"]' ]
     [ "$(grep -c ' add-endpoint ' "$CALLS")" -eq 1 ]
-    [ "$(grep -c ' remove-endpoint ' "$CALLS")" -eq 1 ]
+    grep -q ' add-endpoint gpu-eng-m1 .* --replaces a-eng-m1$' "$CALLS"
+    [ "$(grep -c '^recreate$' "$CALLS")" -eq 1 ]
+    ! grep -q ' remove-endpoint ' "$CALLS"
     grep -q '^gpu-eng-m1	https://gpu.example.org/eng-m1/v1	m1	link-script' "$EPS"
     : >"$CALLS"
     cli relink "$LINKFILE" --endpoint a-eng-m1=m1 --as gpu-eng-m1
@@ -385,7 +396,8 @@ endpoints() { jq -Rsc 'split("\n") | map(select(length > 0) | split("\t") | .[0]
     REACH="" cli relink "$LINKFILE" --dry-run
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"plan: relink gpu-eng-m1: https://old.example.org/eng-m1/v1 -> https://gpu.example.org/eng-m1/v1"* ]]
-    ! grep -q add-endpoint "$CALLS"
+    ! grep -q '^chat add-endpoint .* --created-by link-script$' "$CALLS"
+    grep -q '^gpu-eng-m1	https://old.example.org' "$EPS"
     [[ "$output$stderr" != *secret-key-0123456789* ]]
     [ -f "$LINKFILE" ]
 }
@@ -405,4 +417,69 @@ endpoints() { jq -Rsc 'split("\n") | map(select(length > 0) | split("\t") | .[0]
 @test "relink is in the help tree" {
     cli --help
     [[ "$output" == *"relink <link-file>"* ]]
+}
+
+@test "relink --dry-run reports the key and the certificate as changed or same, and prints neither" {
+    ep gpu-eng-m1 https://old.example.org/eng-m1/v1 m1 link-script secret-key-0123456789 OLDPEM
+    link_file
+    REACH="" cli relink "$LINKFILE" --dry-run
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"(key: same, certificate: changed)"* ]]
+    : >"$EPS"
+    ep gpu-eng-m1 https://old.example.org/eng-m1/v1 m1 link-script old-key NEWPEM
+    REACH="" cli relink "$LINKFILE" --dry-run
+    [[ "$stderr" == *"(key: changed, certificate: same)"* ]]
+    grep -q '^gpu-eng-m1	https://old.example.org' "$EPS"
+    [[ "$output$stderr" != *secret-key-0123456789* ]]
+}
+
+@test "relink --dry-run says 'not compared' when the chat interface cannot compare (not root)" {
+    ep gpu-eng-m1 https://old.example.org/eng-m1/v1 m1 link-script
+    link_file
+    FAKE_FAIL="chat-add-endpoint" REACH="" cli relink "$LINKFILE" --dry-run
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"(key: not compared, certificate: not compared)"* ]]
+}
+
+# --- a link for another web VM ------------------------------------------------------------------
+
+two_web_links() {
+    link_file
+    jq '.links += [{ model: { engine: "eng", model: "m2" }, to: { vm: "web2", component: "chat" }, endpoint: "gpu-eng-m2-w2" }]' "$LINKFILE" >"$LINKFILE.t"
+    mv -f "$LINKFILE.t" "$LINKFILE"
+    chmod 600 "$LINKFILE"
+}
+
+@test "relink: a link of the file for another web VM is skipped, not missing: exit 0, the file removed" {
+    ep gpu-eng-m1 https://old.example.org/eng-m1/v1 m1 link-script
+    two_web_links
+    cli relink "$LINKFILE"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"the link gpu-eng-m2-w2 is for the VM web2, not for this one: skipped"* ]]
+    [[ "$stderr" != *"not on this VM"* ]]
+    grep -q '^gpu-eng-m1	https://gpu.example.org/eng-m1/v1' "$EPS"
+    [ ! -e "$LINKFILE" ]
+}
+
+@test "relink: a link for this web VM that is missing is still exit 4, one for another VM is only skipped" {
+    ep gpu-eng-m1 https://old.example.org/eng-m1/v1 m1 link-script
+    link_file
+    jq '.links += [{ model: { engine: "eng", model: "m2" }, to: { vm: "web", component: "chat" }, endpoint: "gpu-eng-m2" },
+                   { model: { engine: "eng", model: "m2" }, to: { vm: "web2", component: "chat" }, endpoint: "gpu-eng-m2-w2" }]' "$LINKFILE" >"$LINKFILE.t"
+    mv -f "$LINKFILE.t" "$LINKFILE"
+    chmod 600 "$LINKFILE"
+    cli relink "$LINKFILE"
+    [ "$status" -eq 4 ]
+    [[ "$stderr" == *"the endpoint gpu-eng-m2 is not on this VM"* ]]
+    [[ "$stderr" == *"gpu-eng-m2-w2 is for the VM web2"* ]]
+    [ -f "$LINKFILE" ]
+}
+
+@test "relink: a file whose links are all for another web VM is exit 4 and names the VMs it is for" {
+    ep other https://old/x/v1 m1
+    link_file
+    cli relink "$LINKFILE"
+    [ "$status" -eq 4 ]
+    [[ "$stderr" == *"for the VM(s) web"* ]]
+    [ -f "$LINKFILE" ]
 }
