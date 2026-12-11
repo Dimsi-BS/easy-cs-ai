@@ -710,9 +710,11 @@ deliver_main() {
         }
     fi
     # the known_hosts of the tool, private
-    mkdir -p "$(dirname "$DELIVER_KH")" && chmod 700 "$(dirname "$DELIVER_KH")" 2>/dev/null || true
+    if mkdir -p "$(dirname "$DELIVER_KH")"; then chmod 700 "$(dirname "$DELIVER_KH")" 2>/dev/null || true; fi
     (umask 077; : >>"$DELIVER_KH") || deliver_fail "$EXIT_ERROR" "cannot write $DELIVER_KH"
-    mkdir -p "$DELIVER_GEN_DIR/logs" && chmod 700 "$DELIVER_GEN_DIR/logs" || deliver_fail "$EXIT_ERROR" "cannot write in $DELIVER_GEN_DIR"
+    if ! mkdir -p "$DELIVER_GEN_DIR/logs" || ! chmod 700 "$DELIVER_GEN_DIR/logs"; then
+        deliver_fail "$EXIT_ERROR" "cannot write in $DELIVER_GEN_DIR"
+    fi
     local pids=()
     if deliver_runs_phase 1; then
         for vm in "${DELIVER_VMS[@]}"; do
