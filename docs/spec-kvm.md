@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It is the sibling of the [first CloudStack integration](spec-cloudstack-api.md) (on the branch `cloudstack-v1`): the same model, with a Linux machine running KVM and libvirt in place of the ACS API. **Decision (developer, 2026-12-05):** `easy-cs-ai kvm …` is run **on the hypervisor**; it creates the VMs of a configuration there, then runs the phase 1 and phase 2 scripts in them. The command is named `kvm` and **delivers the scripts through [`easy-cs-ai deliver`](spec-deliver.md)**, the command shared with the CloudStack integration, specified in its own document. The other decisions are in [decisions](#decisions); what is not settled is in [open questions](#open-questions). The work is done on the branch `kvm-v1`, the target of the pull requests of this subject, so that rc4 is not disturbed.
+**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It is the sibling of the [first CloudStack integration](spec-cloudstack-api.md) (on the branch `cloudstack-v1`): the same model, with a Linux machine running KVM and libvirt in place of the ACS API. **Decision (developer, 2026-12-05):** `easy-cs-ai kvm …` is run **on the hypervisor**; it creates the VMs of a configuration there, then runs the phase 1 and phase 2 scripts in them. The command is named `kvm`, follows [the commands of an integration](spec-integration-commands.md) and **delivers the scripts through [`easy-cs-ai deliver`](spec-deliver.md)**; both are shared with the CloudStack integration, **accepted** (2026-12-11) and specified in their own documents. The other decisions are in [decisions](#decisions); what is not settled is in [open questions](#open-questions). The work is done on the branch `kvm-v1`, the target of the pull requests of this subject, so that rc4 is not disturbed.
 
 ## Decisions
 
@@ -11,7 +11,7 @@ Settled with the developer on 2026-12-05 (the specification as a whole still wai
 1. **Network: an existing libvirt network only.** The command creates none in this version.
 2. **`destroy` deletes the disks and seeds** of the marked domains after a listing and a confirmation; `--keep-disks` leaves them.
 3. **`autostart` is on by default**, `autostart: false` in the target turns it off.
-4. **One copy of the code, in the package.** The creation of VMs lives in `install_scripts/lib/` and `tests/integration/vm.sh` calls it, in a step after the first one (the first change does not touch `vm.sh`).
+4. **One copy of the code, in the package, in layer 3** (settled with the developer, 2026-12-11, correcting the first wording that put it in `install_scripts/lib/`, which holds the scripts that run **in** the VMs, not the tool that creates them). The creation of VMs is `vm_script/lib/integration-kvm.sh`, the KVM half of [the library of the integrations](spec-integration-commands.md#decisions) (`vm_script/lib/integration.sh` is the common half): the functions `kvm_check`, `kvm_find`, `kvm_create`, `kvm_address`, `kvm_mark_write`, `kvm_mark_read` and `kvm_destroy`. The `kvm` subcommand of the dispatcher (`package/bin/easy-cs-ai`) hands over to layer 3 and sources it, as `script` does, and `package/build.sh` already ships `vm_script/` whole. **`tests/integration/vm.sh` sources the same file** and calls `kvm_create` (it already runs `vm_script/script.sh` from the working tree); it keeps what only the tests need (the network of its own per VM, the `ECSAI_VM_*` variables), since the command creates no network ([decision 1](#decisions)). The move happens in a step after the first one (the first change does not touch `vm.sh`).
 5. **Sizes: `defaults` and overrides, plus `--size-from-plan`**, an option that fills the VMs the target gives no size for from the sizing of `plan` ([below](#the-target-file)).
 6. **Addresses only** in the first version: the VMs reach one another by the addresses libvirt reports, no DNS names.
 7. **`--size-from-plan` takes the recommended quantisation of `plan` with its estimated margin** (settled 2026-12-05): memory and disk always; the vCPU count only when `plan` gives one (the `h` order of the generator), otherwise the value of `defaults`, or 4.
@@ -36,25 +36,25 @@ It reuses what the project already does for its own tests: [`tests/integration/v
 The principles of every integration (cloud-agnostic configuration, one way to deliver a script, plan then apply, a read before any write, idempotent and resumable, only what it created and marks, no secret) are in [spec: the commands of an integration](spec-integration-commands.md#principles). Here, what is specific to KVM:
 
 1. **Run on the hypervisor, locally.** The command talks to the libvirt of the machine it runs on (`qemu:///system`). It does not reach a remote libvirt (see [not in this version](#not-in-this-version)). The VMs are reached over the virtual network, which the hypervisor sees.
-2. **The seed of cloud-init gives the VM its name, its user and the public key** of the administrator, and nothing else: no user-data script, therefore no size limit and no secret in the seed.
-3. **The metadata of the domain holds the marks** ([below](#marks-and-progress)), the libvirt metadata, the plan and the logs hold no secret.
+2. **The seed of cloud-init** is the [common rule](spec-integration-commands.md#principles) (name, user, public key): no user-data script, therefore no size limit.
+3. **The metadata of the domain holds the marks** ([below](#marks)).
 4. **The hypervisor is checked first**: KVM available, network, pool, free memory and disk, image. A missing or ambiguous reference is refused before anything is created.
 
 ## Commands
 
 ```text
-easy-cs-ai kvm plan    <config> --target <target-file> [--output <dir>] [--size-from-plan]
-easy-cs-ai kvm apply   <config> --target <target-file> [--output <dir>] [--yes] [--create-only] [--only <vm>]... [--size-from-plan]
+easy-cs-ai kvm plan    <config> --target <target-file> [--generation <folder>] [--size-from-plan]
+easy-cs-ai kvm apply   <config> --target <target-file> [--generation <folder>] [--yes] [--create-only] [--only <vm>]... [--size-from-plan]
 easy-cs-ai kvm status  <config> --target <target-file>
 easy-cs-ai kvm destroy <config> --target <target-file> [--keep-disks] [--yes]
 ```
 
-The behaviour of the four verbs, `--json`, `--dry-run`, `--create-only`, `--only` and the exit codes is that of [spec: the commands of an integration](spec-integration-commands.md#commands); the delivery is [`deliver`](spec-deliver.md). What KVM adds:
+The behaviour of the four verbs, `--generation`, `--json`, `--dry-run`, `--create-only`, `--only`, the exit codes, the target file and the marks is that of [spec: the commands of an integration](spec-integration-commands.md#commands); the delivery is [`deliver`](spec-deliver.md). What KVM adds:
 
 - **`plan`** prints the checks of the hypervisor, the image (cached or to download), and per VM the domain name, vCPU, memory, disk and network. It also warns when the VMs together ask for more memory or disk than the hypervisor has free.
-- **`apply`**: its **prepare** step downloads the base image if it is not cached and verifies it ([the image](#the-image)); its **create** step makes, per missing VM and in the order of the configuration, the disk, the seed, the domain, the [marks](#marks-and-progress), and starts it; its **deliver** step builds the hosts document from `ssh` of the target and the addresses libvirt reports.
+- **`apply`**: its **prepare** step downloads the base image if it is not cached and verifies it ([the image](#the-image)); its **create** step makes, per missing VM and in the order of the configuration, the disk, the seed, the domain, the [marks](#marks), and starts it; its **deliver** step is the common one, with the addresses libvirt reports ([below](#reaching-the-vms)).
 - **`status`** says what libvirt knows (state, address, size).
-- **`destroy`** stops the marked domains, undefines them (with their NVRAM) and **deletes their disks and seeds**: unlike a cloud, the root disk is where the models and the accounts are, and a domain without it is useless; `--keep-disks` leaves them in the pool (listed, so that the administrator knows what remains).
+- **`destroy`** (the listing and the `known_hosts` lines are the [common ones](spec-integration-commands.md#commands)) stops the marked domains, undefines them (with their NVRAM) and **deletes their disks and seeds**: unlike a cloud, the root disk is where the models and the accounts are, and a domain without it is useless; `--keep-disks` leaves them in the pool (listed, so that the administrator knows what remains).
 - **Exit codes** are the common ones; in KVM, 4 is also no KVM, a network or pool that does not exist, not enough room, a stale volume, and 5 libvirt unreachable or refusing the connection (not in the `libvirt` group).
 
 ## The target file
@@ -77,7 +77,7 @@ JSON, `schema_version` 1, written by hand and kept next to the configuration. It
 }
 ```
 
-- `topology`, `ssh`, `defaults` and `vms` are the [common fields of the target file](spec-integration-commands.md#the-target-file); a domain is named `<topology>-<vm>`.
+- `topology`, `ssh`, `defaults` and `vms` (with `address`, `ssh_port` and `host_key_fingerprint` of a VM) are the [common fields of the target file](spec-integration-commands.md#the-target-file); a domain is named `<topology>-<vm>`. The names of a credential the file refuses are the common ones, KVM adds none.
 - `network`: the name of an **existing** libvirt network that the VMs join (NAT, bridged or isolated, as the administrator made it). All the VMs of a topology are on it, so that they reach one another (the web VM reaches the engine VM on the HTTPS port of its proxy, [next step 3](spec-multi-vm.md#next-steps)). The command creates **no network** in this version.
 - `pool`: the libvirt storage pool for the disks and the seeds (a directory pool, `default` by default).
 - `image`: see [the image](#the-image). `ssh.user` is the user the image's cloud-init creates; the `.pub` of `ssh.identity_file` goes in the seed.
@@ -96,7 +96,7 @@ The same tools as `vm.sh`, so that what runs in the tests is what runs for the a
 | Disk | `qemu-img create -b <image> -F qcow2` or a resized copy, `virsh vol-create-as`, `vol-upload` | In the pool, named `<domain>.qcow2`; the cached base image is never modified |
 | Seed | `xorriso` (a `cidata` ISO of `user-data` and `meta-data`), `vol-upload` | `<domain>-seed.iso`: hostname, user, public key, nothing else |
 | Create | `virt-install --import` | `--cpu host-passthrough`, `--osinfo` of the image, the network, the two disks, `--noautoconsole` |
-| Mark | `virsh metadata --config` | [Below](#marks-and-progress) |
+| Mark | `virsh metadata --config` | [Below](#marks) |
 | Autostart | `virsh autostart` | When `autostart` is on |
 | Address | `virsh domifaddr --source lease` (`agent` or `arp` as fallbacks) | The address on the network, read again after the VM runs |
 | Destroy | `virsh shutdown` then `destroy`, `undefine --nvram`, `vol-delete` | Only marked domains and their own volumes |
@@ -107,37 +107,27 @@ The tools (`virsh`, `virt-install`, `qemu-img`, `xorriso`, `ssh`, `curl`, `jq`) 
 
 The base image is a **cloud image of the targets of the project** (Ubuntu 24.04, Debian), downloaded once, **verified against the published checksums**, and cached in the pool's directory or `~/.cache/easy-cs-ai/images`, as `vm.sh` does for Ubuntu. `image.name` selects a known one; `image.path` plus `image.sha256` gives one the administrator already has (an air-gapped hypervisor). The image must run cloud-init (it reads the seed). A download that fails its checksum is exit 4 and nothing is created. Other distributions are outside the targets of the project ([spec: script contract](spec-script-contract.md)).
 
-## Marks and progress
+## Marks
 
-libvirt has no tags. A domain carries its marks in its **`<metadata>`** (a namespace of the project, written with `virsh metadata --config`), which libvirt keeps with the definition of the domain and which `virsh dumpxml` shows:
-
-| Key | Value |
-| --- | --- |
-| `topology` | The name of the topology |
-| `vm` | The name of the VM in the configuration |
-| `version` | The version of the package the scripts pin |
-| `phase1` | The identifier of the [generation](spec-multi-vm.md#names) whose phase 1 script ran successfully on the VM |
-| `phase2` | The same for the link script, on a chat-interface VM |
-
-These are the [marks of every integration](spec-integration-commands.md#marks) (tags in CloudStack, metadata here): no secret, a new generation has another identifier, removing a mark by hand makes the command run the phase again. **A domain without the topology mark is not part of the topology.**
+The keys and the rules are those of the [marks of every integration](spec-integration-commands.md#marks). libvirt has no tags: a domain carries them in its **`<metadata>`** (a namespace of the project, written with `virsh metadata --config`), which libvirt keeps with the definition of the domain and which `virsh dumpxml` shows.
 
 ## Reaching the VMs
 
-`deliver` runs on the hypervisor and reaches the VMs **directly** on the virtual network, so none of the problems of the CloudStack integration (a public address, a rule for port 22, a bastion) exist here, as long as the network is one the hypervisor routes to. Its hosts document is built from `ssh` of the target and the addresses libvirt gives.
+`deliver` runs on the hypervisor and reaches the VMs **directly** on the virtual network, so none of the problems of the CloudStack integration (a public address, a rule for port 22, a bastion) exist here, as long as the network is one the hypervisor routes to. The hosts document is the common one ([spec: deliver](spec-deliver.md#the-hosts-document)); what KVM gives it is the address of each VM.
 
 - **Addresses.** libvirt's NAT networks hand out leases by MAC address and the lease of a domain is stable in practice, but nothing guarantees it. `apply` reads the address again each time and hands it to `deliver`; the **link file of an engine VM names the addresses its certificate covers**, which are the machine's own at install, so an engine VM whose address changes later is the case [`relink`](spec-maintenance-commands.md#4-easy-cs-ai-relink) is for. A fixed address (a DHCP reservation) is [later](#later-steps).
 - **The administrator's machine is the hypervisor**, so the key transit of phase 2 stays on it.
-- **Host keys**: trust on first use, as `deliver` does ([host keys](spec-deliver.md#rules-of-the-connection)). A VM that is destroyed and made again gets a new key: `destroy` removes its line from the tool's `known_hosts`.
+- **Host keys and `host_key_fingerprint`.** `kvm` **does not fill `host_key_fingerprint`**: it copies into the hosts document the one the target gives for a VM, if any, and otherwise leaves the VM on trust on first use ([rules of the connection](spec-deliver.md#rules-of-the-connection)). Neither libvirt nor cloud-init gives the host key of a new VM out of band, and the seed holds nothing but the name, the user and the public key. So the fingerprint serves a VM that already exists (a re-run, a VM of the administrator) or an image whose host keys are known. Reading it from the console log of the VM at its first boot (`virsh console` or the log of the domain) is a possible later step, to verify (the first boot prints the keys only if the image's cloud-init is set to).
 
 ## Tests
 
 - **Unit tests (`bats`)**, with **fake `virsh`, `virt-install`, `qemu-img` and `xorriso`** (stubs on the `PATH` that record their arguments and keep a small state of domains, pools and networks in files), for the [tests common to every integration](spec-integration-commands.md#tests) and: a domain without the mark is exit 2 and never touched, nor destroyed; the seed holds the key and no script and no secret; a missing network, pool, image or tool is exit 4 before any write; the sizes against the hypervisor and against `plan`; `destroy` with and without `--keep-disks`.
-- **Integration** on a real hypervisor, by hand like the other scenarios ([tests/integration](../tests/integration/README.md)): `multi-vm.sh` is the model, with `kvm apply` creating the three VMs where `vm.sh` does today. Whether `multi-vm.sh` then **calls the command** (and `vm.sh` shrinks to what only the tests need), or stays as the independent check of the same flow, is [open](#open-questions). Until it is run, the command is *implemented, not verified*; the part already verified is the one `vm.sh` shares (the image, the seed, `virt-install`).
+- **Integration** on a real hypervisor, by hand like the other scenarios ([tests/integration](../tests/integration/README.md)): `multi-vm.sh` is the model. `vm.sh` creates its VMs with `kvm_create` from the package ([decision 4](#decisions)), so the creation the scenarios run is the code of the command; whether `multi-vm.sh` also **calls the command** (`kvm apply`) is [open](#open-questions). Until it is run, the command is *implemented, not verified*; the part already verified is the one `vm.sh` shares (the image, the seed, `virt-install`).
 
 ## What it relies on
 
 - The [configuration of version 2](spec-config.md) and `script` (one script per VM, the folder per generation): implemented.
-- **`easy-cs-ai deliver`** ([spec](spec-deliver.md)): **specified, not implemented**. `kvm apply` cannot deliver anything until it exists, so the order of the work is `deliver` first, then `kvm`. `kvm-v1` takes it from `kvm-cloudstack-common` (the branch of the common part) or from `main` when it is merged there; `kvm apply --create-only` and `plan` need nothing of it and can be written first.
+- **The common specifications**, accepted and not implemented: [the commands of an integration](spec-integration-commands.md) (the library `vm_script/lib/integration.sh`, which `integration-kvm.sh` completes) and **`easy-cs-ai deliver`** ([spec](spec-deliver.md)). `kvm apply` cannot deliver anything until `deliver` exists, so the order of the work is the library and `deliver` first (on `kvm-cloudstack-common`, which `kvm-v1` takes, [last merge 2026-12-11](../TODO.md#kvm-integration)), then `kvm`; `kvm apply --create-only` and `plan` need nothing of `deliver` and can be written once the library is.
 - The generation's [link script](spec-multi-vm.md#the-link-script) and `run-phase`: implemented.
 - No change to the install scripts, to `nginx.sh` or to the status document.
 
@@ -153,7 +143,7 @@ These are the [marks of every integration](spec-integration-commands.md#marks) (
 
 ## Later steps
 
-In this order, each a change of its own, after the first real run: (0) `vm.sh` calling the library of the package ([decision 4](#decisions)); (1) fixed addresses (a DHCP reservation in the network of the target); (2) GPU passthrough, from the work of `vm.sh`; (3) a network created by the command when the target asks for one; (4) a remote hypervisor, through a bastion in `deliver`; (5) `multi-vm.sh` and the lifecycle scenarios run through `kvm apply`.
+In this order, each a change of its own, after the first real run: (0) `vm.sh` sourcing `vm_script/lib/integration-kvm.sh` ([decision 4](#decisions)); (1) fixed addresses (a DHCP reservation in the network of the target); (2) GPU passthrough, from the work of `vm.sh`; (3) a network created by the command when the target asks for one; (4) a remote hypervisor, through a bastion in `deliver`; (5) `multi-vm.sh` and the lifecycle scenarios run through `kvm apply`.
 
 ## To verify on a real hypervisor
 
@@ -170,4 +160,4 @@ In this order, each can change the design:
 ## Open questions
 
 - **DNS names** of the VMs (libvirt's dnsmasq resolves them on a NAT network) as an alternative to addresses, with the certificate's names, to look at after the first real run.
-- **The hosts document of `kvm`** is built from `ssh` of the target and the addresses libvirt gives, in the [shape `deliver` reads](spec-deliver.md#the-hosts-document); only the format is shared with CloudStack ([decision 6 of spec: deliver](spec-deliver.md#decisions)).
+- **Whether `multi-vm.sh` calls `kvm apply`** or only the creation functions (decision 4), to settle with the first real run.
