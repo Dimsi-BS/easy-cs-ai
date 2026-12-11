@@ -705,19 +705,23 @@ render_all() {
 }
 
 record_state() {
-    local json files
+    local json files secrets_before
     files="$( (pending_read "$NAME"; state_read "$NAME" 2>/dev/null || true) | jq -sc '[.[] | (.files // [])[]] | unique')"
+    # the secrets already recorded (the link file of export-link among them) stay, sorted and unique as export-link
+    # writes them, minus the two keys of this install: a run with no change then writes the state once, not twice
+    # (the file differed in order and in the link file at each run, which moved updated_at for nothing)
+    secrets_before="$(state_read "$NAME" 2>/dev/null | jq -c '.secrets // []' 2>/dev/null || echo '[]')"
     json="$(jq -n --arg v "$(nginx_version)" --arg sv "$SCRIPT_VERSION" --arg port "$PORT" --arg bind "$BIND" --arg sport "$SITE_PORT" \
         --arg sn "$SERVER_NAME" --arg tls "$TLS" --arg unit "$UNIT" --arg cert "$(cert_path)" \
         --arg email "$(get_option "$NAME" tls-email)" \
         --arg apikey "$(secret_file)" --arg tlskey "$(tls_key_file)" --argjson files "$files" \
-        --argjson default "$MAKE_DEFAULT" '{
+        --argjson before "$secrets_before" --argjson default "$MAKE_DEFAULT" '{
         name: "nginx", type: "proxy", version: $v, script_version: $sv,
         params: ({ port: $port, bind: $bind, "site-port": $sport, "server-name": $sn, tls: $tls }
           + (if $tls == "letsencrypt" and $email != "" then { "tls-email": $email } else {} end)),
         listen: { address: $bind, port: ($port | tonumber), site_port: ($sport | tonumber), tls: $tls, certificate: $cert },
         service: { unit: $unit }, requires: [], files: $files, data_dirs: [],
-        secrets: ([$apikey] + (if $tls == "letsencrypt" then [] else [$tlskey] end))
+        secrets: ((($before - [$apikey, $tlskey]) + [$apikey] + (if $tls == "letsencrypt" then [] else [$tlskey] end)) | unique)
       } + (if $default == 1 then { default: true } else {} end)')"
     if ! state_read "$NAME" >/dev/null 2>&1; then
         json="$(jq '. + { upstreams: [], sites: [] }' <<<"$json")"
