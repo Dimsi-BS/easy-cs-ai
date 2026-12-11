@@ -10,6 +10,7 @@
 # first web VM to the engine VM: the install script of each VM runs (phase 1, the engine VM first,
 # which writes its link file), the link file is copied to the first web VM and its link script runs
 # (phase 2). The second web VM is linked by hand with the commands of the component, which stay.
+# Then (written, not run) `rotate` (the key rotated, relink) and `replace` (the engine VM replaced, relink) with no new generation.
 # Leaves all three machines empty (`uninstall --all --purge`), unless --keep or
 # a failure. Exit 0 when every check passes.
 set -uo pipefail
@@ -294,26 +295,30 @@ GENERATION="$(sed -n "/<<'EASY_CS_AI_BUNDLE'/,/^EASY_CS_AI_BUNDLE\$/p" "$WORK/la
 expect "it names the generation of the scripts" "$GENERATION" "$(jq -r '.generation' "$LINKFILE")"
 expect "it holds one model, the one that is linked" 1 "$(jq '.models | length' "$LINKFILE")"
 expect "it holds the link that leaves the VM, to the web VM" '["web"]' "$(jq -c '[.links[].to.vm]' "$LINKFILE")"
-KEY="$(jq -r '.api_key' "$LINKFILE")"
-CERT="$(jq -r '.proxy.certificate' "$LINKFILE")"
-NAMES="$(jq -c '.proxy.certificate_names' "$LINKFILE")"
-URL="$(jq -r '.models[0].url' "$LINKFILE")"
-HOST="$(sed -E 's#^https://([^/:]+).*#\1#' <<<"$URL")"
+# derive_link_target: from $LINKFILE (the link file of the engine VM as it is now): the key, the certificate and the URL
+# a web VM reaches it at. The name of the engine VM may be unknown to the DNS of the network (it is on this one): an
+# address of the engine VM that the certificate covers goes in place of the host, and is given to the link script (and
+# to relink) with --host. Both web VMs are on the same network, so one lookup (on the web VM) settles it for both.
+derive_link_target() {
+    KEY="$(jq -r '.api_key' "$LINKFILE")"
+    CERT="$(jq -r '.proxy.certificate' "$LINKFILE")"
+    NAMES="$(jq -c '.proxy.certificate_names' "$LINKFILE")"
+    URL="$(jq -r '.models[0].url' "$LINKFILE")"
+    HOST="$(sed -E 's#^https://([^/:]+).*#\1#' <<<"$URL")"
+    LINK_URL="$URL"
+    LINK_HOST=""
+    if [[ "$(out W "getent hosts $HOST | wc -l")" == 0 ]]; then
+        ADDR="$(jq -r 'map(select(test("^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$") and . != "127.0.0.1"))[0]' <<<"$NAMES")"
+        LINK_URL="${URL/\/\/$HOST/\/\/$ADDR}"
+        LINK_HOST="$ADDR"
+        printf '  note  %s is not known to the DNS of the network: the address %s, which the certificate covers, is used instead\n' "$HOST" "$ADDR"
+    fi
+}
+derive_link_target
 check "the URL is a public one, not the loopback of the engine" test "$HOST" != 127.0.0.1 -a "$HOST" != localhost
 # shellcheck disable=SC2016 # a jq program
 check "the host of the URL is one of the names the certificate covers" jq -e --arg h "$HOST" 'index($h) != null' <<<"$NAMES"
-check "the certificate covers an address of the engine VM too" jq -e 'any(.[]; test("^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$") and . != "127.0.0.1")' <<<"$NAMES"
-# The name of the engine VM may be unknown to the DNS of the network (it is on this one): an address of the
-# engine VM that the certificate covers goes in place of the host, and is given to the link script with --host.
-# Both web VMs are on the same network, so one lookup (on the web VM) settles it for both.
-LINK_URL="$URL"
-LINK_HOST=""
-if [[ "$(out W "getent hosts $HOST | wc -l")" == 0 ]]; then
-    ADDR="$(jq -r 'map(select(test("^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$") and . != "127.0.0.1"))[0]' <<<"$NAMES")"
-    LINK_URL="${URL/\/\/$HOST/\/\/$ADDR}"
-    LINK_HOST="$ADDR"
-    printf '  note  %s is not known to the DNS of the network: the address %s, which the certificate covers, is used instead\n' "$HOST" "$ADDR"
-fi
+check "the certificate covers an address of the engine VM too" jq -e 'any(.[]; test("^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$") and . != "127.0.0.1")' <<<"$NAMES"
 
 link_one W web script
 link_one W2 web2 hand
@@ -443,9 +448,176 @@ for i in 0 1; do
     expect "the engine still answers through the link from the $label VM" "200 true" "$(chat_from_container "$side" '')"
 done
 
-# --- 6. everything out --------------------------------------------------------------------------------
+# --- 6. rotate and 7. replace ---------------------------------------------------------------------------
+# Written, NOT RUN yet (needs the three VMs): the proof asked by docs/spec-maintenance-commands.md (steps `rotate` and
+# `replace`) and by docs/rc4.md#4. Neither step generates a script again: the web VMs are repaired by `relink` from the
+# link file of the engine VM, copied by hand, and the folder of the last generation is the same before and after.
 
-step "6. uninstall --all --purge leaves all three machines as found"
+# generation_sum: what the scripts of the last generation are (a new generation would change it)
+generation_sum() { (cd "$WORK/last-generation" && find . -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1); }
+
+# set_host_args: --host for relink, when no name of the engine VM answers (the address of derive_link_target)
+set_host_args() {
+    HOST_ARGS=()
+    [[ -z "$LINK_HOST" ]] || HOST_ARGS=(--host "engine=$LINK_HOST")
+}
+
+# fetch_linkfile: the link file of the engine VM as it is now, to $LINKFILE (mode 600, never printed)
+fetch_linkfile() {
+    LINKFILE="$WORK/link-engine.json"
+    (umask 077; out E 'sudo cat /var/lib/easy-cs-ai/link-engine.json' >"$LINKFILE")
+}
+
+# api_started <W|W2>: the start time of the api container of LibreChat on that VM (a recreation changes it)
+api_started() { out "$1" 'sudo docker inspect -f "{{.State.StartedAt}}" easy-cs-ai-librechat-api-1'; }
+
+# models_code <key>: the HTTP code of the HTTPS API of the engine VM for that key, asked from the first web VM with the
+# certificate of $CERT. The key travels on the standard input of the SSH connection, never on a command line.
+models_code() {
+    script_out W <<EOF
+umask 077
+cat > /tmp/engine.key <<'K'
+$1
+K
+cat > /tmp/engine.crt <<'C'
+$CERT
+C
+curl -s --cacert /tmp/engine.crt -o /dev/null -w '%{http_code}' -H "Authorization: Bearer \$(cat /tmp/engine.key)" $LINK_URL/models
+rm -f /tmp/engine.key /tmp/engine.crt
+EOF
+}
+
+# relink_on <W|W2> <relink options…>: copy $LINKFILE to that VM (mode 600) and run `easy-cs-ai relink` on it. Its
+# output is in $RELINK_OUT (it never holds a key), its exit code is returned.
+relink_on() {
+    local side="$1" rc
+    shift
+    script_out "$side" <<EOF
+umask 077
+cat > /tmp/ecsai-relink.json <<'L'
+$(cat "$LINKFILE")
+L
+EOF
+    RELINK_OUT="$("$side" ssh "sudo easy-cs-ai relink /tmp/ecsai-relink.json $*" 2>&1)"
+    rc=$?
+    ((rc == 0)) || printf '%s\n' "$RELINK_OUT" | tail -30 | sed 's/^/    | /'
+    return $rc
+}
+
+# relink_both <label>: relink the first web VM (its endpoint is the one of the link script) and the second (an
+# endpoint added by hand, named with --endpoint), with the file in $LINKFILE
+relink_both() {
+    local side
+    set_host_args
+    relink_on W "${HOST_ARGS[@]}"
+    expect "$1: relink exits 0 on the web VM" 0 "$?"
+    check "$1: it printed no key" test "$(grep -cF -e "$KEY" -e "$OLD_KEY" <<<"$RELINK_OUT")" = 0
+    relink_on W2 --endpoint "$ENDPOINT_MANUAL=$MODEL" "${HOST_ARGS[@]}"
+    expect "$1: relink exits 0 on the web2 VM (--endpoint: its endpoint was added by hand)" 0 "$?"
+    for side in W W2; do
+        expect "$1: the copy of the link file was removed on the $side VM" 0 "$(out "$side" 'ls /tmp/ecsai-relink.json 2>/dev/null | wc -l')"
+    done
+}
+
+# after_relink <label>: what the web VMs do once relinked
+after_relink() {
+    local i side label
+    for i in 0 1; do
+        side="${WEB_SIDES[$i]}" label="${WEB_LABELS[$i]}"
+        check "$1: LibreChat is ready on the $label VM" wait_ready "$side"
+        expect "$1: the account still logs in on the $label VM" 200 "$(login_code "$side")"
+        expect "$1: the engine answers through the link from the $label VM (the key and the certificate of its bundle)" "200 true" "$(chat_from_container "$side" '')"
+        expect "$1: the key is still a secret of its own on the $label VM: mode 600" 600 "$(out "$side" "sudo stat -c %a /etc/easy-cs-ai/secrets/librechat-endpoint-$(ep_of "$side").env")"
+    done
+    expect "$1: no script was generated again" "$GEN_SUM" "$(generation_sum)"
+}
+
+# ---- 6. rotate: a key rotated on the engine VM ----
+
+step "6. rotate: the key of the engine VM is rotated, both web VMs are relinked, no script is generated again"
+GEN_SUM="$(generation_sum)"
+fetch_linkfile
+derive_link_target
+OLD_KEY="$KEY"
+OLD_START="$(api_started W)"
+rotation="$(E ssh 'sudo easy-cs-ai component proxy nginx rotate-key' 2>&1)"
+expect "rotate-key exits 0" 0 "$?"
+NEW_KEY="$(out E 'sudo easy-cs-ai component proxy nginx show-key')"
+check "the new key is not the old one" test -n "$NEW_KEY" -a "$NEW_KEY" != "$OLD_KEY"
+check "rotate-key printed neither key" test "$(grep -cF -e "$OLD_KEY" -e "$NEW_KEY" <<<"$rotation")" = 0
+expect "the old key gets a 401 from then on" 401 "$(models_code "$OLD_KEY")"
+expect "the new key gets a 200" 200 "$(models_code "$NEW_KEY")"
+check "the engine VM is still healthy" healthy E 3
+expect "rotate-key rewrote the link file of the engine VM with the new key" "$NEW_KEY" "$(out E 'sudo jq -r .api_key /var/lib/easy-cs-ai/link-engine.json')"
+refresh="$(E ssh 'sudo easy-cs-ai component proxy nginx export-link --refresh' 2>&1)"
+expect "export-link --refresh exits 0" 0 "$?"
+check "export-link --refresh printed no key" test "$(grep -cF -e "$OLD_KEY" -e "$NEW_KEY" <<<"$refresh")" = 0
+fetch_linkfile
+expect "the refreshed link file holds the new key" "$NEW_KEY" "$(jq -r '.api_key' "$LINKFILE")"
+expect "it keeps the generation of the scripts" "$GENERATION" "$(jq -r '.generation' "$LINKFILE")"
+expect "it keeps the link that leaves the VM, to the web VM" '["web"]' "$(jq -c '[.links[].to.vm]' "$LINKFILE")"
+expect "it is mode 600 on the engine VM" 600 "$(out E 'sudo stat -c %a /var/lib/easy-cs-ai/link-engine.json')"
+expect "show-certificate prints the certificate of the link file" "$(jq -r '.proxy.certificate' "$LINKFILE")" "$(out E 'sudo easy-cs-ai component proxy nginx show-certificate')"
+expect "show-certificate --names prints the names of the link file" "$(jq -r '.proxy.certificate_names | sort | join(",")' "$LINKFILE")" \
+    "$(out E 'sudo easy-cs-ai component proxy nginx show-certificate --names' | sort | paste -sd,)"
+derive_link_target
+
+step "   the web VMs still hold the old key: their model stops answering until they are relinked"
+for i in 0 1; do
+    side="${WEB_SIDES[$i]}" label="${WEB_LABELS[$i]}"
+    expect "the engine refuses the old key of the $label VM" 401 "$(chat_from_container "$side" '' | cut -d' ' -f1)"
+done
+
+step "   relink, from the link file copied to each web VM (no bundle, no generation)"
+relink_both rotate
+check "the api container of the first web VM was recreated" test "$(api_started W)" != "$OLD_START"
+after_relink rotate
+
+step "   relink again with the same file: nothing changes"
+START_RELINKED="$(api_started W)"
+set_host_args
+relink_on W "${HOST_ARGS[@]}"
+expect "the second relink exits 0" 0 "$?"
+check "it says the endpoint is unchanged" grep -q unchanged <<<"$RELINK_OUT"
+expect "the api container was not recreated" "$START_RELINKED" "$(api_started W)"
+rm -f "$LINKFILE"
+
+# ---- 7. replace: an engine VM replaced by another one, same name, same script ----
+
+step "7. replace: the engine VM is destroyed and installed again from the same script, both web VMs are relinked"
+GEN_SUM="$(generation_sum)"
+OLD_KEY="$NEW_KEY"
+OLD_CERT="$CERT"
+E destroy >/dev/null 2>&1
+E create
+E start
+# the install script of the last generation, as it is (the package of the update is the one it pins)
+E run "$CONFIG" --vm engine --update "$NEWV" --reuse
+expect "the install script of the engine VM exits 0 on the new VM" 0 "$?"
+check "the new engine VM: llmfit, nginx and Ollama are healthy" healthy E 3
+expect "the model is on the new engine VM" "$MODEL" "$(out E 'sudo easy-cs-ai component engine ollama list-models' | jq -r '.[0].name')"
+expect "the new link file is mode 600" 600 "$(out E 'sudo stat -c %a /var/lib/easy-cs-ai/link-engine.json')"
+fetch_linkfile
+expect "it keeps the generation of the scripts" "$GENERATION" "$(jq -r '.generation' "$LINKFILE")"
+check "the new VM has a key of its own" test "$(jq -r '.api_key' "$LINKFILE")" != "$OLD_KEY"
+check "the new VM has a certificate of its own" test "$(jq -r '.proxy.certificate' "$LINKFILE")" != "$OLD_CERT"
+expect "show-certificate prints the certificate of the new link file" "$(jq -r '.proxy.certificate' "$LINKFILE")" "$(out E 'sudo easy-cs-ai component proxy nginx show-certificate')"
+derive_link_target
+
+step "   the web VMs still hold the key and the certificate of the old VM: the new engine VM does not answer them"
+for i in 0 1; do
+    side="${WEB_SIDES[$i]}" label="${WEB_LABELS[$i]}"
+    check "the new engine VM does not accept the old key and bundle of the $label VM" test "$(chat_from_container "$side" '')" != "200 true"
+done
+
+step "   relink, from the link file of the new engine VM copied to each web VM (no bundle, no generation)"
+relink_both replace
+after_relink replace
+rm -f "$LINKFILE"
+
+# --- 8. everything out --------------------------------------------------------------------------------
+
+step "8. uninstall --all --purge leaves all three machines as found"
 W ssh 'sudo easy-cs-ai uninstall --all --purge >/dev/null 2>&1'
 expect "the web VM: exit 0" 0 "$?"
 W2 ssh 'sudo easy-cs-ai uninstall --all --purge >/dev/null 2>&1'

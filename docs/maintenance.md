@@ -82,7 +82,7 @@ easy-cs-ai component proxy nginx show-key
 - **The same key again** (`--api-key-file` with the key already installed): `the key is already this one`, exit 0, nothing rewritten or reloaded. Without `--api-key-file` every run is a new key.
 - **A failure** before the end puts the old files back and reloads nginx again (the old key stays the key, exit 6); if that rollback fails too, exit 7, and running `rotate-key` again converges. The link file is rewritten last, so a failed rotation leaves it untouched. `--dry-run` says what it would do and changes nothing.
 - **What it does not do:** a chat interface on another VM keeps the **old** key in its endpoint, so its models stop answering until the link is made again with the new file: copy the link file to that VM and run the link script there, or, with no bundle at hand, [`relink`](#link-again-after-a-change-of-the-engine-vm). On the VM of the engine itself nothing needs the key (the chat interface reaches the engine on the loopback). There is no period where both keys work (accepted: the outage is the time of the copy, rotate when it is acceptable).
-- **Test:** bats (`nginx.bats`: a generated and a given key, from a file and from the standard input, the same key unchanged, an invalid key, the other options untouched, the link file rewritten, a failed reload and a failed rollback, `--dry-run`, the output holds neither key). Run once on Ubuntu 24.04 (WSL) with the real nginx: the old key got a 401, the new one a 200. **Not tested:** a real VM of the scenario, and the web VM answering again after the link is made again (step `rotate` of `multi-vm.sh`, to write).
+- **Test:** bats (`nginx.bats`: a generated and a given key, from a file and from the standard input, the same key unchanged, an invalid key, the other options untouched, the link file rewritten, a failed reload and a failed rollback, `--dry-run`, the output holds neither key). Run once on Ubuntu 24.04 (WSL) with the real nginx: the old key got a 401, the new one a 200. **Not tested:** a real VM of the scenario, and the web VM answering again after the link is made again (step `rotate` of `multi-vm.sh`: written, **not run on a VM**).
 
 ## Link and unlink a chat interface
 
@@ -117,7 +117,7 @@ easy-cs-ai relink /root/link-engine1.json --host engine1=10.0.0.5      # an addr
 - **The host** is the one of the link script: the `server_name` of the file, else the first name the certificate covers that answers on the HTTPS port; `--host <engine-vm>=<host>` gives it (a name the certificate covers).
 - **It never creates and never removes an endpoint.** A link of the file for this VM with no endpoint on it is reported and the exit code is 4 (nothing is created: the first link of a model is the link script's). A link of the same file for **another** web VM (the file serves several) is only reported as skipped, and does not change the exit code. A file that names an engine VM under another name is a change of configuration: the link script of the new generation, with `--prune`. `--endpoint <name>=<model>` repoints an endpoint added by hand (its model is found in the file); `--as <new-name>` renames it in the same run (one recreation of the API container: the new endpoint replaces the old one in one call). `--dry-run` prints `relink <endpoint>: <old url> -> <new url> (key: changed|same, certificate: changed|same)` and connects to nothing (the comparison needs root, else it says `not compared`).
 - **Which tasks it closes:** replace an engine VM, after a key rotation, after a new `--server-name`, after a new certificate ([spec: maintenance commands](spec-maintenance-commands.md#the-tasks-it-closes)).
-- **Test:** bats (`cli_relink.bats`: an endpoint repointed, `unchanged` on a second run, the host rule and `--host`, `--endpoint`, `--as`, an endpoint missing here, a model absent from the file, a file readable by others, a file of another generation, a link for another web VM, the dry-run comparison, several files, a partial run, the copy kept or removed, no key in the output or on a command line; `nginx.bats`: `export-link --refresh`, the `install` warning; `librechat.bats`: `changed`, `--replaces` and `--dry-run` of `add-endpoint`). **Not run on a VM**: the steps `replace` and `rotate` of `multi-vm.sh` that cover it are not written yet ([TODO](../TODO.md#maintenance-by-hand-gaps)).
+- **Test:** bats (`cli_relink.bats`: an endpoint repointed, `unchanged` on a second run, the host rule and `--host`, `--endpoint`, `--as`, an endpoint missing here, a model absent from the file, a file readable by others, a file of another generation, a link for another web VM, the dry-run comparison, several files, a partial run, the copy kept or removed, no key in the output or on a command line; `nginx.bats`: `export-link --refresh`, the `install` warning; `librechat.bats`: `changed`, `--replaces` and `--dry-run` of `add-endpoint`). **Not run on a VM**: the steps `replace` and `rotate` of `multi-vm.sh` that cover it are written, **not run on a VM** ([TODO](../TODO.md#maintenance-by-hand-gaps)).
 
 ## Close the registration of LibreChat
 
@@ -201,10 +201,10 @@ The gaps are listed, each with what blocks it, in [TODO.md](../TODO.md#maintenan
 | Add a model | yes | `lifecycle.sh` (default model) | no |
 | Remove a model | yes | no | no |
 | Change the options | yes | `lifecycle.sh` (LibreChat) | no |
-| Rotate the API key | yes | no | no |
+| Rotate the API key | yes | `multi-vm.sh` step 6 (written, not run) | no |
 | Link, unlink | yes | `multi-vm.sh` | no |
 | Close the registration | yes | `lifecycle.sh` | no |
 | Update | yes | `lifecycle.sh` step 1b and `multi-vm.sh` step 4 (written, not run) | no |
 | Remove the stack | yes | `lifecycle.sh`, `multi-vm.sh` | no |
 | Wipe the data | yes | `lifecycle.sh`, `multi-vm.sh` | no |
-| Replace the engine VM | no, gaps | no | no |
+| Replace the engine VM | yes (`relink`) | `multi-vm.sh` step 7 (written, not run) | no |

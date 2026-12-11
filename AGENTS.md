@@ -18,6 +18,7 @@ Unless the task is a well-defined TODO, do not start implementing right away: se
 - One branch and one pull request per task. Work on a branch, never directly on `main`.
 - Open the pull request on the first push, as a draft while the work is not ready. The developer decides when it is merged.
 - Do not stack unrelated changes on a branch: a fix that does not need the current context gets its own branch and pull request, or a line in [TODO.md](TODO.md).
+- When you notice something relevant that is outside the current pull request (a defect, a gap, a missing check), you can propose to the developer to record it as a line in [TODO.md](TODO.md); if they agree, add the line yourself in the current change, and do not fix it there.
 - A branch checked out in a worktree must live outside the tracked files: use `.worktrees/<name>` (ignored by `.gitignore`).
 
 ## After a merge
