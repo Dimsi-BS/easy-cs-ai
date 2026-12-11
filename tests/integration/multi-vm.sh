@@ -12,7 +12,8 @@
 # endpoint to the same model is then added on the web VM by hand, with the commands of the component,
 # which stay tested (`add-endpoint`, then `relink --endpoint`).
 # Each endpoint is checked down to a conversation through the chat route of LibreChat, with a test account
-# (chat_through_librechat; written, not run on a VM), after the link, the update, the second run, `rotate` and `replace`.
+# (chat_through_librechat, the helper of lib/librechat-chat.sh shared with lifecycle.sh; written, not run on a VM), after
+# the link, the update, the second run, `rotate` and `replace`.
 # Then (written, not run) `rotate` (the key rotated, relink) and `replace` (the engine VM replaced, relink) with no new generation.
 # Leaves both machines empty (`uninstall --all --purge`), unless --keep or a failure. Exit 0 when every
 # check passes.
@@ -20,6 +21,8 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VM="$HERE/vm.sh"
+# shellcheck source=lib/librechat-chat.sh
+source "$HERE/lib/librechat-chat.sh"
 WORK="${ECSAI_VM_DIR:-$HOME/.cache/easy-cs-ai-vm}"
 MODEL="${ECSAI_TEST_MODEL:-llama3.2:1b}"
 ENDPOINT_MANUAL=engine-llm
@@ -152,53 +155,9 @@ JS
 EOF
 }
 
-# chat_through_librechat <endpoint>: a conversation through the chat route of LibreChat on the web VM, as its web
-# page holds one (the routes of LibreChat 0.8.7, the version librechat.sh pins). The test account logs in, the
-# message is posted to the endpoint (POST /api/agents/chat/<endpoint>: the generation starts on the server, the
-# answer is its stream and conversation ids), the SSE stream of the generation is followed until its final event (a
-# 404 when it is already over), then the conversation is read back (GET /api/messages/<conversation>). Prints `reply`
-# when the conversation holds a reply of the model with text and no error, else what went wrong. An error of the
-# engine (a refused key or certificate) is no failed request: LibreChat stores it as an error part of the reply. The
-# password goes on the standard input of curl, never on a command line.
-chat_through_librechat() {
-    {
-        printf 'endpoint=%q model=%q\n' "$1" "$MODEL"
-        printf 'login=%q\n' "$(jq -nc --arg p "$PW" '{email: "multivm@example.test", password: $p}')"
-        cat <<'SH'
-api=http://127.0.0.1:3080/api
-tok="$(printf '%s' "$login" | curl -s -X POST "$api/auth/login" -H 'Content-Type: application/json' --data-binary @- | jq -r '.token // empty' 2>/dev/null)"
-[[ -n "$tok" ]] || { echo 'the test account does not log in'; exit 0; }
-body="$(jq -nc --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg e "$endpoint" --arg m "$model" '{
-    text: "Say hello in one short sentence.", sender: "User", isCreatedByUser: true, messageId: $id,
-    parentMessageId: "00000000-0000-0000-0000-000000000000", conversationId: null,
-    endpoint: $e, endpointType: "custom", model: $m }')"
-started="$(curl -s -X POST "$api/agents/chat/$endpoint" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d "$body")"
-stream_id="$(jq -r '.streamId // empty' <<<"$started" 2>/dev/null)"
-convo="$(jq -r '.conversationId // empty' <<<"$started" 2>/dev/null)"
-if [[ -z "$stream_id" || -z "$convo" ]]; then
-    echo "the chat route started no generation: $(tr -s '\n' ' ' <<<"$started" | head -c 200)"
-    exit 0
-fi
-stream="$(curl -sN --max-time 300 "$api/agents/chat/stream/$stream_id" -H "Authorization: Bearer $tok")"
-case "$stream" in
-*'"final":true'*) how='final event' ;;
-*'event: error'*) how="error event: $(grep -m1 '^data:' <<<"$stream" | head -c 200)" ;;
-*'Stream not found'*) how='over before the stream was followed' ;;
-*) how='no final event within 300 s' ;;
-esac
-curl -s "$api/messages/$convo" -H "Authorization: Bearer $tok" | jq -r --arg how "$how" '
-    def text_of: ([.content[]? | select(.type == "text") | .text | if type == "object" then .value else . end | strings] | join("")) + ((.text // "") | strings);
-    if type != "array" then "the conversation cannot be read (\($how))"
-    else [.[] | select(.isCreatedByUser == false)] as $r
-        | if ($r | length) == 0 then "no reply in the conversation (\($how))"
-          elif any($r[]; .error == true or any(.content[]?; .type == "error")) then
-              "an error in the reply (\($how)): " + ([$r[] | .content[]? | select(.type == "error") | .error | tostring] | join(" ") | gsub("\\s+"; " ") | .[0:200])
-          elif any($r[]; (text_of | length) > 0) then "reply"
-          else "an empty reply (\($how))" end
-    end' 2>/dev/null || echo "the conversation cannot be read ($how)"
-SH
-    } | script_out W
-}
+# chat_through_librechat <endpoint>: a conversation through the chat route of LibreChat on the web VM (its default port),
+# with the test account; prints `reply` when the model answers it, else what went wrong (librechat_conversation)
+chat_through_librechat() { librechat_conversation 3080 "$1" "$MODEL" multivm@example.test "$PW" script_out W; }
 
 # put_engine_files: the key and the certificate of the engine VM ($KEY, $CERT) in /tmp/engine.key and /tmp/engine.crt
 # on the web VM (mode 600), as an administrator copies them for the commands typed by hand. They travel on the
