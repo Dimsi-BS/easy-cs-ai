@@ -606,7 +606,7 @@ expect "the second relink exits 0" 0 "$?"
 check "it says the endpoint is unchanged" grep -q 'endpoint .*: unchanged' <<<"$RELINK_OUT"
 check "it updated nothing" grep -q 'relinked: 0 updated' <<<"$RELINK_OUT"
 expect "the api container was not recreated" "$START_RELINKED" "$(api_started)"
-printf '  note  the second relink said:\n%s\n' "$(sed 's/^/    | /' <<<"$RELINK_OUT" | tail -12)"
+printf '  note  the second relink said:\n%s\n' "$(tail -12 <<<"$RELINK_OUT" | awk '{ print "    | " $0 }')"
 printf '  note  api container: %s\n' "$(out W 'sudo docker inspect -f "restarts={{.RestartCount}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} started={{.State.StartedAt}}" easy-cs-ai-librechat-api-1')"
 rm -f "$LINKFILE"
 
