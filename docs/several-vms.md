@@ -4,7 +4,7 @@
 
 This page takes an administrator from nothing to a stack spread over several VMs, in the order they do it: describe the VMs, generate the scripts, run the install scripts, run the link scripts. The usual case is one **engine VM** (often with a GPU) and one **web VM** that shows its models in a chat interface. Nothing is typed on a VM but the scripts: the commands of the CLI stay available (see [CLI commands](cli-commands.md)), the scripts are made of them.
 
-What was run: a scenario of one engine VM and one web VM, a conversation through LibreChat included, on three libvirt VMs with Ubuntu 24.04, CPU only ([tests](../tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh)). Other distributions and GPUs are not run, see [supported distributions](../README.md#supported-distributions).
+What was run: the scenario of several VMs, on three libvirt VMs (one engine VM, two web VMs) with Ubuntu 24.04, CPU only, the model answering the api container of LibreChat. The scenario now runs on one engine VM and one web VM, the usual case of this page, with a conversation through the chat route of LibreChat: written, not run yet ([tests](../tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh)). Other distributions and GPUs are not run, see [supported distributions](../README.md#supported-distributions).
 
 ## 1. Describe the VMs: `config new`
 

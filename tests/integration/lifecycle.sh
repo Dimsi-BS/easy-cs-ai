@@ -13,6 +13,10 @@ WORK="${ECSAI_VM_DIR:-$HOME/.cache/easy-cs-ai-vm}"
 MODEL="${ECSAI_TEST_MODEL:-llama3.2:1b}"
 KEEP=0
 [[ "${1:-}" != --keep ]] || KEEP=1
+# the ports that step 4 moves LibreChat and its database to, and step 5b Ollama, off their defaults
+LC_NEW_PORT=3090 LC_NEW_DB_PORT=27018 OLLAMA_NEW_PORT=11500
+# the port LibreChat listens on: its default, then LC_NEW_PORT from step 4 until step 5 installs it again
+LC_PORT=3080
 
 PASS=0 FAIL=0 FAILED=()
 # a password for the test account of this run, never reused, never written anywhere
@@ -56,8 +60,48 @@ out() {
 ' "$res"
 }
 
-login_code() { out "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3080/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"lifecycle@example.test\",\"password\":\"$PW\"}'"; }
-register_code() { out "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3080/api/auth/register -H 'Content-Type: application/json' -d '{\"name\":\"$1\",\"username\":\"$2\",\"email\":\"$2@example.test\",\"password\":\"$PW\",\"confirm_password\":\"$PW\"}'"; }
+login_code() { out "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:$LC_PORT/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"lifecycle@example.test\",\"password\":\"$PW\"}'"; }
+register_code() { out "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:$LC_PORT/api/auth/register -H 'Content-Type: application/json' -d '{\"name\":\"$1\",\"username\":\"$2\",\"email\":\"$2@example.test\",\"password\":\"$PW\",\"confirm_password\":\"$PW\"}'"; }
+
+# listening <port>: the local addresses that listen on the port on the VM, comma-separated ("" for none)
+listening() { out "ss -Hltn 'sport = :$1' | awk '{print \$4}' | sort -u | paste -sd, -"; }
+# on_every_address <port>: "yes" when what listens on the port listens on every address (0.0.0.0, [::], or *:
+# the dual-stack socket a Go program such as Ollama opens for 0.0.0.0), else the addresses it listens on
+on_every_address() {
+    local addrs
+    addrs="$(listening "$1")"
+    if [[ ",$addrs" =~ ^(,(0\.0\.0\.0|\*|\[::\]):$1)+$ ]]; then echo yes; else printf '%s\n' "${addrs:-nothing}"; fi
+}
+
+# The model of the run ($UP, $MODEL) seen through the proxy ($CERT) and LibreChat: these read the variables
+# step 1 sets.
+# api_code <path>: the HTTP code of the API of the proxy for the path, with the key
+api_code() { out "curl -s --cacert $CERT -o /dev/null -w '%{http_code}' -H \"Authorization: Bearer \$(sudo easy-cs-ai component proxy nginx show-key)\" https://localhost$1"; }
+# api_chat: whether a chat reaches the model through the API of the proxy (true, or nothing)
+api_chat() { out "curl -s --cacert $CERT -H \"Authorization: Bearer \$(sudo easy-cs-ai component proxy nginx show-key)\" -H 'Content-Type: application/json' https://localhost/$UP/v1/chat/completions -d '{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello.\"}],\"max_tokens\":16,\"stream\":false}' | jq '(.choices[0].message.content | length) > 0'"; }
+# lc_has_endpoint: whether LibreChat lists the endpoint of the model to the account of the run
+lc_has_endpoint() { out "TOK=\$(curl -s -X POST http://127.0.0.1:$LC_PORT/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"lifecycle@example.test\",\"password\":\"$PW\"}' | jq -r .token); curl -s http://127.0.0.1:$LC_PORT/api/endpoints -H \"Authorization: Bearer \$TOK\" | jq 'has(\"$UP\")'"; }
+# lc_endpoint_url: the URL of the endpoint of the model in LibreChat, as list-endpoints gives it
+lc_endpoint_url() { out 'sudo easy-cs-ai component chat-interface librechat list-endpoints' | jq -r --arg n "$UP" '.[] | select(.name == $n) | .url'; }
+# chat_from_librechat: the call LibreChat makes for the model: the URL of its endpoint, from its api container,
+# with Node as it runs in the image (as in multi-vm.sh). Prints "<HTTP status> <answered: true|false>", or
+# "error <code>" when nothing answers at that URL.
+chat_from_librechat() {
+    "$VM" ssh 2>/dev/null <<EOF
+url="\$(sudo easy-cs-ai component chat-interface librechat list-endpoints </dev/null | jq -r '.[] | select(.name == "$UP") | .url')"
+sudo docker exec -i easy-cs-ai-librechat-api-1 node - "\$url" '$MODEL' <<'JS'
+const [url, model] = process.argv.slice(2);
+fetch(url + '/chat/completions', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Say hello.' }], max_tokens: 16, stream: false }),
+}).then(async (r) => {
+  const j = await r.json();
+  console.log(r.status, ((j.choices || [{ message: { content: '' } }])[0].message.content || '').length > 0);
+}).catch((e) => console.log('error', (e.cause && e.cause.code) || e.message));
+JS
+EOF
+}
 
 expect() { # <description> <expected> <actual>
     if [[ "$2" == "$3" ]]; then
@@ -75,7 +119,7 @@ all_healthy() { out 'sudo easy-cs-ai --json status' | jq -e 'length == 4 and all
 wait_ready() { # up to 5 minutes
     local _
     for _ in $(seq 1 60); do
-        [[ "$(out "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3080/readyz")" == 200 ]] && return 0
+        [[ "$(out "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$LC_PORT/readyz")" == 200 ]] && return 0
         sleep 5
     done
     return 1
@@ -90,7 +134,7 @@ nginx $(ls /etc/nginx/conf.d | wc -l) $(ls -d /etc/nginx/easy-cs-ai 2>/dev/null 
 docker $(sudo docker ps -a -q | wc -l) $(sudo docker volume ls -q | wc -l) $(sudo docker images -q | wc -l)
 ollama $(ls /usr/local/bin/ollama /usr/local/lib/ollama 2>/dev/null | wc -l) $(id ollama >/dev/null 2>&1 && echo user || echo none)
 llmfit $(command -v llmfit | wc -l)
-ports $(ss -ltn | awk "NR>1 {print \$4}" | grep -cE ":(443|8443|3080|27017|11434)$")"' | tr '\n' ';'
+ports $(ss -ltn | awk "NR>1 {print \$4}" | grep -cE ":('"443|8443|3080|27017|11434|$LC_NEW_PORT|$LC_NEW_DB_PORT|$OLLAMA_NEW_PORT"')$")"' | tr '\n' ';'
 }
 
 cleanup() {
@@ -143,12 +187,12 @@ step "   the API is protected, the site is not"
 CERT=/etc/easy-cs-ai/nginx/server.crt
 UP="ollama-$(printf '%s' "$MODEL" | tr -c 'a-z0-9.\n' '-')"
 expect "API without the key" 401 "$(out "curl -s --cacert $CERT -o /dev/null -w '%{http_code}' https://localhost/$UP/v1/models")"
-expect "API with the key" 200 "$(out "curl -s --cacert $CERT -o /dev/null -w '%{http_code}' -H \"Authorization: Bearer \$(sudo easy-cs-ai component proxy nginx show-key)\" https://localhost/$UP/v1/models")"
+expect "API with the key" 200 "$(api_code "/$UP/v1/models")"
 expect "site without a key" 200 "$(out "curl -s --cacert $CERT -o /dev/null -w '%{http_code}' https://localhost:8443/health")"
 expect "registration is open (the default)" 200 "$(register_code Lifecycle lifecycle)"
 expect "the new account logs in" 200 "$(login_code)"
-expect "LibreChat lists the endpoint" true "$(out "TOK=\$(curl -s -X POST http://127.0.0.1:3080/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"lifecycle@example.test\",\"password\":\"$PW\"}' | jq -r .token); curl -s http://127.0.0.1:3080/api/endpoints -H \"Authorization: Bearer \$TOK\" | jq 'has(\"$UP\")'")"
-expect "a chat reaches the model through the API" true "$(out "curl -s --cacert $CERT -H \"Authorization: Bearer \$(sudo easy-cs-ai component proxy nginx show-key)\" -H 'Content-Type: application/json' https://localhost/$UP/v1/chat/completions -d '{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello.\"}],\"max_tokens\":16,\"stream\":false}' | jq '(.choices[0].message.content | length) > 0'")"
+expect "LibreChat lists the endpoint" true "$(lc_has_endpoint)"
+expect "a chat reaches the model through the API" true "$(api_chat)"
 
 # --- 1b. update ---------------------------------------------------------------------------------
 # Written, NOT RUN yet (needs the VM): the proof asked by the exit criterion 3 of docs/rc4.md,
@@ -199,7 +243,7 @@ expect "the secrets and the certificate are the same" "$KEPT_BEFORE" "$(kept)"
 check "the four components are healthy" all_healthy
 check "LibreChat answers" wait_ready
 expect "the account still logs in" 200 "$(login_code)"
-expect "a chat reaches the model through the API after the update" true "$(out "curl -s --cacert $CERT -H \"Authorization: Bearer \$(sudo easy-cs-ai component proxy nginx show-key)\" -H 'Content-Type: application/json' https://localhost/$UP/v1/chat/completions -d '{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello.\"}],\"max_tokens\":16,\"stream\":false}' | jq '(.choices[0].message.content | length) > 0'")"
+expect "a chat reaches the model through the API after the update" true "$(api_chat)"
 
 step "   the script of the old generation, run once more, stops and changes nothing"
 SNAP_UPDATED="$(snapshot)"
@@ -233,15 +277,45 @@ check "LibreChat answers within 5 minutes" wait_ready
 check "the four components are healthy" all_healthy
 expect "the account is still there" 200 "$(login_code)"
 
-# --- 4. registration ----------------------------------------------------------------------------
+# --- 4. options and registration ----------------------------------------------------------------
+# The --keep-options part is written, NOT RUN yet (needs the VM): docs/decision-reinstall-options.md. LibreChat
+# first moves off its default ports, so that the options the next install does not repeat have a recorded
+# value other than their default; then the registration is closed with --keep-options.
 
-step "4. closing the registration recreates only the api"
-before="$(out "sudo docker inspect -f '{{.Id}}' easy-cs-ai-librechat-postgres-1")"
-"$VM" ssh 'sudo easy-cs-ai install chat-interface librechat --allow-registration false >/dev/null 2>&1'
+site_code() { out "curl -s --cacert $CERT -o /dev/null -w '%{http_code}' https://localhost:8443/health"; }
+lc_params() { out 'sudo jq -cS .params /var/lib/easy-cs-ai/components/librechat.json'; }
+
+step "4. an install again: --keep-options keeps what it does not repeat, closing the registration recreates only the api"
+step "   LibreChat moves to other ports: the site follows"
+"$VM" ssh "sudo easy-cs-ai install chat-interface librechat --port $LC_NEW_PORT --db-port $LC_NEW_DB_PORT >/dev/null 2>&1"
 expect "exit 0" 0 "$?"
+LC_PORT=$LC_NEW_PORT
+expect "LibreChat listens on its new port" "127.0.0.1:$LC_NEW_PORT" "$(listening "$LC_NEW_PORT")"
+expect "nothing listens on the old one" "" "$(listening 3080)"
+expect "its database is published on its new port" "127.0.0.1:$LC_NEW_DB_PORT" "$(listening "$LC_NEW_DB_PORT")"
+expect "the site answers through nginx" 200 "$(site_code)"
+expect "the account still logs in" 200 "$(login_code)"
+
+step "   without --keep-options, --dry-run names each option that would go back to its default"
+"$VM" ssh 'sudo easy-cs-ai --dry-run install chat-interface librechat --allow-registration false 2>&1' >"$WORK/reset.log"
+expect "the dry run exits 0" 0 "$?"
+check "it names the port" grep -q "port was $LC_NEW_PORT and goes back to its default 3080" "$WORK/reset.log"
+check "it names the database port" grep -q "db-port was $LC_NEW_DB_PORT and goes back to its default 27017" "$WORK/reset.log"
+expect "and changes nothing" "127.0.0.1:$LC_NEW_PORT" "$(listening "$LC_NEW_PORT")"
+
+step "   closing the registration with --keep-options: the ports stay, only the api is recreated"
+before="$(out "sudo docker inspect -f '{{.Id}}' easy-cs-ai-librechat-postgres-1")"
+"$VM" ssh 'sudo easy-cs-ai install chat-interface librechat --keep-options --allow-registration false 2>&1' >"$WORK/keep-options.log"
+expect "exit 0" 0 "$?"
+expect "no option is announced as going back to its default" 0 "$(grep -c 'goes back to its default' "$WORK/keep-options.log")"
+expect "the options not repeated keep their recorded value" \
+    "{\"allow-registration\":\"false\",\"bind\":\"127.0.0.1\",\"db-port\":\"$LC_NEW_DB_PORT\",\"port\":\"$LC_NEW_PORT\"}" "$(lc_params)"
+expect "LibreChat still listens on its port" "127.0.0.1:$LC_NEW_PORT" "$(listening "$LC_NEW_PORT")"
+expect "its database still on its port" "127.0.0.1:$LC_NEW_DB_PORT" "$(listening "$LC_NEW_DB_PORT")"
 expect "the database container is the same" "$before" "$(out "sudo docker inspect -f '{{.Id}}' easy-cs-ai-librechat-postgres-1")"
 expect "a new account is refused" 403 "$(register_code Late late)"
 expect "the existing account still logs in" 200 "$(login_code)"
+expect "the site still answers" 200 "$(site_code)"
 
 # --- 5. uninstall and install again -------------------------------------------------------------
 
@@ -252,12 +326,72 @@ expect "uninstall exits 0" 0 "$?"
 expect "no container left" 0 "$(out 'sudo docker ps -a --format "{{.Names}}" | grep -c librechat')"
 expect "the site is gone" 0 "$(out "ss -ltn | grep -c ':8443 '")"
 expect "the database volume is kept" 1 "$(out 'sudo docker volume ls -q | grep -c pgdata')"
+# its state went with it: the install takes the default ports again
+LC_PORT=3080
 "$VM" ssh 'sudo easy-cs-ai install chat-interface librechat --allow-registration false >/dev/null 2>&1'
 expect "install exits 0" 0 "$?"
+expect "it listens on its default port again" "127.0.0.1:3080" "$(listening 3080)"
 expect "same database password" 0 "$(out 'sudo diff -q /tmp/db.env.before /etc/easy-cs-ai/secrets/librechat-db.env >/dev/null; echo $?')"
 expect "the account survived" 200 "$(login_code)"
 "$VM" ssh "sudo easy-cs-ai add '$MODEL' >/dev/null 2>&1"
 expect "add links the model again" '["librechat"]' "$(out "sudo jq -c '.models[0].linked_to' /var/lib/easy-cs-ai/components/ollama.json")"
+
+# --- 5b. the port and the address of Ollama ------------------------------------------------------
+# Written, NOT RUN yet (needs the VM): the restart of the services after a change of the port or the bind of
+# Ollama (docs/maintenance.md, "Change the options of a component"). The upstream of the proxy and the
+# endpoint of LibreChat were written by `add` with the URL the engine had then: the step checks that they
+# follow the new one. Read in the code, nothing repoints them (TODO.md, "Maintenance by hand: gaps"): the
+# checks of the chain are expected to fail until that is decided. Ollama stays there for steps 5c to 7.
+
+ollama_started() { out 'systemctl show -p ActiveEnterTimestampMonotonic --value ollama.service'; }
+
+step "5b. Ollama moves to another port and address: the service restarts, the proxy and LibreChat follow"
+started="$(ollama_started)"
+"$VM" ssh "sudo easy-cs-ai install engine ollama --port $OLLAMA_NEW_PORT --bind 0.0.0.0 >/dev/null 2>&1"
+expect "exit 0" 0 "$?"
+check "the service was restarted" test "$(ollama_started)" != "$started"
+expect "it listens on every address, on the new port" yes "$(on_every_address "$OLLAMA_NEW_PORT")"
+expect "nothing listens on the old port" "" "$(listening 11434)"
+expect "the state records them" "{\"bind\":\"0.0.0.0\",\"port\":\"$OLLAMA_NEW_PORT\"}" "$(out 'sudo jq -cS .params /var/lib/easy-cs-ai/components/ollama.json')"
+expect "the engine answers there" 200 "$(out "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$OLLAMA_NEW_PORT/api/version")"
+expect "the model is kept" "[\"$MODEL\"]" "$(models)"
+check "the four components are healthy" all_healthy
+
+step "   the chain follows: the proxy and LibreChat reach the model on the new port"
+expect "the upstream of the proxy points to the new port" "http://127.0.0.1:$OLLAMA_NEW_PORT" \
+    "$(out "sudo jq -r '.upstreams[] | select(.name == \"$UP\") | .url' /var/lib/easy-cs-ai/components/nginx.json")"
+expect "the API answers for the model" 200 "$(api_code "/$UP/v1/models")"
+expect "a chat reaches the model through the API" true "$(api_chat)"
+expect "the endpoint of LibreChat points to the new port" "http://127.0.0.1:$OLLAMA_NEW_PORT/v1" "$(lc_endpoint_url)"
+expect "the api container of LibreChat gets an answer from the model" "200 true" "$(chat_from_librechat)"
+expect "LibreChat still lists the endpoint" true "$(lc_has_endpoint)"
+
+# --- 5c. remove a model -------------------------------------------------------------------------
+# Written, NOT RUN yet (needs the VM): docs/maintenance.md, "Remove a model". The model of the run is the only
+# one: once removed, the stack serves none, which steps 6 and 7 do not need.
+
+models_mb() { out 'sudo du -sm /usr/share/ollama/.ollama/models | cut -f1'; }
+
+step "5c. remove takes the model out of LibreChat, the proxy and the engine"
+mb="$(models_mb)"
+"$VM" ssh "sudo easy-cs-ai remove '$MODEL' >/dev/null 2>&1"
+expect "exit 0" 0 "$?"
+expect "the engine no longer serves it" '[]' "$(models)"
+expect "the state of the engine no longer names it" '[]' "$(out "sudo jq -c '[.models[].name]' /var/lib/easy-cs-ai/components/ollama.json")"
+check "its files are deleted (the folder of the models shrinks)" test "$(models_mb)" -lt "$mb"
+expect "the proxy no longer fronts it" '[]' "$(out 'sudo easy-cs-ai component proxy nginx list-upstreams' | jq -c '[.[].name]')"
+expect "its path on the API is gone" 404 "$(api_code "/$UP/v1/models")"
+expect "LibreChat no longer has its endpoint" '[]' "$(out 'sudo easy-cs-ai component chat-interface librechat list-endpoints' | jq -c '[.[].name]')"
+check "LibreChat answers" wait_ready
+expect "LibreChat no longer lists it" false "$(lc_has_endpoint)"
+
+step "   the rest still answers"
+check "the four components are healthy" all_healthy
+expect "the engine" 200 "$(out "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$OLLAMA_NEW_PORT/api/version")"
+expect "the API without the key" 401 "$(out "curl -s --cacert $CERT -o /dev/null -w '%{http_code}' https://localhost/easy-cs-ai/health")"
+expect "the API with the key" 200 "$(api_code /easy-cs-ai/health)"
+expect "the site" 200 "$(site_code)"
+expect "the account still logs in" 200 "$(login_code)"
 
 # --- 6. a failed install ------------------------------------------------------------------------
 

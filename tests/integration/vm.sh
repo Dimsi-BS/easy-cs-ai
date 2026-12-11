@@ -100,7 +100,11 @@ need_libvirt() {
 # --- network -------------------------------------------------------------------------------
 # A NAT network of our own, so the machine's default one is left alone. Its bridge and subnet
 # are numbered: a bridge that survived a restart of libvirtd (it does under WSL) makes libvirt
-# refuse the same address, and a new number gets around it.
+# refuse the same address, and a new number gets around it. $WORK/net-number keeps the number
+# of the last network created here, where the next creation starts: it says nothing of a network
+# that exists already (shared through ECSAI_VM_NETWORK, created with another number, started as it
+# is defined), so the address of the network is always read from libvirt (net_address). There is no
+# libvirt network with ECSAI_VM_REMOTE: nothing here is called for a remote machine.
 
 net_xml() { # <number>
     cat <<EOF
@@ -115,6 +119,7 @@ net_xml() { # <number>
 EOF
 }
 
+# where the numbering of a new network starts: never the address of a network (net_address)
 net_number() { cat "$WORK/net-number" 2>/dev/null || printf '%s\n' "$FIRST_SUBNET"; }
 
 # no `| grep -q` here: grep quits at the first match, virsh then dies of SIGPIPE and pipefail turns that into a failure
@@ -128,6 +133,7 @@ ensure_network() {
     local n
     net_active && return 0
     if virsh net-info "$NET" >/dev/null 2>&1 && virsh net-start "$NET" >/dev/null 2>&1; then
+        log "network $NET started as it is defined, gateway $(net_address || echo none)"
         return 0
     fi
     n="$(net_number)"
@@ -145,7 +151,25 @@ ensure_network() {
     die "could not start a NAT network: see 'virsh net-start $NET'"
 }
 
-gateway() { printf '192.168.%s.1\n' "$(net_number)"; }
+# net_address: the IPv4 address of the network on this machine, the <ip address='…'> of `virsh net-dumpxml`
+# (the live definition when the network is started); fails when the network is not defined or has none
+net_address() {
+    local xml line re="<ip[[:space:]][^>]*address=['\"]([0-9]+[.][0-9]+[.][0-9]+[.][0-9]+)['\"]"
+    xml="$(virsh net-dumpxml "$NET" 2>/dev/null)" || return 1
+    while IFS= read -r line; do
+        if [[ "$line" =~ $re ]]; then
+            printf '%s\n' "${BASH_REMATCH[1]}"
+            return 0
+        fi
+    done <<<"$xml"
+    return 1
+}
+
+# gateway: the address the VM reaches this machine at, where `run` serves the package
+gateway() {
+    virsh net-info "$NET" >/dev/null 2>&1 || die "no libvirt network $NET: '$0 start' creates it"
+    net_address || die "the libvirt network $NET has no IPv4 address (no <ip address='…'> in 'virsh net-dumpxml $NET'): run serves the package to the VM from that address"
+}
 
 # --- the VM --------------------------------------------------------------------------------
 
@@ -328,7 +352,8 @@ cmd_status() {
     fi
     need_libvirt
     if ! vm_exists; then echo "no VM $NAME"; return 0; fi
-    printf '%s: %s, address %s, network 192.168.%s.0/24\n' "$NAME" "$(virsh domstate "$NAME")" "$(vm_ip || true)" "$(net_number)"
+    printf '%s: %s, address %s, network %s (gateway %s)\n' "$NAME" "$(virsh domstate "$NAME")" "$(vm_ip || true)" \
+        "$NET" "$(net_address || echo none)"
 }
 
 cmd_destroy() {
@@ -357,7 +382,7 @@ cmd_destroy() {
 # $WORK/last-generation. A configuration that names several VMs gives one script per VM: --vm picks the
 # one of this VM. Returns the exit code of the script.
 cmd_run() {
-    local config="${1:-}" which="" name version dist script gen folder gw http_pid="" rc=0 end reuse=0 arg update="" upgrade=0 previous=0 src
+    local config="${1:-}" which="" name version dist script gen folder gw http_pid="" rc=0 end reuse=0 arg update="" upgrade=0 previous=0 src i embedded
     shift || true
     while [[ $# -gt 0 ]]; do
         arg="$1"
@@ -462,11 +487,26 @@ cmd_run() {
         vm_ssh 'rm -rf /tmp/ecsai-package && mkdir -p /tmp/ecsai-package'
         copy_to_vm "$dist/easy-cs-ai-$version.tar.gz" "/tmp/ecsai-package/easy-cs-ai-$version.tar.gz"
     else
+        # --reuse sends the script of an earlier generation, whose URL was fixed when it was generated: if the
+        # network has another address now, the VM would download from the old one and fail with exit 5
+        if ((reuse)); then
+            embedded="$(sed -n "s/^PACKAGE_URL='\(.*\)'\$/\1/p" "$script" | head -1)"
+            [[ -z "$embedded" || "$embedded" == "$package_url" ]] ||
+                die "$script downloads the package from $embedded, but the network $NET is now at $gw (it was made again): run again without --reuse so that the scripts are generated for the new address (then the VMs of a scenario run the scripts of one generation again)"
+        fi
         (cd "$dist" && exec python3 -m http.server "$HTTP_PORT" --bind "$gw" >/dev/null 2>&1) &
         http_pid=$!
         # shellcheck disable=SC2064
         trap "kill $http_pid 2>/dev/null || true" EXIT
-        sleep 1
+        # the package is there before the VM downloads it: a server that could not start (the port is taken,
+        # the address is not one of this machine) would only show as the exit 5 of the install script
+        for i in $(seq 1 20); do
+            curl -fsS --noproxy '*' --connect-timeout 2 --max-time 10 -o /dev/null -I "$package_url" 2>/dev/null && break
+            if ! kill -0 "$http_pid" 2>/dev/null || ((i == 20)); then
+                die "no package at $package_url: the HTTP server did not start on $gw:$HTTP_PORT (port taken, or not an address of this machine: see 'virsh net-dumpxml $NET')"
+            fi
+            sleep 0.5
+        done
     fi
     copy_to_vm "$script" /tmp/vm-install.sh
     vm_ssh 'sudo rm -f /var/log/ecsai-install.log; sudo nohup bash -c "bash /tmp/vm-install.sh > /var/log/ecsai-install.log 2>&1; echo EXIT=\$? >> /var/log/ecsai-install.log" >/dev/null 2>&1 &'
