@@ -137,8 +137,8 @@ Installing the package touches nothing on a running stack; the update is running
 **With the scripts** (the path of a first install). Install the new package on each VM (`apt install ./easy-cs-ai_<version>_all.deb`, `dnf install`, or unpack the tarball), then on the machine that holds the configuration:
 
 ```powershell
-easy-cs-ai script stack.json --package-version 0.1.0 --output .
-easy-cs-ai script stack.json --package-version 0.1.0 --upgrade --output .
+easy-cs-ai script stack.json --package-version 0.1.0 --output-in .
+easy-cs-ai script stack.json --package-version 0.1.0 --upgrade --output-in .
 ```
 
 Run the `easy-cs-ai-1-install-<vm>.sh` of the **new folder** as root on each VM, then the `easy-cs-ai-2-link-<vm>.sh` of the same folder again with the new link file of each engine VM (the link script refuses a link file of another generation). The first command updates the CLI and moves **no component**; with `--upgrade` the install scripts run `apply --upgrade`.

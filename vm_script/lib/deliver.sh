@@ -228,7 +228,7 @@ deliver_generation() {
             return 0
         fi
         [[ -n "${EASY_CS_AI_CLI:-}" ]] || deliver_fail "$EXIT_ERROR" "cannot generate: the CLI is unknown (give --generation <folder>)"
-        out="$(bash "$EASY_CS_AI_CLI" script "$DELIVER_CONFIG" --json --output . "${DELIVER_SCRIPT_ARGS[@]}")" || rc=$?
+        out="$(bash "$EASY_CS_AI_CLI" script "$DELIVER_CONFIG" --json --output-in . "${DELIVER_SCRIPT_ARGS[@]}")" || rc=$?
         ((rc == 0)) || deliver_fail "$rc" "the scripts could not be generated (see above)"
         DELIVER_GEN_DIR="$(jq -r '.directory // empty' <<<"$out")"
         DELIVER_GEN_ID="$(jq -r '.generation // empty' <<<"$out")"

@@ -449,7 +449,7 @@ cmd_run() {
     if ((!reuse && !previous)); then
         EASY_CS_AI_CLI_VERSION="$version" bash "$ROOT/vm_script/script.sh" "$config" --package-format tarball \
             --package-url "$package_url" --package-file "$dist/easy-cs-ai-$version.tar.gz" \
-            --package-version "$version" "${gflags[@]}" --output "$gen" >&2
+            --package-version "$version" "${gflags[@]}" --output-in "$gen" >&2
         # one new folder per generation: the install script of each VM is phase 1 (easy-cs-ai-1-install-<vm>.sh)
         folder="$(find "$gen" -maxdepth 1 -name 'easy-cs-ai-*' | sort | tail -1)"
         # an update keeps the generation it replaces: the old script is run once more after it

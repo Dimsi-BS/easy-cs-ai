@@ -151,7 +151,7 @@ parity() {
     while IFS= read -r msg; do [[ "$session_err" == *"$msg"* ]]; done < <(jq -r '.warnings[] | select(.code != null and .vm_ref == null) | .message' <<<"$plan")
 
     # same plan: the document of the generator on the oracle is the document of `config validate`
-    run --separate-stderr bash "$SCRIPT" "$oracle" --json "${PKG[@]}" --output c
+    run --separate-stderr bash "$SCRIPT" "$oracle" --json "${PKG[@]}" --output-in c
     [ "$status" -eq 0 ]
     diff -u <(jq -S . <<<"$plan") <(jq -S 'del(.script, .scripts, .generation, .directory)' <<<"$output")
 
@@ -159,9 +159,9 @@ parity() {
     # as a configuration (the order of the keys and the spelling of an option are not decisions)
     session_cfg session.json
     [ "$status" -eq 0 ]
-    run --separate-stderr bash "$SCRIPT" session.json "${PKG[@]}" --output so
+    run --separate-stderr bash "$SCRIPT" session.json "${PKG[@]}" --output-in so
     [ "$status" -eq 0 ]
-    run --separate-stderr bash "$SCRIPT" "$oracle" "${PKG[@]}" --output oo </dev/null
+    run --separate-stderr bash "$SCRIPT" "$oracle" "${PKG[@]}" --output-in oo </dev/null
     [ "$status" -eq 0 ]
     diff -u <(bare "$(gen_script oo easy-cs-ai-1-install-vm-1.sh)") <(bare "$(gen_script so easy-cs-ai-1-install-vm-1.sh)")
     embedded "$(gen_script oo easy-cs-ai-1-install-vm-1.sh)" >oracle-embedded.json
@@ -193,16 +193,16 @@ parity_vms() {
     [ "$(sed -n 's/^  models: //p' <<<"$session_err" | head -n 1)" = "$(jq -r '[.plan.vms[0].models[].model] | if length == 0 then "none" else join(", ") end' <<<"$plan")" ]
 
     # same plan
-    run --separate-stderr bash "$SCRIPT" "$oracle" --json "${PKG[@]}" --output c
+    run --separate-stderr bash "$SCRIPT" "$oracle" --json "${PKG[@]}" --output-in c
     [ "$status" -eq 0 ]
     diff -u <(jq -S . <<<"$plan") <(jq -S 'del(.script, .scripts, .generation, .directory)' <<<"$output")
 
     # same scripts, one per VM
     session_cfg session.json
     [ "$status" -eq 0 ]
-    run --separate-stderr bash "$SCRIPT" session.json "${PKG[@]}" --output so
+    run --separate-stderr bash "$SCRIPT" session.json "${PKG[@]}" --output-in so
     [ "$status" -eq 0 ]
-    run --separate-stderr bash "$SCRIPT" "$oracle" "${PKG[@]}" --output oo </dev/null
+    run --separate-stderr bash "$SCRIPT" "$oracle" "${PKG[@]}" --output-in oo </dev/null
     [ "$status" -eq 0 ]
     for vm in $(jq -r '.plan.vms[].name' <<<"$plan"); do
         diff -u <(bare "$(gen_script oo "easy-cs-ai-1-install-$vm.sh")") <(bare "$(gen_script so "easy-cs-ai-1-install-$vm.sh")")

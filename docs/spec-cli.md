@@ -45,7 +45,7 @@ easy-cs-ai [global options] <command> [arguments…]
 | `apply <file\|-> [--vm <name>] [--prune] [--upgrade]` | Make the machine match a configuration file (`--vm` selects one VM of a file that has several; not needed with one) |
 | `config new` | The interactive session that **creates** a configuration and writes the configuration file. It writes no script |
 | `config edit <file>` | The interactive session that **edits** a configuration and writes the configuration file. It writes no script |
-| `script <file> [--output <path>] [package options…]` | Generate the parameterless VM post-install script from a configuration, one per VM when it names several. It never prompts |
+| `script <file> [--output-in <dir> \| --output-as <dir>] [package options…]` | Generate the parameterless VM post-install script from a configuration, one per VM when it names several. It never prompts |
 | `run-phase <install\|link> <bundle> …` | **Proposed, for the generated scripts, not for daily use**: run one phase of the scripts of a VM as a sequence of the other commands, see [`run-phase`](#run-phase) |
 | `relink <link-file>… [--host <engine-vm>=<host>] [--endpoint <name>=<model> [--as <new-name>]] [--keep-link-files]` | Repoint the existing endpoints of this web VM to the new address, key or certificate of an engine VM, from its link file: no bundle, no generation (implemented), see [spec: maintenance commands](spec-maintenance-commands.md#4-easy-cs-ai-relink) |
 | `catalog`, `host`, `config validate`, `config schema`, `guide` | Read-only discovery and validation for a person as well as for a program or an AI agent, see [spec: capabilities](spec-capabilities.md) |
@@ -94,7 +94,7 @@ easy-cs-ai
 │   ├── edit [<file>]                              create or edit a configuration (session)
 │   ├── validate <file|-> [--target] [--vm <n>]    check a file, show its plan
 │   └── schema                                     the format, as a JSON Schema
-├── script <file> [--output <path>] [package options]
+├── script <file> [--output-in <dir> | --output-as <dir>] [package options]
 │                                                  VM post-install scripts from a file
 ├── component                                      the types and their components
 │   ├── provisioning
@@ -415,13 +415,14 @@ Hands over to the session of the generator (see [spec: VM script generator](spec
 ## `script`
 
 ```text
-easy-cs-ai script <file> [--output <path>] [--package-url <url>] [--package-version <v>] [--package-format <f>] [--package-sha256 <hash> | --package-file <path>] [--upgrade] [--dry-run] [--json]
+easy-cs-ai script <file> [--output-in <dir> | --output-as <dir>] [--package-url <url>] [--package-version <v>] [--package-format <f>] [--package-sha256 <hash> | --package-file <path>] [--upgrade] [--dry-run] [--json]
 ```
 
-Generates the layer 3 scripts from a [configuration](spec-config.md): **one per VM** of the file (one for a file of one VM, see [spec: several VMs](spec-multi-vm.md)), each named `<output>-<vm>.<extension>` (a lone VM with no name: exactly `<output>`, no `VM:` line in the header). It **never prompts**: `<file>` is required and must be complete, the validation is the one of `config validate --target fresh` and an invalid file is exit 2. The summary is printed on stderr and not asked for confirmation. The [package source](spec-vm-generator.md#package-source) comes from its own options. There is no script for layer 1: the CLI chains components with `apply`.
+Generates the layer 3 scripts from a [configuration](spec-config.md): **one per VM** of the file (one for a file of one VM, see [spec: several VMs](spec-multi-vm.md)), each named by [the names](spec-multi-vm.md#names) (a lone VM with no name has no `-<vm>` part and no `VM:` line in the header). It **never prompts**: `<file>` is required and must be complete, the validation is the one of `config validate --target fresh` and an invalid file is exit 2. The summary is printed on stderr and not asked for confirmation. The [package source](spec-vm-generator.md#package-source) comes from its own options. There is no script for layer 1: the CLI chains components with `apply`.
 
 - Without `<file>`, `script` is a usage error (exit 2) whose message points to `easy-cs-ai config new`, which creates the file.
-- **Proposed:** `--output <dir>` is the parent folder (default `.`); each run writes a new folder `easy-cs-ai-<date-time>` with all the scripts (`easy-cs-ai-1-install-<vm>.sh`, `easy-cs-ai-2-link-<vm>.sh`), never overwriting an earlier generation ([the names](spec-multi-vm.md#names)).
+- `--output-in <dir>` is the **parent** folder (default `.`, which must exist, else exit 2); each run writes a new folder `easy-cs-ai-<date-time>` with all the scripts (`easy-cs-ai-1-install-<vm>.sh`, `easy-cs-ai-2-link-<vm>.sh`), never overwriting an earlier generation ([the names](spec-multi-vm.md#names)).
+- `--output-as <folder>` is instead the **folder of the generation itself**, a new one whose name is the identifier of the generation (its parent must exist, else exit 2; the folder must not exist, else exit 1). The two options are exclusive (exit 2) and there is no `--output` any more ([spec: the generation](spec-integration-commands.md#the-generation)).
 - The scripts are written together, all or nothing, and the next steps are printed (step 1 always, the steps of a link when one goes to a chat interface of another VM; see [spec: several VMs](spec-multi-vm.md#next-steps)).
 - **Proposed:** for such a link `script` also writes a phase 2 link script per chat-interface VM (`easy-cs-ai-2-link-<vm>.sh`, the install scripts becoming `easy-cs-ai-1-install-<vm>.sh`, in a new folder per generation, see [the names](spec-multi-vm.md#names)), and none for a VM with nothing that depends on phase 1, so that no `easy-cs-ai` command has to be typed on a VM ([follow-up scripts](spec-multi-vm.md#follow-up-scripts)); `--json` would list it in its own entry, to specify with the implementation.
 - `--json` prints the document of `config validate --target fresh --json` extended with the `script` entry (`scripts`, one entry per VM, and `next_steps`), see [spec: capabilities](spec-capabilities.md#commands).

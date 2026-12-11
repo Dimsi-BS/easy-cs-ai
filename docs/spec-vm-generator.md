@@ -28,7 +28,7 @@ It is reached through `easy-cs-ai config new`, `easy-cs-ai config edit` and `eas
 ## Interaction
 
 - What the generator asks, and how a question is shown, belong to the [journey](spec-journey.md) and to the [rendering](spec-rendering.md#for-a-person-the-interactive-session); this section only fixes what is specific to the generator.
-- Prompts and the summary go to stderr, answers are read from stdin; `script` has neither prompt nor stdin. The result of `script` is written to the file given by `--output <path>` (`script` only, the existing folder in which the generation is written, default `.`; `config new` and `config edit` have no `--output`: it asks the name of the file to write, [default](spec-multi-vm.md#the-file-written) the file opened or `./easy-cs-ai.json`), never to stdout. `script` writes all its scripts in a new folder `easy-cs-ai-<date-time>` of that folder (the generation), under fixed names, see [spec: several VMs](spec-multi-vm.md#names).
+- Prompts and the summary go to stderr, answers are read from stdin; `script` has neither prompt nor stdin. The result of `script` is written in a new folder, the generation, placed by `--output-in <parent>` (`script` only, the existing parent folder, default `.`) or given by `--output-as <folder>` (the generation folder itself, exclusive with `--output-in`; `config new` and `config edit` have neither: it asks the name of the file to write, [default](spec-multi-vm.md#the-file-written) the file opened or `./easy-cs-ai.json`), never to stdout. `script` writes all its scripts in that new folder, `easy-cs-ai-<date-time>` of the parent unless `--output-as` names it (the generation), under fixed names, see [spec: several VMs](spec-multi-vm.md#names).
 - `--help`, `--version`, `--verbose` are accepted by both; `--dry-run` runs the whole session (`config`) or the whole generation (`script`) and prints the result to stderr without writing it.
 - The generator needs no root and changes nothing on the machine, with one exception the administrator asks for: it can install llmfit on the spot, see [llmfit is optional](spec-model-fit.md#llmfit-is-optional). It never does so unasked.
 
@@ -43,7 +43,7 @@ Opens a configuration that exists in the session: add, edit, rename or remove a 
 ### `script <file>`
 
 ```text
-script <file> [--output <dir>] [package options]
+script <file> [--output-in <dir> | --output-as <dir>] [package options]
 ```
 
 Takes the [configuration](spec-config.md) from a file: **no prompt at all**. There is no separate "answers" format: it is the configuration, the one `apply` reads and `config` writes. The file is validated first, with the same rules and the same exit code 2 as `apply`. It must be complete: `script` never asks the missing part, it reports it (`config edit <file>` is how a person completes it). The [package source](#package-source) comes from its own options, not from the file.
@@ -54,7 +54,7 @@ Takes the [configuration](spec-config.md) from a file: **no prompt at all**. The
 - The summary is printed on stderr and **not** asked for confirmation.
 - Without `<file>`: exit 2, the message points to `config new`, which creates it.
 - A file gives one install script per VM (one for a file of one VM) and a link script for each VM that shows a model of another VM, see [spec: several VMs](spec-multi-vm.md); each script embeds the [slice](spec-config.md#slices) of its VM, validated as a file of one VM. The summary is printed per VM, and the instructions that follow are the next steps computed by the validation ([spec: several VMs](spec-multi-vm.md#next-steps)), which `script` only prints; it computes nothing of them.
-- The scripts are written together, **all or nothing**, in a temporary folder renamed at the end: if one cannot be written, none is kept, an earlier generation is never touched, and nothing is stale (an old folder is an old generation). A folder that exists already (two runs in the same second) is exit 1, and an `--output` that is not an existing folder is exit 2.
+- The scripts are written together, **all or nothing**, in a temporary folder renamed at the end: if one cannot be written, none is kept, an earlier generation is never touched, and nothing is stale (an old folder is an old generation). A folder that exists already (two runs in the same second) is exit 1, an `--output-in` that is not an existing folder (or an `--output-as` whose parent is not) is exit 2, and so are both options given together.
 - `--json` prints one JSON document on stdout instead of the human output: the validation document of `config validate --target fresh` extended with the `scripts` (one entry per script: `phase`, `kind`, `vm`, `path`, `bytes`, `written`, the package), the `generation`, its `directory` and the `next_steps` (`script` is `null`), see [spec: capabilities](spec-capabilities.md#commands) and [rendering](spec-rendering.md#for-a-program---json). An invalid file prints the document with its errors, `script: null` and exits 2. `config` has no `--json`: a session is interactive (exit 2).
 
 ## Implementation notes
