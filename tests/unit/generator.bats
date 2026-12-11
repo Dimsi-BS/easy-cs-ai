@@ -144,7 +144,7 @@ ask_script() {
     [ "$status" -eq 2 ]
     gen --package-format zip x.json
     [ "$status" -eq 2 ]
-    gen --output
+    gen --output-in
     [ "$status" -eq 2 ]
 }
 
@@ -235,28 +235,28 @@ make_warning_chat() {
 @test "script shows the warning of a default, and of an explicit value that matches" {
     make_warning_chat
     echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"chat-interface/chat"}]}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output out </dev/null
+    gen cfg.json "${PKG[@]}" --output-in out </dev/null
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"chat --allow-registration=true: registration is open"* ]]
     echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"chat-interface/chat","options":{"allow-registration":"true"}}]}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output out </dev/null
+    gen cfg.json "${PKG[@]}" --output-in out </dev/null
     [[ "$stderr" == *"chat --allow-registration=true: registration is open"* ]]
 }
 
 @test "no warning when the option has another value, whatever its type" {
     make_warning_chat
     echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"chat-interface/chat","options":{"allow-registration":"false"}}]}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output out </dev/null
+    gen cfg.json "${PKG[@]}" --output-in out </dev/null
     [ "$status" -eq 0 ]
     [[ "$stderr" != *"to read before creating the VM"* ]]
     echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"chat-interface/chat","options":{"allow-registration":false}}]}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output out </dev/null
+    gen cfg.json "${PKG[@]}" --output-in out </dev/null
     [[ "$stderr" != *"to read before creating the VM"* ]]
 }
 
 @test "no warning section for components without a warning" {
     echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"engine/eng"},{"component":"chat-interface/chat"}]}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output out </dev/null
+    gen cfg.json "${PKG[@]}" --output-in out </dev/null
     [ "$status" -eq 0 ]
     [[ "$stderr" != *"to read before creating the VM"* ]]
 }
@@ -267,11 +267,11 @@ make_warning_chat() {
     cp "$REAL/proxy/nginx.sh" "$EASY_CS_AI_HOME/proxy/nginx.sh"
     ln -s "$REAL/templates" "$EASY_CS_AI_HOME/templates"
     echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/nginx"},{"component":"chat-interface/librechat"}]}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output out </dev/null
+    gen cfg.json "${PKG[@]}" --output-in out </dev/null
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"librechat --allow-registration=true: registration is open: the first account created becomes the administrator"* ]]
     echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/nginx"},{"component":"chat-interface/librechat","options":{"allow-registration":"false"}}]}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output out </dev/null
+    gen cfg.json "${PKG[@]}" --output-in out </dev/null
     [[ "$stderr" != *"registration is open"* ]]
 }
 
@@ -285,7 +285,7 @@ JSON
 
 @test "script: no prompt, summary on stderr, script written" {
     valid_config
-    gen cfg.json "${PKG[@]}" --output out </dev/null
+    gen cfg.json "${PKG[@]}" --output-in out </dev/null
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"components, in install order"* ]]
     [ -x "$(inst)" ]
@@ -316,12 +316,12 @@ JSON
 }
 
 @test "a configuration written by the session gives the same script as the session" {
-    GEN_ARGS=("${PKG[@]}" --output outa)
+    GEN_ARGS=("${PKG[@]}" --output-in outa)
     ask_script none eng none "" "m1" y y
     [ "$status" -eq 0 ]
     GEN_ARGS=(); OUTFILE=cfg.json
     ask none eng none "" "m1" y y
-    gen cfg.json "${PKG[@]}" --output outb
+    gen cfg.json "${PKG[@]}" --output-in outb
     [ "$status" -eq 0 ]
     # the same scripts but for the date, the generation and its identifier in the bundle
     norm() { grep -v '^# easy-cs-ai VM\|^# Generation' "$1" | sed 's/easy-cs-ai-20[0-9-]*"/GEN"/'; }
@@ -380,7 +380,7 @@ embedded_config() { slice_of "$1"; }
 
 @test "the script pins the package, records the build and embeds the configuration untouched" {
     valid_config
-    gen cfg.json "${PKG[@]}" --output out
+    gen cfg.json "${PKG[@]}" --output-in out
     bash -n "$(inst)"
     grep -q "^PACKAGE_VERSION='0.1.0'" "$(inst)"
     grep -q "^PACKAGE_SHA256='$SHA'" "$(inst)"
@@ -392,16 +392,16 @@ embedded_config() { slice_of "$1"; }
 
 @test "nothing in the configuration is expanded" {
     printf '%s' '{"schema_version":2,"vms":[{"components":[{"component":"engine/eng","options":{"port":"$(touch pwned) `id` & \\ $HOME"}}]}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output out
+    gen cfg.json "${PKG[@]}" --output-in out
     diff <(embedded_config "$(inst)") <(jq . cfg.json)
 }
 
 @test "package formats and options set the URL and the file type" {
     valid_config
-    gen cfg.json "${PKG[@]}" --package-format rpm --output out
+    gen cfg.json "${PKG[@]}" --package-format rpm --output-in out
     grep -q "easy-cs-ai-0.1.0-1.noarch.rpm'" "$(inst)"
     grep -q "^PACKAGE_FORMAT='rpm'" "$(inst)"
-    gen cfg.json "${PKG[@]}" --package-format tarball --package-url https://mirror.local/x.tgz --output out
+    gen cfg.json "${PKG[@]}" --package-format tarball --package-url https://mirror.local/x.tgz --output-in out
     grep -q "^PACKAGE_URL='https://mirror.local/x.tgz'" "$(inst)"
     grep -q "^PACKAGE_FORMAT='tar.gz'" "$(inst)"
 }
@@ -409,20 +409,20 @@ embedded_config() { slice_of "$1"; }
 @test "the checksum comes from a local file, else it is an error (exit 5), never omitted" {
     valid_config
     printf 'pkg' >pkg.deb
-    gen cfg.json --package-version 0.1.0 --package-file pkg.deb --output out
+    gen cfg.json --package-version 0.1.0 --package-file pkg.deb --output-in out
     [ "$status" -eq 0 ]
     grep -q "^PACKAGE_SHA256='$(sha256sum pkg.deb | cut -d' ' -f1)'" "$(inst)"
-    gen cfg.json --package-version 0.1.0 --package-url file:///nonexistent/x.deb --output out
+    gen cfg.json --package-version 0.1.0 --package-url file:///nonexistent/x.deb --output-in out
     [ "$status" -eq 5 ]
     [ ! -e out/easy-cs-ai-20261204-100002 ]
-    gen cfg.json --package-version 0.1.0 --package-sha256 zz --output out
+    gen cfg.json --package-version 0.1.0 --package-sha256 zz --output-in out
     [ "$status" -eq 5 ]
 }
 
 @test "the checksum is read from <url>.sha256 when it exists" {
     valid_config
     printf '%s  x.deb\n' "$SHA" >x.deb.sha256
-    gen cfg.json --package-version 0.1.0 --package-url "file://$PWD/x.deb" --output out
+    gen cfg.json --package-version 0.1.0 --package-url "file://$PWD/x.deb" --output-in out
     [ "$status" -eq 0 ]
     grep -q "^PACKAGE_SHA256='$SHA'" "$(inst)"
 }
@@ -431,7 +431,7 @@ embedded_config() { slice_of "$1"; }
     valid_config
     gen cfg.json --package-sha256 "$SHA"
     [ "$status" -eq 2 ]
-    EASY_CS_AI_CLI_VERSION=0.3.0 gen cfg.json --package-sha256 "$SHA" --output out
+    EASY_CS_AI_CLI_VERSION=0.3.0 gen cfg.json --package-sha256 "$SHA" --output-in out
     [ "$status" -eq 0 ]
     grep -q "^PACKAGE_VERSION='0.3.0'" "$(inst)"
 }
@@ -439,13 +439,13 @@ embedded_config() { slice_of "$1"; }
 @test "the generated script is shellcheck clean" {
     command -v shellcheck >/dev/null || skip "shellcheck not installed"
     valid_config
-    gen cfg.json "${PKG[@]}" --output out
+    gen cfg.json "${PKG[@]}" --output-in out
     shellcheck "$(inst)"
 }
 
 @test "the generated script refuses to run as a normal user, and stays small" {
     valid_config
-    gen cfg.json "${PKG[@]}" --output out
+    gen cfg.json "${PKG[@]}" --output-in out
     [ "$(wc -c <"$(inst)")" -lt 8192 ]
     [ "$(id -u)" -ne 0 ] || skip "running as root"
     run bash "$(inst)"
@@ -454,7 +454,7 @@ embedded_config() { slice_of "$1"; }
 
 @test "--dry-run prints the script and writes nothing" {
     valid_config
-    gen cfg.json "${PKG[@]}" --output out --dry-run
+    gen cfg.json "${PKG[@]}" --output-in out --dry-run
     [ "$status" -eq 0 ]
     [ -z "$(ls out)" ]
     [[ "$stderr" == *"PACKAGE_VERSION='0.1.0'"* ]]
@@ -465,11 +465,11 @@ embedded_config() { slice_of "$1"; }
 @test "easy-cs-ai script hands over to the generator with the CLI version" {
     ln -s "${BATS_TEST_DIRNAME}/../../vm_script" "$BATS_TEST_TMPDIR/vm_script"
     valid_config
-    run --separate-stderr bash "$CLI" script cfg.json --package-sha256 "$SHA" --output out
+    run --separate-stderr bash "$CLI" script cfg.json --package-sha256 "$SHA" --output-in out
     [ "$status" -eq 0 ]
     grep -q "^PACKAGE_VERSION='$(sed -n 's/^readonly CLI_VERSION=//p' "$CLI")'" "$(inst)"
     before="$(ls out)"
-    run --separate-stderr bash "$CLI" --dry-run script cfg.json --package-sha256 "$SHA" --output out
+    run --separate-stderr bash "$CLI" --dry-run script cfg.json --package-sha256 "$SHA" --output-in out
     [ "$(ls out)" = "$before" ]
 }
 
@@ -510,7 +510,7 @@ embedded_config() { slice_of "$1"; }
 
 @test "script --json: the validation document extended with the script, one document on stdout" {
     valid_config
-    gen cfg.json --json "${PKG[@]}" --output out </dev/null
+    gen cfg.json --json "${PKG[@]}" --output-in out </dev/null
     [ "$status" -eq 0 ]
     [ "$(jq -s 'length' <<<"$output")" = 1 ]
     doc="$output"
@@ -524,7 +524,7 @@ embedded_config() { slice_of "$1"; }
 
 @test "script --json --dry-run writes nothing and says so" {
     valid_config
-    gen cfg.json --json --dry-run "${PKG[@]}" --output out </dev/null
+    gen cfg.json --json --dry-run "${PKG[@]}" --output-in out </dev/null
     [ "$status" -eq 0 ]
     [ "$(jq -r '.scripts[0].written' <<<"$output")" = "false" ]
     [ -z "$(ls out)" ]
@@ -532,7 +532,7 @@ embedded_config() { slice_of "$1"; }
 
 @test "script --json of an invalid or incomplete file: the document with its errors, exit 2, no script" {
     echo '{"schema_version":2,"vms":[{"components":[{"component":"chat-interface/chat"}]}]}' >cfg.json
-    gen cfg.json --json "${PKG[@]}" --output out
+    gen cfg.json --json "${PKG[@]}" --output-in out
     [ "$status" -eq 2 ]
     run jq -c '[.ok, .errors[0].code, .script, .plan]' <<<"$output"
     [ "$output" = '[false,"missing_requirement",null,null]' ]
@@ -833,7 +833,7 @@ FAKE
 @test "script: no session, so no recommendation" {
     make_llmfit
     echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"engine/ollama","models":[{"model":"m1"}]},{"component":"provisioning/llmfit"}]}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output out </dev/null
+    gen cfg.json "${PKG[@]}" --output-in out </dev/null
     [ "$status" -eq 0 ]
     [[ "$stderr" != *"Recommended VM"* ]]
     ! grep -q '^plan' "$CALLS"
@@ -841,13 +841,13 @@ FAKE
 
 @test "script: the warning follows a model with force and no llmfit, and nothing else changes" {
     echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"engine/eng","models":[{"model":"m1","force":true}]}]}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output out </dev/null
+    gen cfg.json "${PKG[@]}" --output-in out </dev/null
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"models not checked for fit on the VM: llmfit is not part of the stack"* ]]
     # without force, a model needs a provisioning component: the file is refused, not warned about
     rm -rf out/*
     echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"engine/eng","models":[{"model":"m1"}]}]}]}' >cfg.json
-    gen cfg.json "${PKG[@]}" --output out </dev/null
+    gen cfg.json "${PKG[@]}" --output-in out </dev/null
     [ "$status" -eq 2 ]
     [[ "$stderr" == *"needs a provisioning component"* ]]
     [ -z "$(ls out)" ]
