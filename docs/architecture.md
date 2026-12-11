@@ -70,6 +70,39 @@ Two rules hold the layers apart:
 1. **A lower layer knows nothing of an upper one.** The install scripts do not know the CLI, the CLI does not know the generator's questions, and nothing below layer 4 knows a cloud or a hypervisor.
 2. **The configuration is cloud-agnostic.** The [configuration file](spec-config.md) says what runs on which VM and which model is shown where; nothing about the place (zone, network, pool, image, sizes, SSH). That goes in the target file of an integration ([below](#layer-4-the-integrations-specified)).
 
+## What the layers offer
+
+What each layer does in detail; the [README](../README.md#architecture) only summarises it.
+
+### Layer 1: install scripts
+
+Each component has an install script with some parameters to install and configure the component in one go. The scripts work on their own, without the CLI. There is no generator at this layer: chaining components and fixing their parameters is the job of the [configuration file](spec-config.md) and `easy-cs-ai apply` (layer 2), see [decision: VM generator](decision-vm-generator.md).
+
+### Layer 2: package and CLI
+
+The `easy-cs-ai` CLI wraps everything in one package (tarball, `.deb` or `.rpm`). Each install-and-configure script is reachable from the CLI commands and each component's commands are mirrored by the CLI (`component`). It also includes the HTTPS and API Key wrapping.
+
+Extra commands :
+
+- `status`, listing what is currently installed and running
+- `install`, installing a new component
+- `uninstall`, removing a component (`uninstall --all` removes everything; `--purge` deletes the data too)
+- `remove`, the reverse of `add`: unwiring a model and removing it from its inference engine
+- `component`, the commands of one component, mirrored from its install script (`component engine ollama list-models`, `component proxy nginx show-key`); `component` alone lists the components of every type
+- `exec`, the component's own program (`ollama`, `nginx`, `docker compose`…) run against the instance easy-cs-ai installed, with the variables and the Compose file of the installation (`exec engine ollama ps`): an expert command, outside the state and the journal
+- `add`, adding a new model in an inference engine, wrapping it with the reverse proxy if needed and adding it to the chat interface website
+- `apply`, interpreting a [configuration file](spec-config.md) (components, options, models) to make the machine match it
+- `config new` and `config edit <file>`, the interactive sessions that create and edit the configuration file; `script <file>`, which generates the layer 3 (VM post-install) scripts from it, with no prompt
+- `catalog`, `host`, `config schema`, `config validate` and `guide`, read-only commands that let an AI agent (or any program) discover what can be installed, what the machine is, what a configuration must look like and whether one is valid; with `--json`, one JSON document on stdout
+
+See [docs/cli-commands](cli-commands.md) for the full command reference and [docs/decision-packaging](decision-packaging.md) for the packaging choices.
+
+### Layer 3: post-install script for VMs
+
+A generator, run interactively by an administrator, produces the VM post-install script (one per VM when the stack is spread over several VMs; the generator also creates and edits the configuration, see [docs/spec-multi-vm](spec-multi-vm.md)). The generated script is small and self-contained: it downloads the package from a pinned source (version and checksum fixed in the script, a mirror URL for restricted networks), embeds the configuration and hands it to `easy-cs-ai apply`. The package is downloaded rather than embedded because VM user-data is size-limited, see [docs/decision-vm-generator](decision-vm-generator.md).
+
+**Principle: installing needs no `easy-cs-ai` command typed on a VM** (the scripts are written, see the [roadmap](../README.md#roadmap) for what is left). To install, a person runs a script the generator wrote, or nothing when the cloud runs it as user-data. The commands stay available to a human, for the use of the stack and for an installation by hand. Besides the post-install script, the generator writes the scripts of the steps that follow when there are any, for instance the *link script* of a web VM that shows the models of an engine VM, fed by a file that the engine VM writes (its URL, API key and certificate: nothing secret is ever generated). See [docs/spec-multi-vm](spec-multi-vm.md#follow-up-scripts).
+
 ## One machine
 
 What the default stack (`easy-cs-ai install --defaults`) puts on one machine:
@@ -159,6 +192,14 @@ A section of the CloudStack UI, contributed to `apache/cloudstack` ([spec: Cloud
 - **The core in Rust** does the computations of layers 2 and 3 (catalog, validation, sizing, generation) as pure functions, built for Linux and for WebAssembly; the CLI would call it where it uses `jq` programs today. It reopens the [scripting language decision](decision-scripting-language.md) for that part.
 - **The status document** of each VM (components, models and their use, certificate) is generated by layer 1 (`install_scripts/lib/status-document.sh`, written); publishing it needs changes to the proxy of layer 1 (an access log, a timer, a path, a monitoring key), specified and not written.
 - **It delivers phase 1 through the user-data** of the VM and leaves phase 2 to a checklist, where layer 4 decided on SSH and no user-data: a browser cannot reach the VMs by SSH. Which model the page keeps is to settle when it is designed again after the first real run of `cloudstack`.
+
+What the page gives, in its three screens ([spec](spec-cloudstack.md)), for a local AI spread over several VMs (for instance a `web` VM and an `engine` VM):
+
+1. **Define a topology**: the VMs, what each one holds (components, options, models checked and sized with llmfit) and which VM reaches which engine. It is the same [configuration file](spec-config.md) and the same [journey](spec-journey.md) as the CLI, so a topology can be downloaded and run from a terminal, and a file loaded into the page.
+2. **Create the resources**: after a list of what will be created, the VMs (each one provisioned at first boot by its generated post-install script), their disks, network rules and tags. Only resources the page tagged are ever changed or destroyed.
+3. **Monitor what matters for a local AI**: whether each VM, engine and chat interface is up, which models are served, whether they are used (requests, errors, latency), whether the link between VMs is still to do, and whether a VM is big enough for its models.
+
+There is no server to install: the core is written once in Rust, built for Linux (the CLI) and for WebAssembly (the page), and what has to be stored is stored in CloudStack. The VMs are read through a read-only status document that the reverse proxy publishes (a proposed addition).
 
 ## Files passed between the parts
 
