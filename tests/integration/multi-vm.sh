@@ -176,7 +176,15 @@ EOF
 
 # created_by_of <endpoint>: who made that endpoint of the web VM, as list-endpoints says (`link-script`, or `null`
 # for an endpoint added by hand)
-created_by_of() { out W 'sudo easy-cs-ai component chat-interface librechat list-endpoints' | jq -r --arg e "$1" '.[] | select(.name == $e) | .created_by'; }
+created_by_of() {
+    local v
+    for _ in 1 2 3; do
+        v="$(out W 'sudo easy-cs-ai component chat-interface librechat list-endpoints' | jq -r --arg e "$1" '.[] | select(.name == $e) | .created_by')"
+        [[ -z "$v" ]] || break
+        sleep 2
+    done
+    printf '%s' "$v"
+}
 
 # endpoint_checks <endpoint>: what an endpoint of the web VM to the engine VM must be, whoever made it: listed by
 # LibreChat, its key a secret of its own, the call of the api container answered, and a conversation through LibreChat
@@ -585,8 +593,10 @@ START_RELINKED="$(api_started)"
 set_host_args
 relink_on "${HOST_ARGS[@]}"
 expect "the second relink exits 0" 0 "$?"
-check "it says the endpoint is unchanged" grep -q unchanged <<<"$RELINK_OUT"
+check "it says the endpoint is unchanged" grep -q 'endpoint .*: unchanged' <<<"$RELINK_OUT"
+check "it updated nothing" grep -q 'relinked: 0 updated' <<<"$RELINK_OUT"
 expect "the api container was not recreated" "$START_RELINKED" "$(api_started)"
+printf '  note  the second relink said:\n%s\n' "$(sed 's/^/    | /' <<<"$RELINK_OUT" | tail -12)"
 printf '  note  api container: %s\n' "$(out W 'sudo docker inspect -f "restarts={{.RestartCount}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} started={{.State.StartedAt}}" easy-cs-ai-librechat-api-1')"
 rm -f "$LINKFILE"
 
