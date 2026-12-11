@@ -10,6 +10,8 @@
 # first web VM to the engine VM: the install script of each VM runs (phase 1, the engine VM first,
 # which writes its link file), the link file is copied to the first web VM and its link script runs
 # (phase 2). The second web VM is linked by hand with the commands of the component, which stay.
+# Each link is checked down to a conversation through the chat route of LibreChat, with a test account
+# (chat_through_librechat; written, not run on a VM), after the link, the update, the second run, `rotate` and `replace`.
 # Then (written, not run) `rotate` (the key rotated, relink) and `replace` (the engine VM replaced, relink) with no new generation.
 # Leaves all three machines empty (`uninstall --all --purge`), unless --keep or
 # a failure. Exit 0 when every check passes.
@@ -153,6 +155,54 @@ JS
 EOF
 }
 
+# chat_through_librechat <W|W2> <endpoint>: a conversation through the chat route of LibreChat, as its web page
+# holds one (the routes of LibreChat 0.8.7, the version librechat.sh pins). The test account logs in, the message
+# is posted to the endpoint (POST /api/agents/chat/<endpoint>: the generation starts on the server, the answer is
+# its stream and conversation ids), the SSE stream of the generation is followed until its final event (a 404 when
+# it is already over), then the conversation is read back (GET /api/messages/<conversation>). Prints `reply` when
+# the conversation holds a reply of the model with text and no error, else what went wrong. An error of the engine
+# (a refused key or certificate) is no failed request: LibreChat stores it as an error part of the reply. The
+# password goes on the standard input of curl, never on a command line.
+chat_through_librechat() {
+    {
+        printf 'endpoint=%q model=%q\n' "$2" "$MODEL"
+        printf 'login=%q\n' "$(jq -nc --arg p "$PW" '{email: "multivm@example.test", password: $p}')"
+        cat <<'SH'
+api=http://127.0.0.1:3080/api
+tok="$(printf '%s' "$login" | curl -s -X POST "$api/auth/login" -H 'Content-Type: application/json' --data-binary @- | jq -r '.token // empty' 2>/dev/null)"
+[[ -n "$tok" ]] || { echo 'the test account does not log in'; exit 0; }
+body="$(jq -nc --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg e "$endpoint" --arg m "$model" '{
+    text: "Say hello in one short sentence.", sender: "User", isCreatedByUser: true, messageId: $id,
+    parentMessageId: "00000000-0000-0000-0000-000000000000", conversationId: null,
+    endpoint: $e, endpointType: "custom", model: $m }')"
+started="$(curl -s -X POST "$api/agents/chat/$endpoint" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d "$body")"
+stream_id="$(jq -r '.streamId // empty' <<<"$started" 2>/dev/null)"
+convo="$(jq -r '.conversationId // empty' <<<"$started" 2>/dev/null)"
+if [[ -z "$stream_id" || -z "$convo" ]]; then
+    echo "the chat route started no generation: $(tr -s '\n' ' ' <<<"$started" | head -c 200)"
+    exit 0
+fi
+stream="$(curl -sN --max-time 300 "$api/agents/chat/stream/$stream_id" -H "Authorization: Bearer $tok")"
+case "$stream" in
+*'"final":true'*) how='final event' ;;
+*'event: error'*) how="error event: $(grep -m1 '^data:' <<<"$stream" | head -c 200)" ;;
+*'Stream not found'*) how='over before the stream was followed' ;;
+*) how='no final event within 300 s' ;;
+esac
+curl -s "$api/messages/$convo" -H "Authorization: Bearer $tok" | jq -r --arg how "$how" '
+    def text_of: ([.content[]? | select(.type == "text") | .text | if type == "object" then .value else . end | strings] | join("")) + ((.text // "") | strings);
+    if type != "array" then "the conversation cannot be read (\($how))"
+    else [.[] | select(.isCreatedByUser == false)] as $r
+        | if ($r | length) == 0 then "no reply in the conversation (\($how))"
+          elif any($r[]; .error == true or any(.content[]?; .type == "error")) then
+              "an error in the reply (\($how)): " + ([$r[] | .content[]? | select(.type == "error") | .error | tostring] | join(" ") | gsub("\\s+"; " ") | .[0:200])
+          elif any($r[]; (text_of | length) > 0) then "reply"
+          else "an empty reply (\($how))" end
+    end' 2>/dev/null || echo "the conversation cannot be read ($how)"
+SH
+    } | script_out "$1"
+}
+
 # link_one <E|W|W2> <label> <script|hand>: the link on one web VM, reusing the key, the URL and the
 # certificate of the link file of the engine VM (read by this machine, never printed). `script` runs the
 # link script of the generation with that file; `hand` makes the same link with the commands of the component.
@@ -211,6 +261,9 @@ EOF
     expect "$label: the engine answers through HTTPS, the key and the certificate of the bundle" "200 true" "$(chat_from_container "$side" '')"
     res_without_bundle="$(chat_from_container "$side" '-e NODE_EXTRA_CA_CERTS=')"
     check "$label: without the bundle the certificate is refused: the verification is on" test "${res_without_bundle%% *}" = error
+
+    step "   a conversation through the chat route of LibreChat on the $label VM"
+    expect "$label: the model answers a message sent through LibreChat (its chat route, the test account)" reply "$(chat_through_librechat "$side" "$ep")"
 }
 
 # --- the VMs and the configuration ----------------------------------------------------------------
@@ -402,6 +455,10 @@ W link "$CONFIG" --vm web "${host_args[@]}" "$LINKFILE" >/dev/null 2>&1
 expect "the link script of the new generation exits 0" 0 "$?"
 rm -f "$LINKFILE"
 expect "the engine still answers through the link, after the update" "200 true" "$(chat_from_container W '')"
+for i in 0 1; do
+    side="${WEB_SIDES[$i]}" label="${WEB_LABELS[$i]}"
+    expect "the model answers through LibreChat on the $label VM, after the update" reply "$(chat_through_librechat "$side" "$(ep_of "$side")")"
+done
 
 step "   the script of the old generation, run once more, stops and changes nothing"
 declare -A SNAP_UPDATED=([E]="$(snapshot E)" [W]="$(snapshot W)" [W2]="$(snapshot W2)")
@@ -446,6 +503,7 @@ for i in 0 1; do
     case ",$(endpoints_of_librechat "$side")," in *",$(ep_of "$side"),"*) listed=yes ;; *) listed=no ;; esac
     expect "the endpoint is still listed on the $label VM" yes "$listed"
     expect "the engine still answers through the link from the $label VM" "200 true" "$(chat_from_container "$side" '')"
+    expect "the model still answers through LibreChat on the $label VM" reply "$(chat_through_librechat "$side" "$(ep_of "$side")")"
 done
 
 # --- 6. rotate and 7. replace ---------------------------------------------------------------------------
@@ -527,6 +585,7 @@ after_relink() {
         check "$1: LibreChat is ready on the $label VM" wait_ready "$side"
         expect "$1: the account still logs in on the $label VM" 200 "$(login_code "$side")"
         expect "$1: the engine answers through the link from the $label VM (the key and the certificate of its bundle)" "200 true" "$(chat_from_container "$side" '')"
+        expect "$1: the model answers through LibreChat on the $label VM" reply "$(chat_through_librechat "$side" "$(ep_of "$side")")"
         expect "$1: the key is still a secret of its own on the $label VM: mode 600" 600 "$(out "$side" "sudo stat -c %a /etc/easy-cs-ai/secrets/librechat-endpoint-$(ep_of "$side").env")"
     done
     expect "$1: no script was generated again" "$GEN_SUM" "$(generation_sum)"
@@ -566,6 +625,7 @@ step "   the web VMs still hold the old key: their model stops answering until t
 for i in 0 1; do
     side="${WEB_SIDES[$i]}" label="${WEB_LABELS[$i]}"
     expect "the engine refuses the old key of the $label VM" 401 "$(chat_from_container "$side" '' | cut -d' ' -f1)"
+    check "LibreChat gets no reply on the $label VM (the chat shows an error)" test "$(chat_through_librechat "$side" "$(ep_of "$side")")" != reply
 done
 
 step "   relink, from the link file copied to each web VM (no bundle, no generation)"
@@ -608,6 +668,7 @@ step "   the web VMs still hold the key and the certificate of the old VM: the n
 for i in 0 1; do
     side="${WEB_SIDES[$i]}" label="${WEB_LABELS[$i]}"
     check "the new engine VM does not accept the old key and bundle of the $label VM" test "$(chat_from_container "$side" '')" != "200 true"
+    check "LibreChat gets no reply on the $label VM" test "$(chat_through_librechat "$side" "$(ep_of "$side")")" != reply
 done
 
 step "   relink, from the link file of the new engine VM copied to each web VM (no bundle, no generation)"
