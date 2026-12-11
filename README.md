@@ -102,6 +102,8 @@ graph TD
 
 Each layer wraps the previous one and can be used on its own: install scripts alone for a single server, the package/CLI for a self-contained bundle, or the VM post-install layer for provisioning fleets of VMs.
 
+The whole picture, with one machine, several VMs and the integrations that are specified (`deliver`, `kvm`, `cloudstack`, the CloudStack page), is in [docs/architecture](docs/architecture.md).
+
 ## Project Layout
 
 - [install_scripts](install_scripts/README.md) — Layer 1: install-and-configure scripts
