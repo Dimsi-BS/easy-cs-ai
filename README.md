@@ -1,6 +1,6 @@
 # All-in-one zero-conf local AI
 
-Run AI models on your own server, chat with them in a web interface, and call them through an HTTPS API protected by a key. Two commands on a fresh Ubuntu machine, no cloud account, nothing leaves your network.
+Run AI models on your own server, chat with them in a web interface, and call them through an HTTPS API protected by a key. Two commands on a fresh Ubuntu machine, no cloud account, and your prompts stay on your own machine.
 
 **Latest release: [v0.1.0-rc3](https://github.com/Dimsi-BS/easy-cs-ai/releases/tag/v0.1.0-rc3)** (a pre-release). This page describes that release; the [docs](docs/README.md) follow the development branch, see the [status](docs/status.md).
 
