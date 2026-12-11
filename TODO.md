@@ -61,7 +61,7 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 
 ## KVM integration
 
-Specification only, nothing written ([spec: KVM](docs/spec-kvm.md)). Pull requests of this subject target the branch `kvm-v1`, not `main`.
+Specification only, nothing written ([spec: KVM](docs/spec-kvm.md)). Pull requests of this subject target the branch `kvm-cloudstack-integration`, not `main`.
 
 - [ ] **Approve the spec** with the developer (the common specifications are accepted; the decisions of 2026-12-05 and the place of the code, `vm_script/lib/integration-kvm.sh`, 2026-12-11, are in the spec; what stays open: DNS names, whether `multi-vm.sh` calls `kvm apply`) before any code ([AGENTS.md](AGENTS.md)).
 - [ ] **The shared library and `easy-cs-ai deliver`**, dependencies of `kvm`, listed in the [section below](#delivery-shared-by-the-cloudstack-and-kvm-integrations).
@@ -71,15 +71,21 @@ Specification only, nothing written ([spec: KVM](docs/spec-kvm.md)). Pull reques
 
 ## Delivery shared by the CloudStack and KVM integrations
 
-Specification only, nothing written ([spec: deliver](docs/spec-deliver.md)). Pull requests of this subject target the branch `kvm-cloudstack-common`, not `main`; `cloudstack-v1` and `kvm-v1` take it from there.
+Specification only, nothing written ([spec: deliver](docs/spec-deliver.md)). Pull requests of this subject target the branch `kvm-cloudstack-integration`, not `main`.
 
 - [ ] **`script`: replace `--output <parent>` by `--output-in <parent>` and `--output-as <folder>`** (no alias, [spec](docs/spec-integration-commands.md#the-generation)); `plan`, `apply` and `deliver` take only `--generation <folder>` to reuse a generation. Update [spec: several VMs](docs/spec-multi-vm.md#names), the help text and the tests.
 - [ ] **The shared library of the integrations** (`vm_script/lib/integration.sh`, layer 3: target file, generation, plan/apply/marks loop, hosts document, `--json`, exit codes; [spec](docs/spec-integration-commands.md), accepted 2026-12-11), with the unit tests common to every integration against a fake of the place; then `kvm` and `cloudstack` on top of it (their own sections).
 - [ ] **`easy-cs-ai deliver`**: hosts document, wait for SSH, phase 1 in parallel, phase 2 with the link files, `--json` result; unit tests with a fake `ssh` and `scp`, then `multi-vm.sh` through a hosts document.
 
+## Apache CloudStack integration (through its API)
+
+Specification only, nothing written ([spec: CloudStack API](docs/spec-cloudstack-api.md)). Pull requests of this subject target the branch `kvm-cloudstack-integration`, not `main`.
+
+- [ ] **First integration through the CloudStack API** (`easy-cs-ai cloudstack plan|apply|status|destroy`: the VMs created through the ACS API, then the common loop and [`deliver`](docs/spec-deliver.md); [spec](docs/spec-cloudstack-api.md), `proposed`, **waiting for the developer's approval before any code**). It is the CloudStack part of [the shared library](docs/spec-integration-commands.md) (`vm_script/lib/integration-cloudstack.sh`), to write after it. Never tried on a CloudStack: the first real run (cloud-init datasource of the template, signature, `createTags`, reaching port 22) is [listed](docs/spec-cloudstack-api.md#to-verify-on-a-real-instance); a VM left untagged by a failed `createTags` is reported, not adopted (decided 2026-12-11).
+
 ## Apache CloudStack page in the UI (long term)
 
-Specification only, nothing written ([spec: CloudStack page](docs/spec-cloudstack.md)). **Much later than the integration through the CloudStack API** (`easy-cs-ai cloudstack`, specified on the branch `cloudstack-v1`, tracked there with `deliver` and `kvm`): the page comes after that integration has run on a real CloudStack. The format of version 2 it needs is implemented.
+Specification only, nothing written ([spec: CloudStack page](docs/spec-cloudstack.md)). **Much later than the integration through the CloudStack API** (`easy-cs-ai cloudstack`, specified in [spec: CloudStack API](docs/spec-cloudstack-api.md), tracked above with `deliver` and `kvm`): the page comes after that integration has run on a real CloudStack. The format of version 2 it needs is implemented.
 
 - [ ] **Topology page** (define, create, monitor) as a native section of the CloudStack UI, contributed to `apache/cloudstack`.
 - [ ] **Core in Rust**, a library with no input or output, built for Linux (the CLI) and WebAssembly (the page): reopens [decision: scripting language](docs/decision-scripting-language.md), proposed for this part only.

@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted (developer, 2026-12-11), specification only: the code can be written ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It holds what the **CloudStack integration through its API** (`easy-cs-ai cloudstack`) and the **KVM integration** (`easy-cs-ai kvm`) have in common, taken from their two specifications, where it was written twice. Each of them keeps what only it does and points here for the rest. The delivery of the scripts is [spec: deliver](spec-deliver.md). The work of this subject is done on the branch `kvm-cloudstack-common`.
+**Status:** accepted (developer, 2026-12-11), specification only: the code can be written ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It holds what the **CloudStack integration through its API** (`easy-cs-ai cloudstack`) and the **KVM integration** (`easy-cs-ai kvm`) have in common, taken from their two specifications, where it was written twice. Each of them keeps what only it does and points here for the rest. The delivery of the scripts is [spec: deliver](spec-deliver.md). The work of this subject is done on the branch `kvm-cloudstack-integration`.
 
 ## Purpose
 
