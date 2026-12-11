@@ -17,6 +17,7 @@ Unless the task is a well-defined TODO, do not start implementing right away: se
 - Start from up-to-date remote refs: run `git fetch --all --prune` and base the work on `origin/main`, never on a stale local branch.
 - One branch and one pull request per task. Work on a branch, never directly on `main`.
 - Open the pull request on the first push, as a draft while the work is not ready. The developer decides when it is merged.
+- Once the pull request exists, the name of the working session (the agent or contributor session tied to the branch) must start with the pull request number, for example `#57 Short description`. Rename the session right after opening the pull request.
 - Do not stack unrelated changes on a branch: a fix that does not need the current context gets its own branch and pull request, or a line in [TODO.md](TODO.md).
 - When you notice something relevant that is outside the current pull request (a defect, a gap, a missing check), you can propose to the developer to record it as a line in [TODO.md](TODO.md); if they agree, add the line yourself in the current change, and do not fix it there.
 - A branch checked out in a worktree must live outside the tracked files: use `.worktrees/<name>` (ignored by `.gitignore`).
