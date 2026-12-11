@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)). Nothing of this is written. The decisions below were settled with the developer on 2026-12-05, in the specification of the first CloudStack integration, and are moved here unchanged so that the **two integrations that use `deliver` (CloudStack through its API, KVM through libvirt) point to one place**. The work of this subject is done on the branch `kvm-cloudstack-common`, the target of the pull requests of the common part, so that rc4 is not disturbed.
+**Status:** accepted (developer, 2026-12-11), specification only: the code can be written ([AGENTS.md](../AGENTS.md)). Nothing of this is written. The decisions below were settled with the developer on 2026-12-05, in the specification of the first CloudStack integration, and are moved here unchanged so that the **two integrations that use `deliver` (CloudStack through its API, KVM through libvirt) point to one place**. The work of this subject is done on the branch `kvm-cloudstack-common`, the target of the pull requests of the common part, so that rc4 is not disturbed.
 
 ## Purpose
 
