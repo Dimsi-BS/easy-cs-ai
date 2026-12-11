@@ -5,6 +5,8 @@
 #   STUB_VALIDATE_RC=<n>     exit code of `config validate`
 #   STUB_HOSTS_RC=<n>        exit code of `deliver --dry-run` (the validator of the hosts document)
 #   STUB_FAIL_P1 / STUB_FAIL_P2    VMs (space separated) whose phase fails (script exit code 7)
+#   STUB_UNREACHABLE_P1 / _P2      VMs whose phase fails as unreachable (exit_code 4)
+# The --json is the real shape of deliver (docs/spec-deliver.md): .vms.<vm>.phases."<n>".
 #   STUB_BLOCK_P1 / STUB_BLOCK_P2  VMs that deliver reports blocked
 #   STUB_DELIVER_RAW=<text>  printed as the --json of deliver, instead of the programmed one
 #   STUB_DELIVER_RC=<n>      exit code of deliver when nothing else decides it
@@ -63,14 +65,18 @@ deliver)
     rc=0
     doc='{"vms":{}}'
     for vm in "${only[@]}"; do
-        if [[ " ${!failv:-} " == *" $vm "* ]]; then
-            doc="$(jq -c --arg v "$vm" --arg p "phase$phase" '.vms[$v][$p] = {state: "failed", exit_code: 7, log: "x.log"}' <<<"$doc")"
+        unrv="STUB_UNREACHABLE_P$phase"
+        if [[ " ${!unrv:-} " == *" $vm "* ]]; then
+            doc="$(jq -c --arg v "$vm" --arg p "$phase" '.vms[$v].phases[$p] = {state: "failed", error: "unreachable", exit_code: 4, message: "no answer on port 22"}' <<<"$doc")"
+            ((rc == 1)) || rc=4
+        elif [[ " ${!failv:-} " == *" $vm "* ]]; then
+            doc="$(jq -c --arg v "$vm" --arg p "$phase" '.vms[$v].phases[$p] = {state: "failed", error: "script", exit_code: 7, log: "x.log"}' <<<"$doc")"
             rc=1
         elif [[ " ${!blockv:-} " == *" $vm "* ]]; then
-            doc="$(jq -c --arg v "$vm" --arg p "phase$phase" '.vms[$v][$p] = {state: "blocked", cause: "waits for something"}' <<<"$doc")"
+            doc="$(jq -c --arg v "$vm" --arg p "$phase" '.vms[$v].phases[$p] = {state: "blocked", error: "blocked", exit_code: 4, waits_for: "waits for something"}' <<<"$doc")"
             ((rc == 1)) || rc=4
         else
-            doc="$(jq -c --arg v "$vm" --arg p "phase$phase" '.vms[$v][$p] = {state: "done"}' <<<"$doc")"
+            doc="$(jq -c --arg v "$vm" --arg p "$phase" '.vms[$v].phases[$p] = {state: "done", exit_code: 0}' <<<"$doc")"
         fi
     done
     printf '%s\n' "$doc"

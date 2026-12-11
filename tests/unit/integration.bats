@@ -14,7 +14,7 @@ setup() {
     export STUB_LOG="$BATS_TEST_TMPDIR/stub.log" FAKE_LOG="$BATS_TEST_TMPDIR/fake.log" FAKE_PLACE="$BATS_TEST_TMPDIR/place"
     export EASY_CS_AI_KNOWN_HOSTS="$BATS_TEST_TMPDIR/known_hosts"
     export EASY_CS_AI_WAIT_INTERVAL=0 EASY_CS_AI_CHARSET=ascii
-    unset STUB_GEN STUB_VALIDATE_RC STUB_HOSTS_RC STUB_FAIL_P1 STUB_FAIL_P2 STUB_BLOCK_P1 STUB_BLOCK_P2 STUB_DELIVER_RAW STUB_DELIVER_RC
+    unset STUB_UNREACHABLE_P1 STUB_UNREACHABLE_P2 STUB_GEN STUB_VALIDATE_RC STUB_HOSTS_RC STUB_FAIL_P1 STUB_FAIL_P2 STUB_BLOCK_P1 STUB_BLOCK_P2 STUB_DELIVER_RAW STUB_DELIVER_RC
     unset FAKE_CHECK_FAIL FAKE_FAIL_CREATE FAKE_FAIL_MARK FAKE_NO_ADDRESS FAKE_FAIL_DESTROY EASY_CS_AI_BIN
     mkdir -p "$BATS_TEST_TMPDIR/bin" "$FAKE_PLACE/vms" "$BATS_TEST_TMPDIR/work"
     cp "$T/easy-cs-ai" "$BATS_TEST_TMPDIR/bin/easy-cs-ai"
@@ -544,6 +544,14 @@ gdir() { ls -d "$PWD"/easy-cs-ai-* | tail -1; }
     [ -z "$(mark engine phase1)" ]
     STUB_DELIVER_RAW='not json' STUB_DELIVER_RC=5 yes_drive apply
     [ "$status" -eq 5 ]
+}
+
+@test "a VM that deliver reports unreachable is failed with its code 4 and no mark; a script failure stays 1" {
+    STUB_UNREACHABLE_P1=engine yes_drive apply --json
+    [ "$status" -eq 4 ]
+    jq -e '.vms[0].steps.phase1 == "failed" and .vms[0].failures[0].exit_code == 4 and (.vms[0].causes.phase1 | startswith("unreachable"))' <<<"$output"
+    [ -z "$(mark engine phase1)" ]
+    [ -n "$(mark web phase1)" ]
 }
 
 @test "a created VM whose marks cannot be written is reported and never adopted" {

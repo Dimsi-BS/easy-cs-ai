@@ -374,11 +374,14 @@ _int_deliver() {
     INT_DELIVER_JSON="$("$(_int_bin)" "${args[@]}" 2>>"${INT_TMP:-/dev/null}/deliver.err")" || INT_DELIVER_RC=$?
 }
 
-# _int_deliver_result <vm> <phase>: "<state> <exit-code> <cause>" of a VM for the phase of the last
-# call, state being done, failed or blocked; empty when deliver did not report the VM. This is the
-# only place that knows the shape of the --json of deliver.
+# _int_deliver_result <vm> <phase>: "<state> <exit-code> <error> <cause>" (tab separated, "-" for an
+# empty error) of a VM for the phase of the last call, as the --json of deliver gives it
+# (.vms.<vm>.phases."<n>": state done|failed|blocked|skipped|planned, error script|unreachable|
+# host_key|transfer|blocked, exit_code, message or waits_for); empty when deliver did not report the
+# VM. This is the only place that knows the shape of that document (docs/spec-deliver.md).
 _int_deliver_result() {
-    jq -r --arg v "$1" --arg p "phase$2" '(.vms[$v][$p] // empty) | [(.state // ""), ((.exit_code // 0) | tostring), (.cause // "")] | join("\t")' <<<"$INT_DELIVER_JSON" 2>/dev/null || true
+    jq -r --arg v "$1" --arg p "$2" '(.vms[$v].phases[$p] // empty)
+        | [(.state // ""), ((.exit_code // 0) | tostring), (.error // "-"), (.waits_for // .message // "")] | join("\t")' <<<"$INT_DELIVER_JSON" 2>/dev/null || true
 }
 
 # _int_forget_host <address> <port>: remove the line of the known_hosts of the tool.
@@ -737,7 +740,7 @@ _int_create_vms() {
 
 # _int_run_phase <1|2>: deliver the phase to the VMs that need it; marks from its result.
 _int_run_phase() {
-    local phase="$1" vm set=() hosts dep res state code cause marked ok soft
+    local phase="$1" vm set=() hosts dep res state code err cause marked ok soft rc
     for vm in "${INT_VM_NAMES[@]}"; do
         _int_wanted "$vm" || continue
         [[ "$(_int_vm_get "$vm" .steps.create)" == "done" ]] || {
@@ -776,7 +779,7 @@ _int_run_phase() {
     _int_deliver "$phase" "$hosts" "${set[@]}"
     for vm in "${set[@]}"; do
         res="$(_int_deliver_result "$vm" "$phase")" || res=""
-        IFS=$'\t' read -r state code cause <<<"$res"
+        IFS=$'\t' read -r state code err cause <<<"$res"
         marked=0
         case "$state" in
         done)
@@ -785,7 +788,19 @@ _int_run_phase() {
             marked=1
             ;;
         failed)
-            _int_fail_step "$vm" "phase$phase" "$EXIT_ERROR" "the script failed (exit ${code:-?})${cause:+: $cause}"
+            # a script that fails is 1 (its own exit code is in the cause); an unreachable VM or a
+            # refused host key is 4 and a failed transfer 5, as deliver reports them
+            case "$err" in
+            unreachable | host_key) rc="$EXIT_PRECONDITION" ;;
+            transfer) rc="$EXIT_NETWORK" ;;
+            *) rc="$EXIT_ERROR" ;;
+            esac
+            if [[ "$err" == script || "$err" == "-" ]]; then
+                cause="the script failed (exit ${code:-?})"
+            else
+                cause="$err: ${cause:-failed}"
+            fi
+            _int_fail_step "$vm" "phase$phase" "$rc" "$cause"
             ;;
         blocked)
             _int_block "$vm" "phase$phase" "${cause:-blocked by deliver}"
@@ -793,7 +808,7 @@ _int_run_phase() {
             ;;
         *)
             # deliver did not report the VM: its own exit code says what happened
-            local rc="$INT_DELIVER_RC"
+            rc="$INT_DELIVER_RC"
             ((rc != 0)) || rc=1
             _int_fail_step "$vm" "phase$phase" "$rc" "deliver reported nothing for this VM (exit $INT_DELIVER_RC)"
             ;;
