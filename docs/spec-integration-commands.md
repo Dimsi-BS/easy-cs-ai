@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted (developer, 2026-12-11), specification only: the code can be written ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It holds what the **CloudStack integration through its API** (`easy-cs-ai cloudstack`) and the **KVM integration** (`easy-cs-ai kvm`) have in common, taken from their two specifications, where it was written twice. Each of them keeps what only it does and points here for the rest. The delivery of the scripts is [spec: deliver](spec-deliver.md). The work of this subject is done on the branch `kvm-cloudstack-integration`.
+**Status:** accepted (developer, 2026-12-11), the code can be written ([AGENTS.md](../AGENTS.md)). **The common library is written and unit-tested** (`vm_script/lib/integration.sh`, `tests/unit/integration.bats`, against a fake integration and a fake `easy-cs-ai`); no integration uses it yet, and the hosts-document validator and the `--json` of `deliver` it relies on are those of `deliver`, still to be merged ([TODO](../TODO.md#delivery-shared-by-the-cloudstack-and-kvm-integrations)). It holds what the **CloudStack integration through its API** (`easy-cs-ai cloudstack`) and the **KVM integration** (`easy-cs-ai kvm`) have in common, taken from their two specifications, where it was written twice. Each of them keeps what only it does and points here for the rest. The delivery of the scripts is [spec: deliver](spec-deliver.md). The work of this subject is done on the branch `kvm-cloudstack-integration`.
 
 ## Purpose
 
@@ -127,6 +127,10 @@ A mark holds no secret. A new generation (the scripts were regenerated) has anot
 ## Tests
 
 Common to every integration, with a **fake of the place** (a local HTTP server answering from files for CloudStack, stubs of `virsh`, `virt-install`, `qemu-img` and `xorriso` for KVM) and the fake `ssh` and `scp` of [`deliver`](spec-deliver.md#tests): the plan lists exactly what is created and run and nothing that exists; nothing changes before confirmation; a re-run after a failure at each step does only what is missing; a failed step removes nothing and the other VMs go on; a resource without the mark is never touched, nor destroyed; the marks are written from the result of `deliver` and read again; `--only`, `--create-only`; a missing reference or tool is refused before any write; no secret in the requests, the plan, the logs or the marks; `--json` documents; exit codes. **Parity**: the scripts delivered to a VM are byte for byte the ones `script` wrote for it.
+
+### The contract as written in the library
+
+Details the specification left to the code, written in the header of `vm_script/lib/integration.sh` and tested with a fake integration: an integration is given to `integration_main <integration> <verb> <args>` and provides `<int>_check <target>` (prints `ok <text>` / `fail <text>`, exits with the code to use), `<int>_find <topology> [<name>...]` (prints `ours<TAB>vm<TAB>state<TAB>id`, and `foreign<TAB>name` for a given name that exists without the mark), `<int>_create <topology> <vm> <name> <entry-json>` (prints the id), `<int>_address <id>`, `<int>_mark_write <id> <key> <value>`, `<int>_mark_read <id>` (`key=value` lines), `<int>_destroy <id> <vm>`, and optionally `_secret_keys`, `_notes`, `_destroy_note`, `_parse_option`. In the `--json` documents `steps` holds `create`, `phase1` and `phase2` as strings (`done`, `to do`, `blocked`, `failed`; `phase2` is `null` for a VM with no link script) and the causes are in a sibling `causes` object; `failures` lists the failed steps with their exit code. A phase 2 blocked because a phase 1 failed is exit 4 (the table above); blocked because a creation failed stays exit 1. The precedence of the exit codes, from the most to the least serious, is 5, 2, 4, 1. `status` has no generation, so any `phase1` or `phase2` mark counts as progress there. A declined confirmation is exit 1, and `--json` needs `--yes` (it cannot ask).
 
 ## Decisions
 
