@@ -14,7 +14,8 @@ setup() {
     export EASY_CS_AI_ROOT="$BATS_TEST_TMPDIR/root"
     export CALLS="$BATS_TEST_TMPDIR/calls"
     STATE="$EASY_CS_AI_ROOT/var/lib/easy-cs-ai/components"
-    unset EASY_CS_AI_LOCK_HELD FAKE_FAIL FAKE_FITS
+    PENDING="$EASY_CS_AI_ROOT/var/lib/easy-cs-ai/pending"
+    unset EASY_CS_AI_LOCK_HELD FAKE_FAIL FAKE_FITS FAKE_NEW_FILE
     mkdir -p "$EASY_CS_AI_HOME"/{engine,proxy,chat-interface,provisioning}
     ln -s "$REAL/lib" "$EASY_CS_AI_HOME/lib"
     printf 'engine eng\nproxy prox\nchat-interface chat\nprovisioning fit\n' >"$EASY_CS_AI_HOME/ranks.conf"
@@ -370,6 +371,11 @@ JSON
 # A fake engine `ver` and a fake proxy `pv` with a `version` option. FAKE_DEFAULT is the default version of
 # the "package" (what a new package would ship), FAKE_SCRIPT_V the version of the script. A first install also
 # writes the fields an update must keep: models, data_dirs, secrets.
+#
+# The install keeps a pending manifest as the real scripts do (docs/spec-state-format.md#pending-manifest):
+# pending_begin, then its binary and its unit tracked before they are "created", plus FAKE_NEW_FILE when set
+# (a file the new version adds); a failure of FAKE_FAIL comes after them, as a health check that fails; a
+# success records the union of the manifest and the state in `files`, then removes the manifest.
 
 make_versioned() { # <type> <name>
     cat >"$EASY_CS_AI_HOME/$1/$2.sh" <<FAKE
@@ -377,15 +383,23 @@ make_versioned() { # <type> <name>
 source "\$EASY_CS_AI_LIB/common.sh"
 action="\$1"; shift
 echo "$2 \$action \$*" >>"\$CALLS"
-[[ " \${FAKE_FAIL:-} " == *" $2-\$action "* ]] && exit 5
+[[ "\$action" != install && " \${FAKE_FAIL:-} " == *" $2-\$action "* ]] && exit 5
 case "\$action" in
 describe) jq -n --arg v "\${FAKE_DEFAULT:-1}" '{name: "$2", type: "$1", component_version: \$v, requires: [], options: [
     {name: "port", secret: false}, {name: "version", secret: false}]}' ;;
 install)
     v="\${FAKE_DEFAULT:-1}"; port=""
     while [[ \$# -gt 0 ]]; do case "\$1" in --version) v="\$2"; shift ;; --port) port="\$2"; shift ;; esac; shift; done
+    pending_begin $1 $2
+    track_file /usr/local/bin/$2
+    track_unit $2.service
+    [[ -z "\${FAKE_NEW_FILE:-}" ]] || track_file "\$FAKE_NEW_FILE"
+    [[ " \${FAKE_FAIL:-} " == *" $2-install "* ]] && exit 5
     if state_read $2 >/dev/null 2>&1; then extra='{}'; else extra='{"models":[{"name":"m1","exposed_via":null,"linked_to":[]}],"data_dirs":["/var/lib/$2"],"secrets":["/etc/easy-cs-ai/secrets/$2"]}'; fi
-    state_write $2 "\$(jq -n --arg v "\$v" --arg sv "\${FAKE_SCRIPT_V:-1}" --arg p "\$port" --argjson x "\$extra" '{name: "$2", type: "$1", version: \$v, script_version: \$sv, requires: []} + (if \$p == "" then {} else {params: {port: \$p}} end) + \$x')" ;;
+    files="\$( (pending_read $2; state_read $2 2>/dev/null || true) | jq -sc '[.[] | (.files // [])[]] | unique')"
+    state_write $2 "\$(jq -n --arg v "\$v" --arg sv "\${FAKE_SCRIPT_V:-1}" --arg p "\$port" --argjson f "\$files" --argjson x "\$extra" '{name: "$2", type: "$1", version: \$v, script_version: \$sv, requires: [], service: {unit: "$2.service"}, files: \$f} + (if \$p == "" then {} else {params: {port: \$p}} end) + \$x')"
+    pending_remove $2 ;;
+status) jq -n '{running: true, healthy: true}' ;;
 uninstall) state_remove $2 ;;
 esac
 exit 0
@@ -505,20 +519,49 @@ first_run() {
     [ "$(jq -r '.components[] | select(.component == "engine/ver") | .status' <<<"$output")" = "installed" ]
 }
 
-@test "update: a component that fails to upgrade stops the run with its exit code, the old file stays, a second run completes" {
+@test "update: a component that fails to upgrade stops the run with its exit code, the old file stays with a pending manifest, a second run completes and removes it" {
     setup_versioned
     first_run
+    [ ! -e "$PENDING/pv.json" ]
     cp "$STATE/pv.json" "$BATS_TEST_TMPDIR/pv.before"
-    FAKE_DEFAULT=2 FAKE_FAIL="pv-install" cli --json apply "$CFG" --upgrade
+    FAKE_DEFAULT=2 FAKE_FAIL="pv-install" FAKE_NEW_FILE=/etc/easy-cs-ai/pv/added.conf cli --json apply "$CFG" --upgrade
     [ "$status" -eq 5 ]
     [ "$(jq -r .failed_step <<<"$output")" = "install proxy pv" ]
     cmp "$STATE/pv.json" "$BATS_TEST_TMPDIR/pv.before"
-    # the components already upgraded stay upgraded (no global rollback)
+    # the manifest lists what the failed run tracked before it failed: the binary, the unit and the file the new version adds
+    [ "$(jq -c '{schema_version, name, type, files, units, data_dirs}' "$PENDING/pv.json")" = \
+        '{"schema_version":1,"name":"pv","type":"proxy","files":["/usr/local/bin/pv","/etc/easy-cs-ai/pv/added.conf"],"units":["pv.service"],"data_dirs":[]}' ]
+    jq -e '.started_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")' "$PENDING/pv.json"
+    # the components already upgraded stay upgraded (no global rollback), and keep no manifest
     [ "$(jq -r .version "$STATE/ver.json")" = 2 ]
+    [ ! -e "$PENDING/ver.json" ]
+    # the second run does not create the added file again (it is there): only the manifest remembers it
     FAKE_DEFAULT=2 cli apply "$CFG" --upgrade
     [ "$status" -eq 0 ]
     [ "$(jq -r .version "$STATE/pv.json")" = 2 ]
     [[ "$stderr" == *"engine ver: unchanged (2)"* && "$stderr" == *"proxy pv: upgraded 1 -> 2"* ]]
+    [ ! -e "$PENDING/pv.json" ]
+    [ "$(jq -c .files "$STATE/pv.json")" = '["/etc/easy-cs-ai/pv/added.conf","/usr/local/bin/pv"]' ]
+}
+
+@test "update: after a failed upgrade, status shows the component at its old version, and the result of apply does not count it upgraded" {
+    setup_versioned
+    first_run
+    FAKE_DEFAULT=2 FAKE_FAIL="pv-install" cli --json apply "$CFG" --upgrade
+    [ "$status" -eq 5 ]
+    [ -f "$PENDING/pv.json" ]
+    [ "$(jq -c '[.ok, .exit, .failed_step, .message]' <<<"$output")" = '[false,5,"install proxy pv","apply: install proxy pv failed (exit 5)"]' ]
+    [ "$(jq -c '[.components[] | select(.component == "engine/ver") | .status, .version_before, .version]' <<<"$output")" = '["upgraded","1","2"]' ]
+    [ "$(jq '[.components[] | select(.component == "proxy/pv" and .status == "upgraded")] | length' <<<"$output")" -eq 0 ]
+    # status reads the component file, which the failed upgrade left as it was; the manifest of a component that
+    # has a state is not a failed install, so no advice to uninstall it (docs/spec-cli.md#status)
+    EASY_CS_AI_COLOR=never cli status
+    [ "$status" -eq 0 ]
+    grep -Eq '^pv +proxy +1 +yes +yes +yes' <<<"$output"
+    [[ "$stderr" != *"failed install pending"* ]]
+    cli --json status
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '[.[] | [.name, .version]]' <<<"$output")" = '[["ver","2"],["pv","1"]]' ]
 }
 
 @test "update: a state of a newer schema stops the run before any change, naming the file" {
