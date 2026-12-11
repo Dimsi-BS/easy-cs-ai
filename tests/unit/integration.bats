@@ -18,6 +18,7 @@ setup() {
     unset FAKE_CHECK_FAIL FAKE_FAIL_CREATE FAKE_FAIL_MARK FAKE_NO_ADDRESS FAKE_FAIL_DESTROY EASY_CS_AI_BIN
     mkdir -p "$BATS_TEST_TMPDIR/bin" "$FAKE_PLACE/vms" "$BATS_TEST_TMPDIR/work"
     cp "$T/easy-cs-ai" "$BATS_TEST_TMPDIR/bin/easy-cs-ai"
+    chmod +x "$BATS_TEST_TMPDIR/bin/easy-cs-ai"
     export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
     : >"$STUB_LOG"
     : >"$FAKE_LOG"
