@@ -80,7 +80,7 @@ From the [contract](spec-script-contract.md#exit-codes), the same for every inte
 | 4 | A precondition not met: a name of the target not found, no room, a VM with no address or unreachable by SSH, a host key refused (changed, or not the fingerprint given), a phase 2 whose phase 1 failed, a tool missing |
 | 5 | The place is unreachable or refuses the credentials |
 
-When several kinds happen in one run, the code is the first that applies in this order: **5**, then **1**, then **4** (what ran and failed counts more than what was blocked); `--json` lists every failed or blocked VM with its own cause. The exit codes of `deliver` are mapped as they are (its 1 is 1, its 4 is 4).
+When several kinds happen in one run, the code is that of the **most serious problem**; the rule is kept loose on purpose, since programs read the exit code and people read the report: `--json` lists every failed or blocked VM with its own cause. The exit codes of `deliver` are mapped as they are (its 1 is 1, its 4 is 4).
 
 ## The target file
 
@@ -145,6 +145,6 @@ The changes proposed in the pull request #69 that the developer has not answered
 1. ~~The options for the generation~~: settled on 2026-12-11, see [the generation](#the-generation).
 2. ~~The target file~~: settled on 2026-12-11, see [the target file](#the-target-file).
 3. ~~`apply` calls `deliver` per phase~~: settled on 2026-12-11, see [what `apply` asks of `deliver`](#what-apply-asks-of-deliver). `deliver` is a gateway, not a manager: it keeps no state, the marks and the decision of what is blocked are `apply`'s.
-4. **The exit codes**: a host key refused is 4, the precedence 5, 1, 4, a VM not created or without an address *blocked* while the others go on, a mark that cannot be written not fatal. (The precedence also applies to `deliver`.)
+4. ~~The exit codes~~: settled on 2026-12-11, see [exit codes](#exit-codes) (a host key refused is 4; the code of a run with several problems is that of the most serious one, kept loose on purpose).
 5. **`destroy` and `status`**: the marked VMs that the configuration no longer names are listed apart and destroyed; the `known_hosts` line removed by the address the place still reports, otherwise printed for a manual removal.
 6. **The shared library**: the files above, the split between what is common and what an integration provides, the minimal shape of `--json`, no lock in the first version.
