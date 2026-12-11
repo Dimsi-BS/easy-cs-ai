@@ -59,6 +59,14 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 - [ ] **What a failed script prints** (the journal, run the same script again, [spec](docs/spec-multi-vm.md#when-a-script-fails)): unit-tested with fake components, never seen on a VM after a real failure; [docs/several-vms.md](docs/several-vms.md) says the same.
 - [ ] **The scenario of several VMs** ([tests](tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh)): written, to be run.
 
+## Delivery shared by the CloudStack and KVM integrations
+
+Specification only, nothing written ([spec: deliver](docs/spec-deliver.md)). Pull requests of this subject target the branch `kvm-cloudstack-common`, not `main`; `cloudstack-v1` and `kvm-v1` take it from there.
+
+- [ ] **`script`: replace `--output <parent>` by `--output-in <parent>` and `--output-as <folder>`** (no alias, [spec](docs/spec-integration-commands.md#the-generation)); `plan`, `apply` and `deliver` take only `--generation <folder>` to reuse a generation. Update [spec: several VMs](docs/spec-multi-vm.md#names), the help text and the tests.
+- [ ] **The shared library of the integrations** (`install_scripts/lib/integration.sh`: target file, generation, plan/apply/marks loop, hosts document, `--json`, exit codes; [spec](docs/spec-integration-commands.md), accepted 2026-12-11), with the unit tests common to every integration against a fake of the place; then `kvm` and `cloudstack` on top of it (their own sections).
+- [ ] **`easy-cs-ai deliver`**: hosts document, wait for SSH, phase 1 in parallel, phase 2 with the link files, `--json` result; unit tests with a fake `ssh` and `scp`, then `multi-vm.sh` through a hosts document.
+
 ## Apache CloudStack page in the UI (long term)
 
 Specification only, nothing written ([spec: CloudStack page](docs/spec-cloudstack.md)). **Much later than the integration through the CloudStack API** (`easy-cs-ai cloudstack`, specified on the branch `cloudstack-v1`, tracked there with `deliver` and `kvm`): the page comes after that integration has run on a real CloudStack. The format of version 2 it needs is implemented.
