@@ -32,8 +32,8 @@ A new integration (another cloud, another hypervisor) is the part of this table 
 ## Commands
 
 ```text
-easy-cs-ai <integration> plan    <config> --target <target-file> [--output-in <parent> | --output-as <folder> | --generation <folder>]
-easy-cs-ai <integration> apply   <config> --target <target-file> [--output-in <parent> | --output-as <folder> | --generation <folder>] [--yes] [--create-only] [--only <vm>]...
+easy-cs-ai <integration> plan    <config> --target <target-file> [--generation <folder>]
+easy-cs-ai <integration> apply   <config> --target <target-file> [--generation <folder>] [--yes] [--create-only] [--only <vm>]...
 easy-cs-ai <integration> status  <config> --target <target-file>
 easy-cs-ai <integration> destroy <config> --target <target-file> [--yes]
 ```
@@ -56,7 +56,7 @@ All accept `--json` and `--dry-run` like the other commands ([rule](decision-jso
 
 Each `script` run writes a **new generation** (a folder named by date and time, [the names](spec-multi-vm.md#names)), and the generation is what the marks record. So that a re-run does not become an update by accident:
 
-- **Two subjects, two sets of options** (settled with the developer, 2026-12-11). **Writing the scripts**: `--output-in <parent>` is the **parent** folder where a new generation is written (default `.`; for `plan`, a temporary folder when it is not given), `--output-as <folder>` is the **folder of the generation itself** (its name is the identifier of the generation); they are exclusive (exit 2), and `script` takes the same two instead of `--output`, which goes ([TODO](../TODO.md)). **Applying a configuration**: `--generation <folder>` **reuses** an existing generation, the folder holding its scripts (the same option on [`deliver`](spec-deliver.md#the-command)): nothing is generated, and the scripts run are those that were reviewed. `--generation` excludes `--output-in` and `--output-as` (exit 2).
+- **Two subjects, two sets of options** (settled with the developer, 2026-12-11). **Writing the scripts** is `script` alone: `--output-in <parent>` is the **parent** folder where a new generation is written (default `.`), `--output-as <folder>` is the **folder of the generation itself** (its name is the identifier of the generation); they are exclusive (exit 2) and replace `--output` ([TODO](../TODO.md)). **Applying a configuration** (`plan`, `apply`, and [`deliver`](spec-deliver.md#the-command)) has one option, `--generation <folder>`: it **reuses** an existing generation, the folder holding its scripts, nothing is generated, and the scripts run are those that were reviewed. Without it, a new generation is written in the current folder (in a temporary one for `plan`), as `script` does by default.
 - `apply` prints the identifier of its generation in the plan and, **after a failure, the command to resume with `--generation <folder>`**. Without it, the re-run writes a new generation: that is the [update path](#marks), not a resume.
 - `plan --generation <folder>` then `apply --generation <folder>` runs exactly what `plan` showed. The logs of `deliver` are in the folder of the generation.
 
