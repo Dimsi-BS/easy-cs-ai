@@ -11,6 +11,7 @@ Settled with the developer on 2026-12-05. The host keys, the automated phase 2 a
 1. **ACS calls are signed by the tool** (`curl`, `openssl`, `jq`); CloudMonkey as a second backend only if a real use asks for it.
 2. **Names**: `easy-cs-ai cloudstack ...` for ACS; the delivery is `easy-cs-ai deliver`, and KVM has its own command (`kvm`).
 3. **`destroy` keeps the data disks** unless `--delete-data-disks` is given, after a listing and a confirmation; the target file has no `destroy` section.
+4. **A VM left untagged is reported, never adopted** (developer, 2026-12-11). `deployVirtualMachine` has no tag parameter, so a `createTags` that keeps failing (three tries) leaves a VM that nothing tells from one made by hand. `apply` reports it (exit 1) with the `createTags` command to run by hand; as long as it has no tag, the next `apply` refuses it (exit 2), by the [common rule](spec-integration-commands.md#principles) that a resource without the mark is not ours. A marker written by the deploy itself (`details`, `displayname`) was considered and left aside: it cannot be verified without a real ACS.
 
 ## Purpose
 
@@ -112,7 +113,7 @@ All from what the [developer guide](https://docs.cloudstack.apache.org/en/4.22.1
 | Find existing | `listVirtualMachines` (`name`, `listall`) filtered on the group, then the tag | Identity of a VM: the hostname `<topology>-<vm>` (letters, digits and hyphens, at most 63, validated) and its instance group |
 | Create | `deployVirtualMachine` | `zoneid`, `serviceofferingid`, `templateid`, `networkids`, `keypairs`, `name`, `displayname`, `group` (the topology), `rootdisksize` when given; **no `userdata`**; `startvm` default |
 | Wait | `queryAsyncJobResult` | |
-| Tag | `createTags` (`resourcetype=UserVm`, `resourceids`, `tags`) | The [tags](#tags-and-progress) below. `deployVirtualMachine` has no tag parameter, so `createTags` is retried (three times, growing delay) and a VM left untagged is [reported, not adopted](#open-questions) |
+| Tag | `createTags` (`resourcetype=UserVm`, `resourceids`, `tags`) | The [tags](#tags-and-progress) below. `deployVirtualMachine` has no tag parameter, so `createTags` is retried (three times, growing delay) and a VM left untagged is [reported, not adopted](#decisions) (decision 4) |
 | Address | `listVirtualMachines` (the NIC addresses) | Read again after the VM runs |
 
 The group is the parameter `group` of the deploy: ACS creates the *instance group* if it does not exist ([to verify](#to-verify-on-a-real-instance)). The **configuration is not stored in ACS** at this step (the page spec's [annotation on the group](spec-cloudstack.md#where-a-topology-lives) stays an option): the file stays on the administrator's machine, and `apply` takes it again as input.
@@ -195,5 +196,4 @@ In this order, each can change the design:
 
 ## Open questions
 
-- **An untagged VM after a `createTags` that kept failing.** The common rule is that a resource without the mark is never touched and a VM of that name that is not ours is exit 2 ([principle 6](spec-integration-commands.md#principles)), so the first draft of this page, which tagged again a VM found by name and group, is withdrawn: nothing tells ours from one made by hand. Proposed: `apply` reports the VM (exit 1) with the `createTags` command to run by hand, and the next `apply` refuses it (exit 2) until it is tagged. An alternative to verify on a real ACS: a marker that `deployVirtualMachine` itself writes (`details`, `displayname`), so that no window remains. The developer chooses.
 - **The hostname rule** (`<topology>-<vm>`): ACS limits and uniqueness of an instance name inside a domain, to verify.
