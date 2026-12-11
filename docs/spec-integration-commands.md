@@ -144,7 +144,7 @@ The changes proposed in the pull request #69 that the developer has not answered
 
 1. ~~The options for the generation~~: settled on 2026-12-11, see [the generation](#the-generation).
 2. ~~The target file~~: settled on 2026-12-11, see [the target file](#the-target-file).
-3. **`apply` calls `deliver` per phase**, deciding from the marks what is to do or blocked, with `deliver` trusting the caller on `--phase 2`.
+3. ~~`apply` calls `deliver` per phase~~: settled on 2026-12-11, see [what `apply` asks of `deliver`](#what-apply-asks-of-deliver). `deliver` is a gateway, not a manager: it keeps no state, the marks and the decision of what is blocked are `apply`'s.
 4. **The exit codes**: a host key refused is 4, the precedence 5, 1, 4, a VM not created or without an address *blocked* while the others go on, a mark that cannot be written not fatal. (The precedence also applies to `deliver`.)
 5. **`destroy` and `status`**: the marked VMs that the configuration no longer names are listed apart and destroyed; the `known_hosts` line removed by the address the place still reports, otherwise printed for a manual removal.
 6. **The shared library**: the files above, the split between what is common and what an integration provides, the minimal shape of `--json`, no lock in the first version.
