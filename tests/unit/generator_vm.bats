@@ -405,7 +405,6 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 
 @test "--output-as is the folder of the generation itself, its name is the identifier" {
     two_vm_file f.json
-    mkdir out
     gen f.json "${PKG[@]}" --output-as out/prod-1
     [ "$status" -eq 0 ]
     [ -x out/prod-1/easy-cs-ai-1-install-engine.sh ]
@@ -441,7 +440,6 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 
 @test "--output-in and --output-as are exclusive (exit 2), and --output is gone" {
     two_vm_file f.json
-    mkdir out
     gen f.json "${PKG[@]}" --output-in out --output-as out/x
     [ "$status" -eq 2 ]
     [[ "$stderr" == *"exclusive"* ]]
