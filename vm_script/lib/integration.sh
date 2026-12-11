@@ -1,5 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # variables shared with the integrations
+# shellcheck disable=SC2016  # the jq programs are in single quotes on purpose
 # Common library of the integrations (`kvm`, `cloudstack`, ...), see docs/spec-integration-commands.md.
 # Sourced by the subcommand of an integration (layer 3: it creates VMs and hands the scripts of the
 # generation to `easy-cs-ai deliver`, which it runs as a command and never sources). Not run on its own.
@@ -193,7 +194,7 @@ _int_parse_args() {
     *) [[ -z "$INT_GENERATION_OPT" ]] || _int_fail "$EXIT_USAGE" "--generation is an option of plan and apply" ;;
     esac
     if [[ "$INT_VERB" != apply ]]; then
-        ((!INT_CREATE_ONLY)) && ((${#INT_ONLY[@]} == 0)) || _int_fail "$EXIT_USAGE" "--create-only and --only are options of apply"
+        if ((INT_CREATE_ONLY || ${#INT_ONLY[@]} > 0)); then _int_fail "$EXIT_USAGE" "--create-only and --only are options of apply"; fi
     fi
     if [[ "$INT_VERB" == plan ]]; then
         ((!INT_YES)) || _int_fail "$EXIT_USAGE" "--yes is an option of apply and destroy"
@@ -741,10 +742,10 @@ _int_run_phase() {
         _int_wanted "$vm" || continue
         [[ "$(_int_vm_get "$vm" .steps.create)" == "done" ]] || {
             # blocked, not failed again: the failure of the creation is already counted (exit 1)
-            if [[ "$(_int_vm_get "$vm" .steps.phase$phase)" == "to do" ]]; then _int_block "$vm" "phase$phase" "the VM does not exist (its creation failed or was not asked)"; fi
+            if [[ "$(_int_vm_get "$vm" .steps.phase"$phase")" == "to do" ]]; then _int_block "$vm" "phase$phase" "the VM does not exist (its creation failed or was not asked)"; fi
             continue
         }
-        [[ "$(_int_vm_get "$vm" .steps.phase$phase)" == "to do" ]] || continue
+        [[ "$(_int_vm_get "$vm" .steps.phase"$phase")" == "to do" ]] || continue
         if [[ -z "$(_int_vm_get "$vm" .address)" ]]; then
             log_info "waiting for the address of $vm"
             if ! _int_wait_address "$vm"; then

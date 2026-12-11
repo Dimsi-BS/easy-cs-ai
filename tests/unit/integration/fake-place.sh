@@ -47,7 +47,7 @@ fake_create() {
     [[ "${FAKE_FAIL_CREATE:-}" != "$vm" ]] || return 1
     mkdir -p "$(_fake_vm "$full")"
     printf 'running\n' >"$(_fake_vm "$full")/state"
-    printf '10.0.0.%s\n' "$(ls "$FAKE_PLACE/vms" | wc -l)" >"$(_fake_vm "$full")/address"
+    printf '10.0.0.%s\n' "$(find "$FAKE_PLACE/vms" -mindepth 1 -maxdepth 1 | wc -l)" >"$(_fake_vm "$full")/address"
     printf '%s\n' "$full"
 }
 
