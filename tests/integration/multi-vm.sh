@@ -98,11 +98,20 @@ healthy() { # <E|W> <number of components>
     out "$1" 'sudo easy-cs-ai --json status' | jq -e --argjson n "$2" 'length == $n and all(.[]; .healthy == true)' >/dev/null
 }
 
-login_code() { out "$1" "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3080/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"multivm@example.test\",\"password\":\"$PW\"}'"; }
+# (LibreChat answers 429 after 7 logins in 5 minutes: wait for the window, a refusal for that reason says nothing of the account)
+login_code() {
+    local c _
+    for _ in 1 2 3 4 5 6 7 8; do
+        c="$(out "$1" "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3080/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"multivm@example.test\",\"password\":\"$PW\"}'")"
+        [[ "$c" != 429 ]] && break
+        sleep 40
+    done
+    printf '%s' "$c"
+}
 register_code() { out "$1" "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3080/api/auth/register -H 'Content-Type: application/json' -d '{\"name\":\"Multi VM\",\"username\":\"multivm\",\"email\":\"multivm@example.test\",\"password\":\"$PW\",\"confirm_password\":\"$PW\"}'"; }
 
 # endpoints_of_librechat <E|W>: the names of the endpoints LibreChat lists for the test account
-endpoints_of_librechat() { out "$1" "TOK=\$(curl -s -X POST http://127.0.0.1:3080/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"multivm@example.test\",\"password\":\"$PW\"}' | jq -r .token); curl -s http://127.0.0.1:3080/api/endpoints -H \"Authorization: Bearer \$TOK\" | jq -r 'keys | join(\",\")'"; }
+endpoints_of_librechat() { out "$1" "TOK=; for _ in 1 2 3 4 5 6 7 8; do TOK=\$(curl -s -X POST http://127.0.0.1:3080/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"multivm@example.test\",\"password\":\"$PW\"}' | jq -r '.token // empty'); [ -n \"\$TOK\" ] && break; sleep 40; done; curl -s http://127.0.0.1:3080/api/endpoints -H \"Authorization: Bearer \$TOK\" | jq -r 'keys | join(\",\")'"; }
 
 wait_ready() { # <E|W>, LibreChat, up to 5 minutes
     local _

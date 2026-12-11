@@ -23,7 +23,13 @@ librechat_conversation() {
 api="http://127.0.0.1:$port/api"
 # the routes of /api/agents refuse a client that is not a browser (middleware uaParser: 'Illegal request')
 ua='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
-tok="$(printf '%s' "$login" | curl -s -X POST "$api/auth/login" -A "$ua" -H 'Content-Type: application/json' --data-binary @- | jq -r '.token // empty' 2>/dev/null)"
+# LibreChat answers 429 after 7 logins in 5 minutes (LOGIN_MAX), and every conversation of a scenario logs in: wait for the window
+tok=""
+for _ in 1 2 3 4 5 6 7 8; do
+    tok="$(printf '%s' "$login" | curl -s -X POST "$api/auth/login" -A "$ua" -H 'Content-Type: application/json' --data-binary @- | jq -r '.token // empty' 2>/dev/null)"
+    [[ -z "$tok" ]] || break
+    sleep 40
+done
 [[ -n "$tok" ]] || { echo 'the test account does not log in'; exit 0; }
 body="$(jq -nc --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg e "$endpoint" --arg m "$model" '{
     text: "Say hello in one short sentence.", sender: "User", isCreatedByUser: true, messageId: $id,
