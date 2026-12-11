@@ -832,6 +832,20 @@ link_setup() {
     [ "$(jq -r '.upstreams | length' "$STATE/components/nginx.json")" -eq 2 ]
 }
 
+@test "install then export-link a second time leaves the state of the component as it was, updated_at included" {
+    link_setup
+    nginx export-link --vm engine --links "$LINKS"
+    [ "$status" -eq 0 ]
+    before="$(cat "$STATE/components/nginx.json")"
+    sleep 1.1
+    # what the install script of an engine VM does again on a run with no change
+    nginx install --server-name ai.test
+    [ "$status" -eq 0 ]
+    nginx export-link --vm engine --links "$LINKS"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$STATE/components/nginx.json")" = "$before" ]
+}
+
 @test "export-link without --links gives every upstream and no links; a lone VM has link.json" {
     link_setup
     nginx export-link
