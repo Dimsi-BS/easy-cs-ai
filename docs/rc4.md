@@ -91,7 +91,7 @@ Written and unit-tested, never run on real VMs (see [TODO.md](../TODO.md)). Noth
 
 ### 5. Keep the documents true
 
-- [ ] The README status paragraph, the table of distributions and the roadmap say exactly what was run and what was not, after the runs above.
+- [ ] The [status page](status.md) (status paragraph and roadmap) and the table of [supported distributions](supported-distributions.md) say exactly what was run and what was not, after the runs above.
 - [ ] [TODO.md](../TODO.md) is updated in the same changes ([AGENTS.md](../AGENTS.md)): the lines on the several-VM scenario and on the follow-up scripts are removed once run, and what stays is stated as a limit.
 
 ## Exit criteria

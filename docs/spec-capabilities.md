@@ -241,4 +241,4 @@ A program that needs a secret known in advance (rare) asks the user and uses `en
 ## Open questions
 
 - **Large catalog.** `catalog --json` embeds every `describe`; if it grows too large for a model's context, add `catalog --json <type> [<name>]` to narrow it. Not needed with four components.
-- **Hardware detection on a GPU machine** is untested (the project has only run on CPU, see the [status](../README.md)); `host` reports what `nvidia-smi` / `lspci` give and `null` otherwise.
+- **Hardware detection on a GPU machine** is untested (the project has only run on CPU, see the [status](status.md)); `host` reports what `nvidia-smi` / `lspci` give and `null` otherwise.

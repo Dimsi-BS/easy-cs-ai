@@ -10,13 +10,13 @@ Several functions can be fulfilled by more than one open-source tool (inference 
 
 ## Decision
 
-For every function with several candidates, components are ranked. The rank is the **integration order**: rank 1 is the default shipped by the CLI and the first one implemented in the [roadmap](../README.md#roadmap); the next ranks are added only once the previous ones are done.
+For every function with several candidates, components are ranked. The rank is the **integration order**: rank 1 is the default shipped by the CLI and the first one implemented in the [roadmap](status.md#roadmap); the next ranks are added only once the previous ones are done.
 
 ### Rules
 
 1. **Eligibility**: the component must be open-source (OSI-approved licence) and free, see [search](../search/README.md). Others are *excluded*, not just ranked last. A chat interface must additionally be a **multi-user web server with authentication, hosted on the VM and reached through a browser**; desktop applications are excluded.
 2. **Ranking criteria**, in this order:
-   1. runs on a minimal Debian/Ubuntu VM, without a GPU when possible (project target, see [README](../README.md#requirements)). Docker is acceptable, provided the install script installs it itself;
+   1. runs on a minimal Debian/Ubuntu VM, without a GPU when possible (project target, see [supported distributions](supported-distributions.md)). Docker is acceptable, provided the install script installs it itself;
    2. install and configuration can be fully scripted without manual steps (zero-conf goal);
    3. no extra mandatory service (database, cache) beyond the component itself;
    4. exposes or consumes an OpenAI-compatible API, so a component of the same function can replace another by changing a base URL.
