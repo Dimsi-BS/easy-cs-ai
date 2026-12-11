@@ -14,7 +14,7 @@ An administrator can:
 2. **Maintain afterwards with commands**, by hand on each VM, with no script generated again: `status`, `add` and `remove` a model, change an option by installing again, link or unlink a chat interface (`add-endpoint`, `remove-endpoint`), `component … <action>`, `exec`, `uninstall` and `uninstall --purge`. When something changes (a new package, another address for the engine VM, a replaced VM), the **commands of easy-cs-ai make the change**: no procedure made of files edited by hand.
 3. **Trust it**: every claim of the documentation about this path has been run on real VMs, and running a script twice changes nothing.
 
-Two reference topologies: **one engine VM and one web VM**, and **the whole stack on one VM** (the easier case). Ubuntu 24.04, CPU only. The scenario of three VMs of `tests/integration/multi-vm.sh` is reduced to the first one.
+Two reference topologies: **one engine VM and one web VM**, and **the whole stack on one VM** (the easier case). Ubuntu 24.04, CPU only. The scenario of three VMs of `tests/integration/multi-vm.sh` is reduced to the first one: it runs on one engine VM and one web VM, and the commands typed by hand that the third VM covered (`add-endpoint`, `relink --endpoint`) go to a second endpoint of the same web VM (written, not run on a VM).
 
 ## In scope
 
