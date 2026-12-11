@@ -895,8 +895,14 @@ do_add_endpoint() {
         drop_file "$(endpoint_ca_file "$old")"
     fi
     new="$(current_endpoints | jq -c --arg n "$name" --arg r "$old" --arg u "$url" --arg m "$model" --argjson k "$([[ -n "$key" ]] && printf true || printf false)" --argjson c "$([[ -n "$ca" ]] && printf true || printf false)" --arg by "$by" '
-        (map(select(.name != $n and .name != $r))) + [{ name: $n, url: $u } + (if $m != "" then { model: $m } else {} end)
-            + (if $k then { key: true } else {} end) + (if $c then { ca: true } else {} end) + (if $by != "" then { created_by: $by } else {} end)]')"
+        ({ name: $n, url: $u } + (if $m != "" then { model: $m } else {} end)
+            + (if $k then { key: true } else {} end) + (if $c then { ca: true } else {} end) + (if $by != "" then { created_by: $by } else {} end)) as $e
+        # the endpoint keeps its place (or takes the place of the one it replaces): moving it to the end changed the order
+        # of the file and of the bundle at each call, so that the same call again recreated the api container
+        | (map(.name) | index($n)) as $i | (map(.name) | index($r)) as $j
+        | if $i != null then (to_entries | map(if .key == $i then $e else .value end) | map(select(.name != $r or .name == $n)))
+          elif $j != null and $r != "" then (to_entries | map(if .key == $j then $e else .value end))
+          else . + [$e] end')"
     rebuild_bundle "$new"
     apply_endpoints "$new"
     write_endpoints_state "$new"
