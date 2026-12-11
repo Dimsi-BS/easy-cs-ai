@@ -14,7 +14,7 @@ An administrator can:
 2. **Maintain afterwards with commands**, by hand on each VM, with no script generated again: `status`, `add` and `remove` a model, change an option by installing again, link or unlink a chat interface (`add-endpoint`, `remove-endpoint`), `component … <action>`, `exec`, `uninstall` and `uninstall --purge`. When something changes (a new package, another address for the engine VM, a replaced VM), the **commands of easy-cs-ai make the change**: no procedure made of files edited by hand.
 3. **Trust it**: every claim of the documentation about this path has been run on real VMs, and running a script twice changes nothing.
 
-Two reference topologies: **one engine VM and one web VM**, and **the whole stack on one VM** (the easier case). Ubuntu 24.04, CPU only. The scenario of three VMs of `tests/integration/multi-vm.sh` is reduced to the first one.
+Two reference topologies: **one engine VM and one web VM**, and **the whole stack on one VM** (the easier case). Ubuntu 24.04, CPU only. The scenario of three VMs of `tests/integration/multi-vm.sh` is reduced to the first one: it runs on one engine VM and one web VM, and the commands typed by hand that the third VM covered (`add-endpoint`, `relink --endpoint`) go to a second endpoint of the same web VM (written, not run on a VM).
 
 ## In scope
 
@@ -48,7 +48,7 @@ Kept for later, and stated as such in the README:
 | Address of the engine VM | The administrator passes the address to use at the moment of the link (`--host` of the link script): they control their network. Tested on a network where no DNS knows the engine VM. |
 | List of the models of a link | The scripts always pass `--model`. `add-endpoint` typed by hand without `--model` stays as it is (LibreChat asks the engine at its start); it is documented as a known behaviour. |
 | Link file | Written on the engine VM at `/var/lib/easy-cs-ai/link-<vm>.json`, root, `0600`, last (its presence says that phase 1 is finished), rewritten at each run, removed by `uninstall`. The copy on the web VM **is removed by the link script when it ends**, unless the administrator asks to keep it; the key lives on in its own secret file (`/etc/easy-cs-ai/secrets/`, `0600`). |
-| Conversation through LibreChat | Checked in the scenario, through the API (an account of test, the chat route of LibreChat, a reply from the engine), no browser. |
+| Conversation through LibreChat | Checked in the scenario, through the API (an account of test, the chat route of LibreChat, a reply from the engine), no browser. **Written, not run on a VM**: `multi-vm.sh` follows the routes of LibreChat 0.8.7 (`POST /api/agents/chat/<endpoint>`, the SSE stream of the generation, the conversation read back), see [the tests](../tests/integration/README.md#the-conversation-through-librechat). |
 | Merge order | Any, #22 may come first. |
 
 ## Specifications to write first
