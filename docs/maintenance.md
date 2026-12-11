@@ -50,7 +50,7 @@ easy-cs-ai remove --all
 
 - **State left:** the model is unlinked from the chat interface and the proxy **of this VM**, then deleted from the engine with its files. The proxy, the chat interface and the engine stay. There is no rollback (the model would have to be downloaded again): a failure stops at its step and running `remove` again resumes.
 - An endpoint of **another VM** that shows this model is not reachable from here and stays: see [the link between VMs](#link-and-unlink-a-chat-interface). When the **link file of this VM** (`/var/lib/easy-cs-ai/link-<vm>.json`) names the model, `remove` prints before it removes a `WARN` that names each endpoint to take care of on the other VMs (it does not stop and does not ask: the exit code is unchanged; with `--json` it is a `warnings` entry `model_linked_elsewhere` of the result document). The file may be stale (written before a link was configured): the warning says what the file knows.
-- **Test:** bats (`cli_models.bats`, the warning included).
+- **Test:** bats (`cli_models.bats`, the warning included), scenario (`lifecycle.sh` step 5c: the model gone from LibreChat, the proxy and the engine, the rest still answering; written, **not run on a VM**).
 
 ## Change the options of a component
 
@@ -66,7 +66,7 @@ easy-cs-ai install proxy nginx --server-name ai.example.org --keep-options
 
 - **State left:** the configuration and the unit are rendered again, the service restarts when something changed, and the state records the new options. The models, the endpoints and the secrets are kept; a run with nothing changed changes nothing. The options of each component are the ones of `easy-cs-ai component <type> <name> --help`.
 - A new `--server-name` makes the proxy issue a certificate again: the VMs that link to it must link again (see below).
-- **Test:** bats (`ollama.bats`, `librechat.bats`, `nginx.bats`, `vllm.bats`, `llmfit.bats`: a new option is applied, the others go back to their default with a warning, `--keep-options` keeps them, an option given or in the environment wins, the models, endpoints and secrets are kept), scenario (`lifecycle.sh`, step 4, for LibreChat; it does not use `--keep-options` yet). **Not tested:** the restart of the services on a VM after a change of the port or the bind of Ollama.
+- **Test:** bats (`ollama.bats`, `librechat.bats`, `nginx.bats`, `vllm.bats`, `llmfit.bats`: a new option is applied, the others go back to their default with a warning, `--keep-options` keeps them, an option given or in the environment wins, the models, endpoints and secrets are kept), scenario (`lifecycle.sh` step 4: LibreChat moved off its default ports, the warning of `--dry-run` without the flag, then `--keep-options` keeps the ports; step 5b: a new port and bind of Ollama, the service restarted, the proxy and LibreChat expected to follow; both written, **not run on a VM**). **Gap found reading the code:** after a new port of Ollama, the upstream of the proxy and the endpoint of LibreChat keep the URL `add` gave them, so the models stop answering through both; step 5b fails on them until it is decided ([TODO](../TODO.md#maintenance-by-hand-gaps)).
 
 ## Rotate the API key
 
@@ -199,8 +199,8 @@ The gaps are listed, each with what blocks it, in [TODO.md](../TODO.md#maintenan
 | ---- | ---- | -------- | ----------- |
 | See what runs | yes | `lifecycle.sh` | no |
 | Add a model | yes | `lifecycle.sh` (default model) | no |
-| Remove a model | yes | no | no |
-| Change the options | yes | `lifecycle.sh` (LibreChat) | no |
+| Remove a model | yes | `lifecycle.sh` step 5c (written, not run) | no |
+| Change the options | yes | `lifecycle.sh` step 4 (LibreChat, `--keep-options`) and step 5b (the port and the bind of Ollama), written, not run | no |
 | Rotate the API key | yes | `multi-vm.sh` step 6 (written, not run) | no |
 | Link, unlink | yes | `multi-vm.sh` | no |
 | Close the registration | yes | `lifecycle.sh` | no |
