@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)); the changes of the pull request #69 are proposals still to be approved point by point. Nothing of this is written. It holds what the **CloudStack integration through its API** (`easy-cs-ai cloudstack`) and the **KVM integration** (`easy-cs-ai kvm`) have in common, taken from their two specifications, where it was written twice. Each of them keeps what only it does and points here for the rest. The delivery of the scripts is [spec: deliver](spec-deliver.md). The work of this subject is done on the branch `kvm-cloudstack-common`.
+**Status:** accepted (developer, 2026-12-11), specification only: the code can be written ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It holds what the **CloudStack integration through its API** (`easy-cs-ai cloudstack`) and the **KVM integration** (`easy-cs-ai kvm`) have in common, taken from their two specifications, where it was written twice. Each of them keeps what only it does and points here for the rest. The delivery of the scripts is [spec: deliver](spec-deliver.md). The work of this subject is done on the branch `kvm-cloudstack-common`.
 
 ## Purpose
 
@@ -129,7 +129,7 @@ Common to every integration, with a **fake of the place** (a local HTTP server a
 
 ## Decisions
 
-Settled with the developer on 2026-12-05, and the specification as a whole still waiting for approval (proposed changes, not yet approved: the [generation](#the-generation) and `--generation`, [what `apply` asks of `deliver`](#what-apply-asks-of-deliver), the fingerprint and `ssh_port` in the target, the precedence of the exit codes, `destroy` and the VMs outside the configuration, the shape of the library):
+Settled with the developer on 2026-12-05, and the specification as a whole accepted on 2026-12-11, after a review of it with `spec-deliver.md`: the [generation](#the-generation) (`--output-in` and `--output-as` on `script` only, `--generation` to apply one), [what `apply` asks of `deliver`](#what-apply-asks-of-deliver), the fingerprint and `ssh_port` in the target, the exit codes, `destroy` and the VMs outside the configuration, the library and `deliver` as a layer under the integrations:
 
 1. **One library for the common part, and `deliver` as a small layer under the integrations.** The package has one library for the target file (the table above) and the plan, apply and marks loop; each integration brings only its own functions for the place (check and resolve, find, create, address, destroy). The two commands do not copy each other's code. Its shape, in bash like the rest ([scripting decision](decision-scripting-language.md)). **It belongs to layer 3, not to layer 1**: the integrations create VMs and deliver the scripts of the VM script layer, they install no component, and "install script" stays the word of layer 1 (`install_scripts/`).
    - **The library** (sourced by the subcommands, which belong to the layer 2 CLI and hand over to layer 3, as `script` does): `vm_script/lib/integration.sh` (common) and one file per integration (`integration-kvm.sh`, `integration-cloudstack.sh`).
@@ -143,11 +143,4 @@ Settled with the developer on 2026-12-05, and the specification as a whole still
 
 ## Open questions
 
-The changes proposed in the pull request #69 that the developer has not answered yet (2026-12-11); the status stays `proposed` until they are:
-
-1. ~~The options for the generation~~: settled on 2026-12-11, see [the generation](#the-generation).
-2. ~~The target file~~: settled on 2026-12-11, see [the target file](#the-target-file).
-3. ~~`apply` calls `deliver` per phase~~: settled on 2026-12-11, see [what `apply` asks of `deliver`](#what-apply-asks-of-deliver). `deliver` is a gateway, not a manager: it keeps no state, the marks and the decision of what is blocked are `apply`'s.
-4. ~~The exit codes~~: settled on 2026-12-11, see [exit codes](#exit-codes) (a host key refused is 4; the code of a run with several problems is that of the most serious one, kept loose on purpose).
-5. ~~`destroy` and `status`~~: settled on 2026-12-11, see [`destroy`](#commands) (marked VMs that the configuration no longer names are listed apart and destroyed; the `known_hosts` line that cannot be found is printed as a warning).
-6. **The shared library**: the files above, the split between what is common and what an integration provides, the minimal shape of `--json`, no lock in the first version.
+None for now. The points of the review of 2026-12-11 (the options of the generation, the target file, `apply` and `deliver`, the exit codes, `destroy` and `status`, the library) were all settled with the developer and are written above.
