@@ -183,15 +183,25 @@ easy-cs-ai uninstall --all --purge
 
 ## Replace the engine VM
 
-**Not a documented sequence yet.** What the commands give today:
+The new engine VM takes the place of the old one **under the same name** (the name of the VM in the configuration, so the same install script). The web VMs are pointed to it by [`relink`](#link-again-after-a-change-of-the-engine-vm), **with no new generation, no bundle and no script** ([spec: maintenance commands](spec-maintenance-commands.md#the-tasks-it-closes)):
 
-| Step | Command | Exists |
-| ---- | ------- | ------ |
-| Install the new engine VM | its install script, or `apply` | yes |
-| Get its key and its certificate | `component proxy nginx show-key` and `show-certificate`; the link file written by its install script holds both | `show-certificate` prints the certificate; the link file is the one of a **generation** |
-| Link a web VM to it again | the link script (`run-phase link`) refuses a link file of another generation; `add-endpoint` by hand needs the key and the certificate as two files | **gap** |
+```powershell
+# 1. on the new engine VM: the install script of the VM it replaces, from the folder of the last generation
+sudo ./easy-cs-ai-1-install-engine1.sh
+# 2. copy /var/lib/easy-cs-ai/link-engine1.json of the new engine VM to each web VM (your own means: it holds the API key), then:
+# 3. as root on each web VM
+easy-cs-ai relink /root/link-engine1.json
+easy-cs-ai relink /root/link-engine1.json --host engine1=10.0.0.6      # the address of the new VM, when none of its names answers
+# 4. delete the old engine VM (your hypervisor or your cloud: easy-cs-ai deletes no VM)
+```
 
-The gaps are listed, each with what blocks it, in [TODO.md](../TODO.md#maintenance-by-hand-gaps), and **specified** (proposed, awaiting approval) in [spec: maintenance commands](spec-maintenance-commands.md), which gives the sequences of [replacing an engine VM](spec-maintenance-commands.md#the-tasks-it-closes). No sequence is given here before the commands exist and have been run: rc4 asks that the commands make the change, not a procedure made of edited files ([decisions](rc4.md#decisions-of-the-review)). **Not tested.**
+- **State left:** the new engine VM runs the components and the models of the configuration, with a key and a certificate of its own, in a new link file `/var/lib/easy-cs-ai/link-<vm>.json` (0600) that keeps the `generation` of the folder. On each web VM, every endpoint named by a link of the file **and already present** points to the new VM with its key and its certificate (`endpoint <name>: updated (<url>)`), the API container of LibreChat is recreated (once per endpoint that changed), and the copy of the link file is removed. The accounts, the conversations and the other endpoints are untouched; no script is generated again.
+- **The order.** Until `relink`, a web VM holds the key and the certificate of the old VM, which the new one refuses: while the old VM still answers at its address, the web VMs keep using it, so it is deleted last. When the new VM takes the address of the old one (or the name the web VMs resolve), the old one goes first, and the models of the web VMs do not answer from its deletion until `relink`.
+- **Step 1 is the install script, not `apply` alone.** The install script runs `apply` on the slice of the VM, then writes the link file (`export-link` with the VM, the generation and the links of its bundle). `apply` writes no link file, and `export-link --refresh` rewrites one that exists but creates none (exit 4, `no link file at <path>: it is written by the install script of this VM (easy-cs-ai-1-install-<vm>.sh); …`): after `apply` alone, `relink` has no file to read.
+- **The copy** must be of mode 0600 on the web VM (`relink` refuses a file readable by others: exit 2 and the `chmod 600`).
+- **The host** is the rule of `relink`: the `server_name` of the file, else the first name or address its certificate covers that answers on the HTTPS port; `--host <engine-vm>=<address>` gives it (`<engine-vm>` is the `vm` of the file, the address one that the certificate covers: a self-signed certificate covers the addresses of the machine). The web VMs must reach the new VM on the HTTPS port of its proxy, as they reached the old one (firewall, security group: the `allow-network` step that `script` prints).
+- **Everything else is the one of [`relink`](#link-again-after-a-change-of-the-engine-vm):** an endpoint added by hand under a name the file does not know is named with `--endpoint <name>=<model>`; an endpoint of the file that is not on the web VM is reported, not created (exit 4, the file kept); `--dry-run` prints the plan. An engine VM under **another** name is a change of configuration: a new generation, and its link script with `--prune`.
+- **Test:** bats (`cli_phase.bats`: the install script writes the link file with the VM, the generation and the links; `cli_relink.bats`: an endpoint repointed with its URL, key and certificate, the host rule and `--host`, `--endpoint`, the copy removed). Scenario: `multi-vm.sh` step 7, `replace` (the engine VM destroyed and installed again from the same script, a new key and a new certificate in a link file of the same generation, the old key and certificate refused, `relink` on both web VMs, one of them with `--endpoint`, the account still logging in, a message answered by the new engine VM from the API container of LibreChat, no script generated again): written, **not run on a VM**.
 
 ## Where each task is covered
 
