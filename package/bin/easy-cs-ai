@@ -2,7 +2,7 @@
 # easy-cs-ai: dispatcher over the layer 1 install scripts, see docs/spec-cli.md.
 # Implemented: help, version, status, install, uninstall, add, remove (in
 # lib/cli-models.sh), apply (lib/cli-apply.sh), component (contract actions of a
-# component, and the lists), exec (native tool commands), config new, config edit and script (hand over to
+# component, and the lists), exec (native tool commands), config new, config edit, script and deliver (hand over to
 # vm_script/).
 set -euo pipefail
 
@@ -123,6 +123,7 @@ print_tree() {
     tree_row 1 "$V" "$T" 'validate <file|-> [--target] [--vm <n>]' 'check a file, show its plan'
     tree_row 1 "$V" "$L" 'schema' 'the format, as a JSON Schema'
     tree_row 0 '' "$T" 'script <file> [--output <path>] [package options]' 'VM post-install scripts from a file'
+    tree_row 0 '' "$T" 'deliver <file> --hosts <file> [--generation <dir>] [--phase 1|2]' 'run the scripts on existing VMs by SSH'
     tree_row 0 '' "$T" 'run-phase <install|link> <bundle> [link-file...]' 'used by the generated scripts'
     tree_row 0 '' "$T" 'relink <link-file>... [--host <vm>=<host>]' 'repoint a web VM to an engine VM again'
     tree_row 0 '' "$T" 'component' 'the types and their components'
@@ -652,7 +653,7 @@ hand_over() {
         [[ -f "$dir/$program" ]] && generator="$dir/$program" && break
     done
     [[ -n "$generator" ]] || fail "$EXIT_ERROR" "the generator is not installed (vm_script/$program not found)"
-    export EASY_CS_AI_HOME="$HOME_DIR" EASY_CS_AI_CLI_VERSION="$CLI_VERSION"
+    export EASY_CS_AI_HOME="$HOME_DIR" EASY_CS_AI_CLI_VERSION="$CLI_VERSION" EASY_CS_AI_CLI="$CLI_SELF"
     local flags=()
     ((DRY)) && flags+=(--dry-run)
     ((_OPT_JSON)) && flags+=(--json)
@@ -693,7 +694,7 @@ main() {
     local command="$1" a rest=()
     shift
     case "$command" in
-    status | add | remove | apply | config | script | catalog | host | guide | run-phase | relink)
+    status | add | remove | apply | config | script | deliver | catalog | host | guide | run-phase | relink)
         # the general options are also accepted after these commands
         for a in "$@"; do
             case "$a" in
@@ -735,6 +736,7 @@ main() {
     run-phase) changing run-phase cmd_run_phase "$@" ;;
     relink) changing relink cmd_relink "$@" ;;
     script) hand_over script.sh "$@" ;;
+    deliver) hand_over lib/deliver.sh "$@" ;;
     catalog) cmd_catalog "$@" ;;
     host) cmd_host "$@" ;;
     config)
