@@ -76,31 +76,15 @@ Required on any of them: systemd as init, `x86_64` or `aarch64`, root, internet.
 
 ## Architecture
 
-How the layers and components fit together:
+Three layers, each wrapping the previous one and usable on its own:
 
-```mermaid
-graph TD
-    subgraph L3["Layer 3: VM Post-install"]
-        VM["VM Post-install Script"] --> PKG
-    end
-    subgraph L2["Layer 2: Package / CLI"]
-        PKG["easy-cs-ai CLI\n(tarball / deb / rpm)"] --> IS
-        PKG --> Extra["Extra commands:\nstatus / install / add model / apply / config new / config edit / script"]
-        Extra -.script.-> VM
-    end
-    subgraph L1["Layer 1: Install Scripts"]
-        IS["Install Scripts"]
-        IS --> Engine
-        IS --> Provisioning
-        IS --> Proxy
-        IS --> Chat
-    end
-    Engine["Inference Engine\n(e.g. Ollama, vLLM)"] --> Proxy
-    Proxy["Reverse Proxy: HTTPS + API Key\n(e.g. nginx)"] --> Chat["Chat Interface\n(e.g. LibreChat)"]
-    Provisioning["Model Provisioning\n(e.g. llmfit)"] --> Engine
-```
+1. **[Install scripts](install_scripts/README.md)**: one script per component, to install and configure it in one go, with no CLI needed (a single server).
+2. **[Package / CLI](package/README.md)**: the `easy-cs-ai` command (tarball, `.deb`, `.rpm`) that chains the scripts, mirrors each component's commands and applies a [configuration file](docs/spec-config.md).
+3. **[VM post-install script](vm_script/README.md)**: a generator that writes one small script per VM from that configuration (a fleet of VMs, a stack spread over several of them).
 
-Each layer wraps the previous one and can be used on its own: install scripts alone for a single server, the package/CLI for a self-contained bundle, or the VM post-install layer for provisioning fleets of VMs.
+**Principle: installing needs no `easy-cs-ai` command typed on a VM.** A person runs a script the generator wrote, or nothing when the cloud runs it as user-data.
+
+On top, specified and not implemented: commands that create the VMs and deliver the scripts (`kvm`, `cloudstack`, `deliver`) and a page in the Apache CloudStack UI. The diagrams, the machine and the VMs it draws, the files passed between the parts and the details of each layer (the commands, the generated scripts, CloudStack) are in **[docs/architecture](docs/architecture.md)**.
 
 ## Project Layout
 
@@ -137,49 +121,6 @@ In integration order, see [docs/decision-integration-order](docs/decision-integr
 
 1. LibreChat
 2. AnythingLLM
-
-## Layers
-
-The project is organized by layers of increasing complexity. The previous layer is wrapped by the next one. Each layer can be used without the next ones.
-
-### Install Scripts
-
-Each component has an install script with some parameters to install and configure the component in one go. The scripts work on their own, without the CLI. There is no generator at this layer: chaining components and fixing their parameters is the job of the [configuration file](docs/spec-config.md) and `easy-cs-ai apply` (layer 2), see [docs/decision-vm-generator](docs/decision-vm-generator.md).
-
-### Package / CLI
-
-The `easy-cs-ai` CLI wraps everything in one package (tarball, `.deb` or `.rpm`). Each install-and-configure script is reachable from the CLI commands and each component's commands are mirrored by the CLI (`component`). It also includes the HTTPS and API Key wrapping.
-
-Extra commands :
-
-- `status`, listing what is currently installed and running
-- `install`, installing a new component
-- `uninstall`, removing a component (`uninstall --all` removes everything; `--purge` deletes the data too)
-- `remove`, the reverse of `add`: unwiring a model and removing it from its inference engine
-- `component`, the commands of one component, mirrored from its install script (`component engine ollama list-models`, `component proxy nginx show-key`); `component` alone lists the components of every type
-- `exec`, the component's own program (`ollama`, `nginx`, `docker compose`…) run against the instance easy-cs-ai installed, with the variables and the Compose file of the installation (`exec engine ollama ps`): an expert command, outside the state and the journal
-- `add`, adding a new model in an inference engine, wrapping it with the reverse proxy if needed and adding it to the chat interface website
-- `apply`, interpreting a [configuration file](docs/spec-config.md) (components, options, models) to make the machine match it
-- `config new` and `config edit <file>`, the interactive sessions that create and edit the configuration file; `script <file>`, which generates the layer 3 (VM post-install) scripts from it, with no prompt
-- `catalog`, `host`, `config schema`, `config validate` and `guide`, read-only commands that let an AI agent (or any program) discover what can be installed, what the machine is, what a configuration must look like and whether one is valid; with `--json`, one JSON document on stdout
-
-See [docs/cli-commands](docs/cli-commands.md) for the full command reference and [docs/decision-packaging](docs/decision-packaging.md) for the packaging choices.
-
-### Post-install script for VMs
-
-A generator, run interactively by an administrator, produces the VM post-install script (one per VM when the stack is spread over several VMs; the generator also creates and edits the configuration, see [docs/spec-multi-vm](docs/spec-multi-vm.md)). The generated script is small and self-contained: it downloads the package from a pinned source (version and checksum fixed in the script, a mirror URL for restricted networks), embeds the configuration and hands it to `easy-cs-ai apply`. The package is downloaded rather than embedded because VM user-data is size-limited, see [docs/decision-vm-generator](docs/decision-vm-generator.md).
-
-**Principle: installing needs no `easy-cs-ai` command typed on a VM** (the scripts are written, see the [roadmap](#roadmap) for what is left). To install, a person runs a script the generator wrote, or nothing when the cloud runs it as user-data. The commands stay available to a human, for the use of the stack and for an installation by hand. Besides the post-install script, the generator writes the scripts of the steps that follow when there are any, for instance the *link script* of a web VM that shows the models of an engine VM, fed by a file that the engine VM writes (its URL, API key and certificate: nothing secret is ever generated). See [docs/spec-multi-vm](docs/spec-multi-vm.md#follow-up-scripts).
-
-### Apache CloudStack integration
-
-Specified, not implemented: see [docs/spec-cloudstack](docs/spec-cloudstack.md). A new section of the CloudStack UI, to be contributed to [apache/cloudstack](https://github.com/apache/cloudstack) (not an iframe plugin), gives the features of the project from inside Apache CloudStack, for a local AI spread over several VMs (for instance a `web` VM and an `engine` VM):
-
-1. **Define a topology**: the VMs, what each one holds (components, options, models checked and sized with llmfit) and which VM reaches which engine. It is the same [configuration file](docs/spec-config.md) and the same [journey](docs/spec-journey.md) as the CLI, so a topology can be downloaded and run from a terminal, and a file loaded into the page.
-2. **Create the resources**: after a list of what will be created, the VMs (each one provisioned at first boot by its generated [post-install script](docs/spec-vm-generator.md)), their disks, network rules and tags. Only resources the page tagged are ever changed or destroyed.
-3. **Monitor what matters for a local AI**: whether each VM, engine and chat interface is up, which models are served, whether they are being used (in use, idle, never used; requests, errors, latency), whether the link between VMs of a model is still to do, and whether a VM is big enough for its models. The VMs themselves stay visible in the other CloudStack pages.
-
-There is no server to install: the core of the logic is written once in Rust, built for Linux (the CLI) and for WebAssembly (the page), and what has to be stored (a group of VMs and its configuration) is stored in CloudStack. The VMs are read through a read-only status document that the reverse proxy publishes (a proposed addition).
 
 ## Roadmap
 

@@ -6,6 +6,7 @@ This directory contains design decisions and write-ups about the project, comple
 
 ## Contents
 
+- [Architecture](architecture.md) — the layers and how they call one another, one machine, several VMs and their link, the integrations that create VMs (`deliver`, `kvm`, `cloudstack`) and the CloudStack page, the files passed between the parts (proposed)
 - [Release candidate 4](rc4.md) — what is stabilized for a local AI on several VMs (first install by scripts, maintenance by hand), the work left and the exit criteria (proposed)
 - [Maintenance by hand](maintenance.md) — task by task, the command and the state it leaves: see what runs, models, options, API key, link, registration, update (to specify), remove, wipe; what is tested and run (proposed, rc4)
 - [Spec: the commands of maintenance that are missing](spec-maintenance-commands.md) — `show-certificate`, `rotate-key`, `export-link --refresh`, `relink` (accepted; moving a model is out of rc4; `show-certificate`, `rotate-key`, `export-link --refresh` and `relink` implemented)
