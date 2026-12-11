@@ -122,7 +122,7 @@ print_tree() {
     tree_row 1 "$V" "$T" 'edit <file>' 'change a configuration (session)'
     tree_row 1 "$V" "$T" 'validate <file|-> [--target] [--vm <n>]' 'check a file, show its plan'
     tree_row 1 "$V" "$L" 'schema' 'the format, as a JSON Schema'
-    tree_row 0 '' "$T" 'script <file> [--output <path>] [package options]' 'VM post-install scripts from a file'
+    tree_row 0 '' "$T" 'script <file> [--output-in <dir> | --output-as <dir>] [package options]' 'VM post-install scripts from a file'
     tree_row 0 '' "$T" 'run-phase <install|link> <bundle> [link-file...]' 'used by the generated scripts'
     tree_row 0 '' "$T" 'relink <link-file>... [--host <vm>=<host>]' 'repoint a web VM to an engine VM again'
     tree_row 0 '' "$T" 'component' 'the types and their components'

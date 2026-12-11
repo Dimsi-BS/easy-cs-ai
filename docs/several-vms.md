@@ -20,10 +20,10 @@ The session asks, for each VM, its **role** (`engine`, `web`, or `custom`) and i
 
 ```bash
 mkdir -p scripts
-easy-cs-ai script my-stack.json --output ./scripts
+easy-cs-ai script my-stack.json --output-in ./scripts
 ```
 
-It never prompts. It writes **one new folder** `easy-cs-ai-<date-time>` in `./scripts` (`--output` must be an existing folder) (all or nothing, an older folder is never touched) and prints the scripts and the steps left to do. For the engine VM `gpu` and the web VM `web`:
+It never prompts. It writes **one new folder** `easy-cs-ai-<date-time>` in `./scripts` (`--output-in` must be an existing folder) (all or nothing, an older folder is never touched) and prints the scripts and the steps left to do. For the engine VM `gpu` and the web VM `web`:
 
 ```text
 easy-cs-ai-20261204-103000/

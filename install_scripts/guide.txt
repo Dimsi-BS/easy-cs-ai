@@ -57,7 +57,7 @@ Procedure
  6. Show the user the "plan" and EVERY entry of "warnings" (open registration,
     ...) and get a yes before going further.
  7. Produce, as the user chose:
-      - VM scripts: easy-cs-ai script FILE [--output DIR] [--package-version V]
+      - VM scripts: easy-cs-ai script FILE [--output-in DIR | --output-as DIR] [--package-version V]
         writes ONE NEW FOLDER easy-cs-ai-<date-time> in DIR ("scripts": phase,
         kind, vm, path). The user reviews them and runs the install script of
         each VM (phase 1) as root. "next_steps" lists, in order, what is left
