@@ -21,27 +21,29 @@ librechat_conversation() {
         printf 'login=%q\n' "$(printf '%s' "$password" | jq -Rsc --arg e "$email" '{email: $e, password: .}')"
         cat <<'SH'
 api="http://127.0.0.1:$port/api"
-tok="$(printf '%s' "$login" | curl -s -X POST "$api/auth/login" -H 'Content-Type: application/json' --data-binary @- | jq -r '.token // empty' 2>/dev/null)"
+# the routes of /api/agents refuse a client that is not a browser (middleware uaParser: 'Illegal request')
+ua='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+tok="$(printf '%s' "$login" | curl -s -X POST "$api/auth/login" -A "$ua" -H 'Content-Type: application/json' --data-binary @- | jq -r '.token // empty' 2>/dev/null)"
 [[ -n "$tok" ]] || { echo 'the test account does not log in'; exit 0; }
 body="$(jq -nc --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg e "$endpoint" --arg m "$model" '{
     text: "Say hello in one short sentence.", sender: "User", isCreatedByUser: true, messageId: $id,
     parentMessageId: "00000000-0000-0000-0000-000000000000", conversationId: null,
     endpoint: $e, endpointType: "custom", model: $m }')"
-started="$(curl -s -X POST "$api/agents/chat/$endpoint" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d "$body")"
+started="$(curl -s -X POST "$api/agents/chat/$endpoint" -A "$ua" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d "$body")"
 stream_id="$(jq -r '.streamId // empty' <<<"$started" 2>/dev/null)"
 convo="$(jq -r '.conversationId // empty' <<<"$started" 2>/dev/null)"
 if [[ -z "$stream_id" || -z "$convo" ]]; then
     echo "the chat route started no generation: $(tr -s '\n' ' ' <<<"$started" | head -c 200)"
     exit 0
 fi
-stream="$(curl -sN --max-time 300 "$api/agents/chat/stream/$stream_id" -H "Authorization: Bearer $tok")"
+stream="$(curl -sN --max-time 300 "$api/agents/chat/stream/$stream_id" -A "$ua" -H "Authorization: Bearer $tok")"
 case "$stream" in
 *'"final":true'*) how='final event' ;;
 *'event: error'*) how="error event: $(grep -m1 '^data:' <<<"$stream" | head -c 200)" ;;
 *'Stream not found'*) how='over before the stream was followed' ;;
 *) how='no final event within 300 s' ;;
 esac
-curl -s "$api/messages/$convo" -H "Authorization: Bearer $tok" | jq -r --arg how "$how" '
+curl -s "$api/messages/$convo" -A "$ua" -H "Authorization: Bearer $tok" | jq -r --arg how "$how" '
     def text_of: ([.content[]? | select(.type == "text") | .text | if type == "object" then .value else . end | strings] | join("")) + ((.text // "") | strings);
     if type != "array" then "the conversation cannot be read (\($how))"
     else [.[] | select(.isCreatedByUser == false)] as $r

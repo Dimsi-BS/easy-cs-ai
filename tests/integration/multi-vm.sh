@@ -364,10 +364,12 @@ OLLAMA_BEFORE="$(out E 'sudo jq -r .version /var/lib/easy-cs-ai/components/ollam
 kept_of() { out "$1" 'sudo sh -c "cd /etc/easy-cs-ai/secrets && sha256sum * | sort"; sudo sha256sum /etc/easy-cs-ai/nginx/server.crt'; }
 declare -A KEPT_BEFORE=([E]="$(kept_of E)" [W]="$(kept_of W)")
 declare -A SNAP_BEFORE=([E]="$(snapshot E)" [W]="$(snapshot W)")
+out E 'sudo cp /var/lib/easy-cs-ai/components/nginx.json /tmp/nginx.before.json' >/dev/null
 
 step "   without --upgrade: the new package is installed, no component moves, nothing is restarted"
 # the generation is made once (E, which builds), the web VM runs its script
 run_update
+printf '  note  what changed in the nginx state of the engine VM:\n%s\n' "$(out E 'sudo diff /tmp/nginx.before.json /var/lib/easy-cs-ai/components/nginx.json | head -20')"
 for side in E W; do
     expect "$side: the installed package is the new one" "$NEWV" "$(out "$side" 'easy-cs-ai --version' | cut -d' ' -f1)"
     expect "$side: the state, the secrets, the certificate and the start times are the same" "${SNAP_BEFORE[$side]}" "$(snapshot "$side")"
@@ -427,10 +429,10 @@ done
 step "5. the two scripts again change nothing, and both endpoints survive"
 before_web="$(out W 'sudo sh -c "cd /etc/easy-cs-ai && sha256sum librechat/* secrets/librechat-endpoint-* | sort"')"
 before_engine="$(out E 'sudo sh -c "cd /etc/easy-cs-ai && find . -type f | sort | xargs sha256sum"')"
-second_engine="$(E run "$CONFIG" --vm engine)"
+second_engine="$(E run "$CONFIG" --vm engine --update "$NEWV" --reuse)"
 expect "the engine script exits 0" 0 "$?"
 check "it says the model is already added" grep -q 'already added' <<<"$second_engine"
-W run "$CONFIG" --vm web >/dev/null
+W run "$CONFIG" --vm web --update "$NEWV" --reuse >/dev/null
 expect "the web script exits 0" 0 "$?"
 check "the engine VM is still healthy" healthy E 3
 expect "the files of the engine VM are the same" "$before_engine" \
@@ -539,8 +541,8 @@ after_relink() {
 
 step "6. rotate: the key of the engine VM is rotated, the web VM is relinked, no script is generated again"
 GEN_SUM="$(generation_sum)"
-GENERATION="$(current_generation)"
 fetch_linkfile
+GENERATION="$(jq -r .generation "$LINKFILE")"
 derive_link_target
 OLD_KEY="$KEY"
 OLD_START="$(api_started)"
@@ -585,6 +587,7 @@ relink_on "${HOST_ARGS[@]}"
 expect "the second relink exits 0" 0 "$?"
 check "it says the endpoint is unchanged" grep -q unchanged <<<"$RELINK_OUT"
 expect "the api container was not recreated" "$START_RELINKED" "$(api_started)"
+printf '  note  api container: %s\n' "$(out W 'sudo docker inspect -f "restarts={{.RestartCount}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} started={{.State.StartedAt}}" easy-cs-ai-librechat-api-1')"
 rm -f "$LINKFILE"
 
 # ---- 7. replace: an engine VM replaced by another one, same name, same script ----
@@ -598,7 +601,7 @@ E destroy >/dev/null 2>&1
 E create
 E start
 # the install script of the last generation, as it is (the package of the update is the one it pins)
-E run "$CONFIG" --vm engine --reuse
+E run "$CONFIG" --vm engine --update "$NEWV" --reuse
 expect "the install script of the engine VM exits 0 on the new VM" 0 "$?"
 check "the new engine VM: llmfit, nginx and Ollama are healthy" healthy E 3
 expect "the model is on the new engine VM" "$MODEL" "$(out E 'sudo easy-cs-ai component engine ollama list-models' | jq -r '.[0].name')"
