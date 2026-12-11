@@ -382,7 +382,7 @@ cmd_destroy() {
 # $WORK/last-generation. A configuration that names several VMs gives one script per VM: --vm picks the
 # one of this VM. Returns the exit code of the script.
 cmd_run() {
-    local config="${1:-}" which="" name version dist script gen folder gw http_pid="" rc=0 end reuse=0 arg update="" upgrade=0 previous=0 src i
+    local config="${1:-}" which="" name version dist script gen folder gw http_pid="" rc=0 end reuse=0 arg update="" upgrade=0 previous=0 src i embedded
     shift || true
     while [[ $# -gt 0 ]]; do
         arg="$1"
@@ -487,6 +487,13 @@ cmd_run() {
         vm_ssh 'rm -rf /tmp/ecsai-package && mkdir -p /tmp/ecsai-package'
         copy_to_vm "$dist/easy-cs-ai-$version.tar.gz" "/tmp/ecsai-package/easy-cs-ai-$version.tar.gz"
     else
+        # --reuse sends the script of an earlier generation, whose URL was fixed when it was generated: if the
+        # network has another address now, the VM would download from the old one and fail with exit 5
+        if ((reuse)); then
+            embedded="$(sed -n "s/^PACKAGE_URL='\(.*\)'\$/\1/p" "$script" | head -1)"
+            [[ -z "$embedded" || "$embedded" == "$package_url" ]] ||
+                die "$script downloads the package from $embedded, but the network $NET is now at $gw (it was made again): run again without --reuse so that the scripts are generated for the new address (then the VMs of a scenario run the scripts of one generation again)"
+        fi
         (cd "$dist" && exec python3 -m http.server "$HTTP_PORT" --bind "$gw" >/dev/null 2>&1) &
         http_pid=$!
         # shellcheck disable=SC2064
