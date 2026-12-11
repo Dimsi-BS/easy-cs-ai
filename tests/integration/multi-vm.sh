@@ -278,7 +278,7 @@ derive_link_target() {
     LINK_URL="$URL"
     LINK_HOST=""
     if [[ "$(out W "getent hosts $HOST | wc -l")" == 0 ]]; then
-        ADDR="$(jq -r 'map(select(test("^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$") and . != "127.0.0.1"))[0]' <<<"$NAMES")"
+        ADDR="$(jq -r 'map(select(test("^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$") and . != "127.0.0.1"))[0]' <<<"$NAMES")"
         LINK_URL="${URL/\/\/$HOST/\/\/$ADDR}"
         LINK_HOST="$ADDR"
         printf '  note  %s is not known to the DNS of the network: the address %s, which the certificate covers, is used instead\n' "$HOST" "$ADDR"
@@ -288,7 +288,7 @@ derive_link_target
 check "the URL is a public one, not the loopback of the engine" test "$HOST" != 127.0.0.1 -a "$HOST" != localhost
 # shellcheck disable=SC2016 # a jq program
 check "the host of the URL is one of the names the certificate covers" jq -e --arg h "$HOST" 'index($h) != null' <<<"$NAMES"
-check "the certificate covers an address of the engine VM too" jq -e 'any(.[]; test("^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$") and . != "127.0.0.1")' <<<"$NAMES"
+check "the certificate covers an address of the engine VM too" jq -e 'any(.[]; test("^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$") and . != "127.0.0.1")' <<<"$NAMES"
 
 step "the web VM reaches the engine VM on its HTTPS port"
 put_engine_files
@@ -453,6 +453,9 @@ done
 # link file of the engine VM, copied by hand, and the folder of the last generation is the same before and after.
 
 # generation_sum: what the scripts of the last generation are (a new generation would change it)
+# current_generation: the name of the generation of the last scripts (step 5 generates scripts again, so the generation
+# that a link file names after it is no longer the one of step 1)
+current_generation() { sed -n "/<<'EASY_CS_AI_BUNDLE'/,/^EASY_CS_AI_BUNDLE\$/p" "$WORK/last-generation/easy-cs-ai-1-install-engine.sh" | sed '1d;$d' | jq -r .generation; }
 generation_sum() { (cd "$WORK/last-generation" && find . -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1); }
 
 # set_host_args: --host for relink, when no name of the engine VM answers (the address of derive_link_target)
@@ -536,6 +539,7 @@ after_relink() {
 
 step "6. rotate: the key of the engine VM is rotated, the web VM is relinked, no script is generated again"
 GEN_SUM="$(generation_sum)"
+GENERATION="$(current_generation)"
 fetch_linkfile
 derive_link_target
 OLD_KEY="$KEY"
@@ -587,13 +591,14 @@ rm -f "$LINKFILE"
 
 step "7. replace: the engine VM is destroyed and installed again from the same script, the web VM is relinked"
 GEN_SUM="$(generation_sum)"
+GENERATION="$(current_generation)"
 OLD_KEY="$NEW_KEY"
 OLD_CERT="$CERT"
 E destroy >/dev/null 2>&1
 E create
 E start
 # the install script of the last generation, as it is (the package of the update is the one it pins)
-E run "$CONFIG" --vm engine --update "$NEWV" --reuse
+E run "$CONFIG" --vm engine --reuse
 expect "the install script of the engine VM exits 0 on the new VM" 0 "$?"
 check "the new engine VM: llmfit, nginx and Ollama are healthy" healthy E 3
 expect "the model is on the new engine VM" "$MODEL" "$(out E 'sudo easy-cs-ai component engine ollama list-models' | jq -r '.[0].name')"
