@@ -59,9 +59,37 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 - [ ] **What a failed script prints** (the journal, run the same script again, [spec](docs/spec-multi-vm.md#when-a-script-fails)): unit-tested with fake components, never seen on a VM after a real failure; [docs/several-vms.md](docs/several-vms.md) says the same.
 - [ ] **The scenario of several VMs** ([tests](tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh)): written, to be run.
 
+## KVM integration
+
+Specification only, nothing written ([spec: KVM](docs/spec-kvm.md)). Pull requests of this subject target the branch `kvm-cloudstack-integration`, not `main`.
+
+- [ ] **Approve the spec** with the developer (the common specifications are accepted; the decisions of 2026-12-05 and the place of the code, `vm_script/lib/integration-kvm.sh`, 2026-12-11, are in the spec; the name prefix `ecsai`, `multi-vm.sh` keeping the creation functions and the scenario `kvm.sh`, 2026-12-11, too; what stays open until the first real run: DNS names) before any code ([AGENTS.md](AGENTS.md)).
+- [ ] **The shared library and `easy-cs-ai deliver`**, dependencies of `kvm`, listed in the [section below](#delivery-shared-by-the-cloudstack-and-kvm-integrations).
+- [ ] **`kvm plan` and `kvm apply --create-only`** (`vm_script/lib/integration-kvm.sh`, on the common library): checks of the hypervisor, image, disk, seed, `virt-install`, marks; unit tests with fake `virsh`, `virt-install`, `qemu-img`, `xorriso`.
+- [ ] **`vm.sh` sources `integration-kvm.sh`** and calls `kvm_create` ([decision 4](docs/spec-kvm.md#decisions)), in a step after the first one; `vm.sh` keeps its network and its `ECSAI_VM_*` variables.
+- [ ] **`kvm apply` with delivery, `status`, `destroy`**, then a run on a real hypervisor ([to verify](docs/spec-kvm.md#to-verify-on-a-real-hypervisor)).
+- [ ] **The scenario `tests/integration/kvm.sh`** ([decision 9](docs/spec-kvm.md#decisions)): `kvm apply` end to end on a small topology (creation, `deliver`, marks, `destroy`), by hand like the other scenarios; `multi-vm.sh` keeps calling the creation functions.
+
+## Delivery shared by the CloudStack and KVM integrations
+
+Spec accepted; `deliver` and `script --output-in` are written (see their lines), the integrations are not ([spec: deliver](docs/spec-deliver.md)). Pull requests of this subject target the branch `kvm-cloudstack-integration`, not `main`.
+
+- [ ] **Connect the shared library of the integrations** (`vm_script/lib/integration.sh`, [spec](docs/spec-integration-commands.md)): written and unit-tested (`vm_script/lib/integration.sh`, `tests/unit/integration.bats` against a fake integration and a fake `easy-cs-ai deliver`/`script`/`config validate`); `kvm` and `cloudstack` build on it (their own sections). Not run with a real `script` or `deliver`, nor wired to a CLI command (an integration's subcommand calls `integration_main`). What is left to connect when `deliver` and the new `script` options are merged:
+  - [ ] **`script --output-in`** (merged, #76): the library writes the generation through `_int_generate`, which calls `easy-cs-ai script <config> --json --output-in <parent>` and reads `.directory` of its result (`EASY_CS_AI_SCRIPT_OUTPUT_OPT` can name another option); the `directory` key was checked by reading `generator.sh`, the library was never run against the real command.
+  - [ ] **The hosts-document validator of `deliver`**: `_int_validate_hosts` runs `easy-cs-ai deliver <config> --hosts <file> --generation <dir> --dry-run --json` (with a placeholder address for a VM not created yet) and treats any non-zero exit as exit 2; check it against the merged `deliver` (#78). The fingerprint of the target is checked by a light format test of the library (`SHA256:` and 43 base64 characters) to refuse it before anything is created: replace it by the validator of `deliver` if it is exposed.
+  - [ ] **`deliver` and `config validate` for real**: `_int_deliver_result` reads the shape of `deliver --json` given by [PR #78](https://github.com/Dimsi-BS/easy-cs-ai/pull/78) (`.vms.<vm>.phases."1"|"2"`, `state`, `error`, `exit_code`, `message`, `waits_for`) and the fake in the tests uses it, but the library was never run against the merged `deliver`. `config validate` is called through `_int_validate_config` for a reused generation, also not tried against the real command.
+  - [ ] **Not in the library, to decide with the first integration**: the warning when a VM is smaller than the `plan` of [model fit](docs/spec-model-fit.md) (an optional `_notes` hook of the integration prints notes today), the `--timeout` given to `deliver` and used for the wait for an address (one value for both), and the `next steps` of [spec: several VMs](docs/spec-multi-vm.md#next-steps) after an `apply` (only a resume command is printed).
+- [ ] **`easy-cs-ai deliver`: implemented and unit-tested with a fake `ssh`, `scp`, `ssh-keyscan` and `ssh-keygen`, not run on a VM** (`vm_script/lib/deliver.sh`, [spec](docs/spec-deliver.md#as-implemented)). What is left: **`tests/integration/multi-vm.sh` through a hosts document** (three libvirt VMs, `deliver` instead of the by-hand copy of the scripts and of the link files: the first real run, the three points of [to verify](docs/spec-deliver.md#to-verify-on-a-real-run)), not run, to do as the next step; and **the run under `systemd-run --wait`** (a lost connection should not stop a long install), not written, to decide with the first real run. A lone VM with no name is refused (the hosts document designates VMs by name).
+
+## Apache CloudStack integration (through its API)
+
+Specification only, nothing written ([spec: CloudStack API](docs/spec-cloudstack-api.md)). Pull requests of this subject target the branch `kvm-cloudstack-integration`, not `main`.
+
+- [ ] **First integration through the CloudStack API** (`easy-cs-ai cloudstack plan|apply|status|destroy`: the VMs created through the ACS API, then the common loop and [`deliver`](docs/spec-deliver.md); [spec](docs/spec-cloudstack-api.md), `proposed`, **waiting for the developer's approval before any code**). It is the CloudStack part of [the shared library](docs/spec-integration-commands.md) (`vm_script/lib/integration-cloudstack.sh`), to write after it. Never tried on a CloudStack: the first real run (cloud-init datasource of the template, signature, `createTags`, reaching port 22) is [listed](docs/spec-cloudstack-api.md#to-verify-on-a-real-instance); a VM left untagged by a failed `createTags` is reported, not adopted (decided 2026-12-11).
+
 ## Apache CloudStack page in the UI (long term)
 
-Specification only, nothing written ([spec: CloudStack page](docs/spec-cloudstack.md)). **Much later than the integration through the CloudStack API** (`easy-cs-ai cloudstack`, specified on the branch `cloudstack-v1`, tracked there with `deliver` and `kvm`): the page comes after that integration has run on a real CloudStack. The format of version 2 it needs is implemented.
+Specification only, nothing written ([spec: CloudStack page](docs/spec-cloudstack.md)). **Much later than the integration through the CloudStack API** (`easy-cs-ai cloudstack`, specified in [spec: CloudStack API](docs/spec-cloudstack-api.md), tracked above with `deliver` and `kvm`): the page comes after that integration has run on a real CloudStack. The format of version 2 it needs is implemented.
 
 - [ ] **Topology page** (define, create, monitor) as a native section of the CloudStack UI, contributed to `apache/cloudstack`.
 - [ ] **Core in Rust**, a library with no input or output, built for Linux (the CLI) and WebAssembly (the page): reopens [decision: scripting language](docs/decision-scripting-language.md), proposed for this part only.

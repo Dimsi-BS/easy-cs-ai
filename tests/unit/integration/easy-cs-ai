@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# A fake `easy-cs-ai` for the tests of the integration library: `script`, `config validate` and
+# `deliver`. Every call is logged in STUB_LOG. Programmable through the environment:
+#   STUB_GEN=<id>            the id of the generation `script` writes (default easy-cs-ai-<counter>)
+#   STUB_VALIDATE_RC=<n>     exit code of `config validate`
+#   STUB_HOSTS_RC=<n>        exit code of `deliver --dry-run` (the validator of the hosts document)
+#   STUB_FAIL_P1 / STUB_FAIL_P2    VMs (space separated) whose phase fails (script exit code 7)
+#   STUB_UNREACHABLE_P1 / _P2      VMs whose phase fails as unreachable (exit_code 4)
+# The --json is the real shape of deliver (docs/spec-deliver.md): .vms.<vm>.phases."<n>".
+#   STUB_BLOCK_P1 / STUB_BLOCK_P2  VMs that deliver reports blocked
+#   STUB_DELIVER_RAW=<text>  printed as the --json of deliver, instead of the programmed one
+#   STUB_DELIVER_RC=<n>      exit code of deliver when nothing else decides it
+set -euo pipefail
+log() { printf '%s\n' "$*" >>"$STUB_LOG"; }
+cmd="$1"
+shift
+case "$cmd" in
+config)
+    log "config $*"
+    exit "${STUB_VALIDATE_RC:-0}"
+    ;;
+script)
+    log "script $*"
+    config="$1"
+    parent=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in --output-in | --output) parent="$2"; shift ;; esac
+        shift
+    done
+    n=$(($(cat "$STUB_LOG.gen" 2>/dev/null || echo 0) + 1))
+    echo "$n" >"$STUB_LOG.gen"
+    id="${STUB_GEN:-easy-cs-ai-20261211-1000$(printf '%02d' "$n")}"
+    dir="$parent/$id"
+    mkdir -p "$dir"
+    for vm in $(jq -r '.vms[].name' "$config"); do
+        printf "PACKAGE_VERSION='0.1.0'\n" >"$dir/easy-cs-ai-1-install-$vm.sh"
+    done
+    for vm in $(jq -r '(.links // [])[] | .chat_interface.vm_ref' "$config" | sort -u); do
+        printf 'link\n' >"$dir/easy-cs-ai-2-link-$vm.sh"
+    done
+    jq -nc --arg d "$dir" --arg g "$id" '{generation: $g, directory: $d, scripts: []}'
+    ;;
+deliver)
+    log "deliver $*"
+    phase="" dry=0 only=()
+    hosts=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+        --phase) phase="$2"; shift ;;
+        --only) only+=("$2"); shift ;;
+        --hosts) hosts="$2"; shift ;;
+        --dry-run) dry=1 ;;
+        esac
+        shift
+    done
+    if ((dry)); then
+        exit "${STUB_HOSTS_RC:-0}"
+    fi
+    cp "$hosts" "$STUB_LOG.hosts.$phase"
+    if [[ -n "${STUB_DELIVER_RAW:-}" ]]; then
+        printf '%s\n' "$STUB_DELIVER_RAW"
+        exit "${STUB_DELIVER_RC:-0}"
+    fi
+    failv="STUB_FAIL_P$phase" blockv="STUB_BLOCK_P$phase"
+    rc=0
+    doc='{"vms":{}}'
+    for vm in "${only[@]}"; do
+        unrv="STUB_UNREACHABLE_P$phase"
+        if [[ " ${!unrv:-} " == *" $vm "* ]]; then
+            doc="$(jq -c --arg v "$vm" --arg p "$phase" '.vms[$v].phases[$p] = {state: "failed", error: "unreachable", exit_code: 4, message: "no answer on port 22"}' <<<"$doc")"
+            ((rc == 1)) || rc=4
+        elif [[ " ${!failv:-} " == *" $vm "* ]]; then
+            doc="$(jq -c --arg v "$vm" --arg p "$phase" '.vms[$v].phases[$p] = {state: "failed", error: "script", exit_code: 7, log: "x.log"}' <<<"$doc")"
+            rc=1
+        elif [[ " ${!blockv:-} " == *" $vm "* ]]; then
+            doc="$(jq -c --arg v "$vm" --arg p "$phase" '.vms[$v].phases[$p] = {state: "blocked", error: "blocked", exit_code: 4, waits_for: "waits for something"}' <<<"$doc")"
+            ((rc == 1)) || rc=4
+        else
+            doc="$(jq -c --arg v "$vm" --arg p "$phase" '.vms[$v].phases[$p] = {state: "done", exit_code: 0}' <<<"$doc")"
+        fi
+    done
+    printf '%s\n' "$doc"
+    exit "$rc"
+    ;;
+*)
+    log "$cmd $*"
+    exit 2
+    ;;
+esac

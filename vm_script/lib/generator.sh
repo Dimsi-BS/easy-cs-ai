@@ -41,7 +41,7 @@ source "$EASY_CS_AI_LIB/cli-ai.sh"
 source "$HERE/lib/questions.sh"
 
 DRY=0 UPGRADE=0
-CONFIG_FILE="" OUTPUT=""
+CONFIG_FILE="" OUTPUT_IN="" OUTPUT_AS=""
 REPORT_DOC="" SCRIPT_BYTES=0
 PACKAGE_URL="" PACKAGE_VERSION="" PACKAGE_FORMAT=deb PACKAGE_SHA256="" PACKAGE_FILE="" PACKAGE_EXT=deb
 
@@ -156,27 +156,47 @@ generation_id() { printf 'easy-cs-ai-%s' "${EASY_CS_AI_GENERATION_TIME:-$(date -
 # script_name <phase> <kind> <vm>: easy-cs-ai-1-install-<vm>.sh, no -<vm> for a lone VM with no name.
 script_name() { printf 'easy-cs-ai-%s-%s%s.sh' "$1" "$2" "${3:+-$3}"; }
 
-# emit_generation <config>: every script of the configuration, in a new folder of the parent given by
-# --output (default .), all or nothing: written in a temporary folder renamed at the end. Phase 1: the install
+# generation_place: sets GEN_ID, GEN_DIR and the PARENT (the existing folder the generation is made in) from
+# --output-in <parent> (default .; the name is made from the clock) or --output-as <folder> (the folder of the
+# generation itself; its name is the identifier). The two are exclusive (exit 2).
+generation_place() {
+    local folder
+    [[ -z "$OUTPUT_IN" || -z "$OUTPUT_AS" ]] || die "$EXIT_USAGE" "--output-in and --output-as are exclusive"
+    if [[ -n "$OUTPUT_AS" ]]; then
+        folder="$OUTPUT_AS"
+        [[ "$folder" == / ]] || folder="${folder%/}"
+        GEN_ID="$(basename -- "$folder")"
+        case "$GEN_ID" in . | .. | / | "") die "$EXIT_USAGE" "--output-as must name the new folder of the generation, not '$OUTPUT_AS'" ;; esac
+        PARENT="$(dirname -- "$folder")"
+        GEN_DIR="$folder"
+        [[ -d "$PARENT" ]] || die "$EXIT_USAGE" "--output-as: the parent folder of the generation must exist: $PARENT"
+    else
+        PARENT="${OUTPUT_IN:-.}"
+        GEN_ID="$(generation_id)"
+        GEN_DIR="${PARENT%/}/$GEN_ID"
+        [[ "$PARENT" == / ]] && GEN_DIR="/$GEN_ID"
+        [[ -d "$PARENT" ]] || die "$EXIT_USAGE" "--output-in must be an existing folder, the generation is written in a new one inside it: $PARENT"
+    fi
+    [[ ! -e "$GEN_DIR" ]] || die "$EXIT_ERROR" "$GEN_DIR exists already (two runs in the same second, or the folder of --output-as): nothing was written"
+}
+
+# emit_generation <config>: every script of the configuration, in a new folder (see generation_place), all or
+# nothing: written in a temporary folder renamed at the end. Phase 1: the install
 # script of each VM (its slice and the links that leave it). Phase 2: the link script of each VM that shows a
 # model of another VM. The result is in GEN_ID, GEN_DIR, GEN_ROWS and SCRIPTS_JSON.
 emit_generation() {
-    local config="$1" parent="${OUTPUT:-.}" vm i=0 total tmp links slice bundle content size comps
+    local config="$1" PARENT vm i=0 total tmp links slice bundle content size comps
     local -a names=()
-    GEN_ID="$(generation_id)"
-    GEN_DIR="${parent%/}/$GEN_ID"
-    [[ "$parent" == / ]] && GEN_DIR="/$GEN_ID"
+    generation_place
     GEN_ROWS=()
     SCRIPTS_JSON='[]'
-    [[ -d "$parent" ]] || die "$EXIT_USAGE" "--output must be an existing folder, the generation is written in a new one inside it: $parent"
-    [[ ! -e "$GEN_DIR" ]] || die "$EXIT_ERROR" "$GEN_DIR exists already (two runs in the same second?): nothing was written"
     mapfile -t names < <(apply_vms "$config")
     ((${#names[@]} > 0)) || names=("")
     total=${#names[@]}
     links="$(jq -c "$GEN_LINKS_JQ" <<<"$config")"
     tmp=""
     if ((!DRY)); then
-        tmp="$(mktemp -d "$parent/.easy-cs-ai-gen.XXXXXX" 2>/dev/null)" || die "$EXIT_ERROR" "cannot write in $parent: nothing was written"
+        tmp="$(mktemp -d "$PARENT/.easy-cs-ai-gen.XXXXXX" 2>/dev/null)" || die "$EXIT_ERROR" "cannot write in $PARENT: nothing was written"
     fi
     local phase kind
     # phase 1: an install script per VM

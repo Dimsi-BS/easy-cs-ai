@@ -82,7 +82,7 @@ A link is the only place where the format designates one object from another, an
 | `components` | yes | The components installed on that VM, see below. At least one: a VM with none is `empty_vm` |
 
 - The order of the VMs carries no meaning for the installation; it is the order of the summaries, of the scripts and of the next steps (the order of the file).
-- A lone VM that has no name takes none: `apply` needs no `--vm`, `script` writes the file exactly at the path of `--output` (no `-<vm>` in the name, no `VM:` line in the header), and the editor asks the name of that VM when a second one is added or a link is written (it becomes required, [spec: several VMs](spec-multi-vm.md#editing)).
+- A lone VM that has no name takes none: `apply` needs no `--vm`, `script` writes the scripts with no `-<vm>` in their names (`easy-cs-ai-1-install.sh`, no `VM:` line in the header), and the editor asks the name of that VM when a second one is added or a link is written (it becomes required, [spec: several VMs](spec-multi-vm.md#editing)).
 - Each VM is a machine of its own: what another VM holds is not on it. A requirement (`requires`) is satisfied by a component **of the same VM**.
 
 ### `components`

@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed. Describes `main` on 2026-12-11 and, drawn with dashed lines, what is specified and not implemented: the integrations that create VMs (`deliver`, `kvm`, `cloudstack`, whose specifications are still on the branches `kvm-cloudstack-common`, `kvm-v1` and `cloudstack-v1`) and the page of the CloudStack UI. Two CloudStack subjects are kept apart: the integration through the **CloudStack API** (`cloudstack`, layer 4) is the near term, the **page of the UI** (the last layer) is much later, after the API integration has run on a real CloudStack. What is built and what is not is in the [roadmap](status.md#roadmap) and [TODO.md](../TODO.md); this page says how the parts fit. A change that adds a layer, a component, a file passed between parts or a flow between machines updates this page in the same change.
+**Status:** proposed. Describes `main` on 2026-12-11 and, drawn with dashed lines, what is specified and not implemented: the integrations that create VMs (`deliver`, `kvm`, `cloudstack`, whose specifications are on the branch `kvm-cloudstack-integration`, not on `main` until rc4 is out) and the page of the CloudStack UI. Two CloudStack subjects are kept apart: the integration through the **CloudStack API** (`cloudstack`, layer 4) is the near term, the **page of the UI** (the last layer) is much later, after the API integration has run on a real CloudStack. What is built and what is not is in the [roadmap](status.md#roadmap) and [TODO.md](../TODO.md); this page says how the parts fit. A change that adds a layer, a component, a file passed between parts or a flow between machines updates this page in the same change.
 
 ## The layers
 
@@ -157,7 +157,7 @@ Today every arrow from the administrator is done by hand: create the VM, copy th
 
 ## Layer 4: the integrations (specified)
 
-An integration is **the creation of the VMs, followed by one call to `deliver`**. It uses layers 1 to 3 as they are and changes none of them: no change to the install scripts, to `nginx.sh` or to the generator ([spec: the commands of an integration](https://github.com/Dimsi-BS/easy-cs-ai/blob/kvm-cloudstack-common/docs/spec-integration-commands.md), branch `kvm-cloudstack-common`).
+An integration is **the creation of the VMs, followed by one call to `deliver`**. It uses layers 1 to 3 as they are and changes none of them: no change to the install scripts, to `nginx.sh` or to the generator ([spec: the commands of an integration](spec-integration-commands.md)).
 
 ```mermaid
 graph LR
@@ -178,10 +178,10 @@ graph LR
 
 | Part | Job | Specification |
 | --- | --- | --- |
-| `deliver` | Runs the scripts of a generation on machines that already exist, by SSH (`scp`, `ssh`, as root, trust on first use of the host keys), phase 1 in parallel, then the link files carried and phase 2. Knows no cloud. Usable alone, for VMs made by hand | [spec: deliver](https://github.com/Dimsi-BS/easy-cs-ai/blob/kvm-cloudstack-common/docs/spec-deliver.md) |
-| Common library | The target file, the `plan` / `apply` / marks loop, the four verbs and their exit codes, written once | [spec: the commands of an integration](https://github.com/Dimsi-BS/easy-cs-ai/blob/kvm-cloudstack-common/docs/spec-integration-commands.md) |
-| `kvm` | Run on the hypervisor: a disk from a cached cloud image, a cloud-init seed (name, user, public key, nothing else), `virt-install`, the marks in the domain metadata | [spec: KVM](https://github.com/Dimsi-BS/easy-cs-ai/blob/kvm-v1/docs/spec-kvm.md) (branch `kvm-v1`) |
-| `cloudstack` | Run from the administrator's machine: `deployVirtualMachine` with no user-data, calls signed by the tool, the marks in tags; creates no network rule | [spec: CloudStack API](https://github.com/Dimsi-BS/easy-cs-ai/blob/cloudstack-v1/docs/spec-cloudstack-api.md) (branch `cloudstack-v1`) |
+| `deliver` | Runs the scripts of a generation on machines that already exist, by SSH (`scp`, `ssh`, as root, trust on first use of the host keys), phase 1 in parallel, then the link files carried and phase 2. Knows no cloud. Usable alone, for VMs made by hand | [spec: deliver](spec-deliver.md) |
+| Common library | The target file, the `plan` / `apply` / marks loop, the four verbs and their exit codes, written once. **Written and unit-tested** (`vm_script/lib/integration.sh`); no integration uses it yet | [spec: the commands of an integration](spec-integration-commands.md) |
+| `kvm` | Run on the hypervisor: a disk from a cached cloud image, a cloud-init seed (name, user, public key, nothing else), `virt-install`, the marks in the domain metadata | [spec: KVM](spec-kvm.md) |
+| `cloudstack` | Run from the administrator's machine: `deployVirtualMachine` with no user-data, calls signed by the tool, the marks in tags; creates no network rule | [spec: CloudStack API](spec-cloudstack-api.md) |
 
 What every integration keeps: only what it created and marked is listed or destroyed; `plan` changes nothing; `apply` is resumable from the marks; no secret in the target file, the plan, the logs, the marks or the seed. The only secret in motion is the API key of an engine VM, in the link file that `deliver` carries in phase 2.
 
@@ -215,8 +215,8 @@ Each arrow above carries a document with a specification of its own. These are t
 | `catalog`, `host`, `config validate` and the other `--json` documents | Layer 2 | Programs, AI agents, the page | [spec: capabilities](spec-capabilities.md), [spec: renderings](spec-rendering.md) |
 | Generation folder (scripts of phase 1 and 2) | Layer 3 | A person, `deliver` | [spec: VM generator](spec-vm-generator.md), [spec: several VMs](spec-multi-vm.md#follow-up-scripts) |
 | Link file (`link-<vm>.json`, a secret) | An engine VM | A web VM | [spec: several VMs](spec-multi-vm.md#the-link-file) |
-| Target file (specified) | The administrator | An integration | [spec: the commands of an integration](https://github.com/Dimsi-BS/easy-cs-ai/blob/kvm-cloudstack-common/docs/spec-integration-commands.md#the-target-file) |
-| Hosts document (specified) | An integration | `deliver` | [spec: deliver](https://github.com/Dimsi-BS/easy-cs-ai/blob/kvm-cloudstack-common/docs/spec-deliver.md#the-hosts-document) |
+| Target file (specified) | The administrator | An integration | [spec: the commands of an integration](spec-integration-commands.md#the-target-file) |
+| Hosts document (specified) | An integration | `deliver` | [spec: deliver](spec-deliver.md#the-hosts-document) |
 | Status document (generated, not published) | A VM | The page | [spec: CloudStack](spec-cloudstack.md#the-status-document) |
 
 ## Tests by layer
