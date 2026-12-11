@@ -358,17 +358,23 @@ expect "the model answers through LibreChat again, in the account that survived"
 # --- 5b. the port and the address of Ollama ------------------------------------------------------
 # Written, NOT RUN yet (needs the VM): the restart of the services after a change of the port or the bind of
 # Ollama (docs/maintenance.md, "Change the options of a component"). The upstream of the proxy and the
-# endpoint of LibreChat were written by `add` with the URL the engine had then: the step checks that they
-# follow the new one. Read in the code, nothing repoints them (TODO.md, "Maintenance by hand: gaps"): the
-# checks of the chain are expected to fail until that is decided. Ollama stays there for steps 5c to 7. No
-# conversation through LibreChat is checked here: what it should give after a new port waits for that decision.
+# endpoint of LibreChat were written by `add` with the URL the engine had then, and nothing repoints them
+# (decided: a warning only, never a repoint by the engine). The step checks the warning the install prints
+# (and the `--dry-run` one), and that the chain still names the old address, which is what the warning says.
+# Ollama stays there for steps 5c to 7. No conversation through LibreChat is checked here: the model does
+# not answer through the proxy or LibreChat any more, and `remove` (5c) is the way out.
 
 ollama_started() { out 'systemctl show -p ActiveEnterTimestampMonotonic --value ollama.service'; }
 
-step "5b. Ollama moves to another port and address: the service restarts, the proxy and LibreChat follow"
+step "5b. Ollama moves to another port and address: the service restarts, the install warns that the proxy and LibreChat do not follow"
 started="$(ollama_started)"
-"$VM" ssh "sudo easy-cs-ai install engine ollama --port $OLLAMA_NEW_PORT --bind 0.0.0.0 >/dev/null 2>&1"
-expect "exit 0" 0 "$?"
+dry="$(out "sudo easy-cs-ai --dry-run install engine ollama --port $OLLAMA_NEW_PORT --bind 0.0.0.0 2>&1")"
+check "--dry-run warns that the model is wired to the old address" grep -q "is wired to the old one" <<<"$dry"
+expect "--dry-run changes nothing" "$started" "$(ollama_started)"
+res="$(out "sudo easy-cs-ai install engine ollama --port $OLLAMA_NEW_PORT --bind 0.0.0.0 2>&1; echo rc=\$?")"
+expect "exit 0" rc=0 "$(tail -n1 <<<"$res")"
+check "the install warns that the model is wired to the old address" grep -q "\[WARN\] ollama: the address changes from http://127.0.0.1:11434 to http://127.0.0.1:$OLLAMA_NEW_PORT, and $MODEL is wired to the old one" <<<"$res"
+check "the warning names the way out (remove the model and add it again)" grep -q "remove the model and add it again" <<<"$res"
 check "the service was restarted" test "$(ollama_started)" != "$started"
 expect "it listens on every address, on the new port" yes "$(on_every_address "$OLLAMA_NEW_PORT")"
 expect "nothing listens on the old port" "" "$(listening 11434)"
@@ -377,14 +383,12 @@ expect "the engine answers there" 200 "$(out "curl -s -o /dev/null -w '%{http_co
 expect "the model is kept" "[\"$MODEL\"]" "$(models)"
 check "the four components are healthy" all_healthy
 
-step "   the chain follows: the proxy and LibreChat reach the model on the new port"
-expect "the upstream of the proxy points to the new port" "http://127.0.0.1:$OLLAMA_NEW_PORT" \
+step "   the chain does not follow, as the warning says: the proxy and LibreChat keep the old address"
+expect "the upstream of the proxy still points to the old port" "http://127.0.0.1:11434" \
     "$(out "sudo jq -r '.upstreams[] | select(.name == \"$UP\") | .url' /var/lib/easy-cs-ai/components/nginx.json")"
-expect "the API answers for the model" 200 "$(api_code "/$UP/v1/models")"
-expect "a chat reaches the model through the API" true "$(api_chat)"
-expect "the endpoint of LibreChat points to the new port" "http://127.0.0.1:$OLLAMA_NEW_PORT/v1" "$(lc_endpoint_url)"
-expect "the api container of LibreChat gets an answer from the model" "200 true" "$(chat_from_librechat)"
-expect "LibreChat still lists the endpoint" true "$(lc_has_endpoint)"
+expect "the endpoint of LibreChat still points to the old port" "http://127.0.0.1:11434/v1" "$(lc_endpoint_url)"
+check "the API no longer gets an answer from the model" test "$(api_chat)" != true
+expect "LibreChat still lists the endpoint (remove, in 5c, takes it out)" true "$(lc_has_endpoint)"
 
 # --- 5c. remove a model -------------------------------------------------------------------------
 # Written, NOT RUN yet (needs the VM): docs/maintenance.md, "Remove a model". The model of the run is the only

@@ -327,6 +327,60 @@ ollama() { run --separate-stderr bash "$SCRIPT" "$@"; }
     [[ "$stderr" != *"goes back"* ]]
 }
 
+# wire_model <name> <exposed_via|""> <chat|""> : record a model as `add` would, without the other components
+wire_model() {
+    local f="$STATE/components/ollama.json"
+    jq --arg m "$1" --arg p "$2" --arg c "$3" \
+        '.models += [{name: $m, exposed_via: (if $p == "" then null else $p end), linked_to: (if $c == "" then [] else [$c] end)}]' \
+        "$f" >"$f.new" && mv "$f.new" "$f"
+}
+
+@test "installing again at another address warns when a model is wired to the old one, and still exits 0" {
+    ollama install --port 11500
+    wire_model llama3.2:3b nginx librechat
+    ollama install --port 11600
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"[WARN] ollama: the address changes from http://127.0.0.1:11500 to http://127.0.0.1:11600, and llama3.2:3b is wired to the old one"* ]]
+    [[ "$stderr" == *"remove the model and add it again"* ]]
+    [ "$(jq -r .params.port "$STATE/components/ollama.json")" = "11600" ]
+    # a bind that changes the address a client uses counts too
+    ollama install --port 11600 --bind 192.0.2.10
+    [[ "$stderr" == *"from http://127.0.0.1:11600 to http://192.0.2.10:11600"* ]]
+}
+
+@test "the wired-model warning is in the warnings of the result, with the models and their wiring" {
+    ollama install --port 11500
+    wire_model m1 nginx ""
+    EASY_CS_AI_WARNINGS_FILE="$BATS_TEST_TMPDIR/warnings" ollama install --port 11600
+    [ "$(jq -c 'select(.code == "engine_address_changed")' "$BATS_TEST_TMPDIR/warnings")" = \
+        '{"code":"engine_address_changed","component":"ollama","old":"http://127.0.0.1:11500","new":"http://127.0.0.1:11600","models":[{"model":"m1","exposed_via":"nginx","linked_to":[]}]}' ]
+}
+
+@test "no wired-model warning with no model, a model nothing uses, the same address, a wildcard bind that keeps it, or --keep-options" {
+    ollama install --port 11500
+    ollama install --port 11600
+    [[ "$stderr" != *"is wired"* ]]
+    wire_model unused "" ""
+    ollama install --port 11700
+    [[ "$stderr" != *"is wired"* ]]
+    wire_model m1 nginx librechat
+    ollama install --port 11700
+    [[ "$stderr" != *"is wired"* ]]
+    ollama install --port 11700 --bind 0.0.0.0
+    [[ "$stderr" != *"is wired"* ]]
+    ollama install --keep-options
+    [[ "$stderr" != *"is wired"* ]]
+}
+
+@test "--dry-run shows the wired-model warning and changes nothing" {
+    ollama install --port 11500
+    wire_model m1 nginx ""
+    ollama install --port 11600 --dry-run
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"m1 is wired to the old one"* ]]
+    [ "$(jq -r .params.port "$STATE/components/ollama.json")" = "11500" ]
+}
+
 @test "--dry-run prints the warnings and changes nothing" {
     ollama install --port 11500
     ollama install --dry-run
