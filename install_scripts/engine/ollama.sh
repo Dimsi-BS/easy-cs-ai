@@ -152,6 +152,24 @@ adopt_recorded_params() {
 
 base_url() { printf 'http://%s:%s\n' "$(client_host "$BIND")" "$PORT"; }
 
+# warn_wired_models: an install again that moves the engine to another URL does not move the proxy
+# upstream or the chat endpoint that `add` wrote with the old one (each component only knows itself).
+# The engine only reads its own state: the models it records as exposed or linked. A WARN before
+# anything changes, and the same in the `warnings` of --json; the install goes on.
+warn_wired_models() {
+    local json old_url wired
+    json="$(state_read "$NAME" 2>/dev/null)" || return 0
+    old_url="$(printf 'http://%s:%s' "$(client_host "$(jq -r '.params.bind // "127.0.0.1"' <<<"$json")")" "$(jq -r '.params.port // 11434' <<<"$json")")"
+    [[ "$old_url" != "$(base_url)" ]] || return 0
+    wired="$(jq -c '[(.models // [])[] | select(.exposed_via != null or ((.linked_to // []) | length) > 0)
+        | {model: .name, exposed_via: .exposed_via, linked_to: (.linked_to // [])}]' <<<"$json")"
+    [[ "$wired" != "[]" ]] || return 0
+    log_warn "$NAME: the address changes from $old_url to $(base_url), and $(jq -r 'map(.model) | join(", ")' <<<"$wired") is wired to the old one (proxy, chat interface): they do not follow and stop answering"
+    log_warn "$NAME: to follow the new address, remove the model and add it again (easy-cs-ai remove, then add), or keep the address (repeat the old --port and --bind, or use --keep-options)"
+    record_warning engine_address_changed "$(jq -nc --arg c "$NAME" --arg o "$old_url" --arg n "$(base_url)" --argjson w "$wired" \
+        '{component: $c, old: $o, new: $n, models: $w}')"
+}
+
 # --- describe / help ------------------------------------------------------------
 
 describe() {
@@ -525,6 +543,7 @@ main() {
     resolve_options
     if [[ "$ACTION" == install ]]; then
         options_reset_end
+        warn_wired_models
     fi
     case "$ACTION" in
     install) cmd_install ;;
