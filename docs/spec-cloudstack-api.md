@@ -12,6 +12,7 @@ Settled with the developer on 2026-12-05. The host keys, the automated phase 2 a
 2. **Names**: `easy-cs-ai cloudstack ...` for ACS; the delivery is `easy-cs-ai deliver`, and KVM has its own command (`kvm`).
 3. **`destroy` keeps the data disks** unless `--delete-data-disks` is given, after a listing and a confirmation; the target file has no `destroy` section.
 4. **A VM left untagged is reported, never adopted** (developer, 2026-12-11). `deployVirtualMachine` has no tag parameter, so a `createTags` that keeps failing (three tries) leaves a VM that nothing tells from one made by hand. `apply` reports it (exit 1) with the `createTags` command to run by hand; as long as it has no tag, the next `apply` refuses it (exit 2), by the [common rule](spec-integration-commands.md#principles) that a resource without the mark is not ours. A marker written by the deploy itself (`details`, `displayname`) was considered and left aside: it cannot be verified without a real ACS.
+5. **VMs are named `<name_prefix>-<topology>-<vm>`, default prefix `ecsai`** (developer, 2026-12-11): the optional common field [`name_prefix`](spec-integration-commands.md#the-target-file), the same as in `kvm`. The prefix makes the VMs of the tool easy to tell in the ACS UI and a clash with a VM made by hand less likely; **it is not a mark**, so a VM whose name starts with it is never adopted for that reason (decision 4 stands). The name is also the hostname the VM gets.
 
 ## Purpose
 
@@ -78,7 +79,7 @@ JSON, `schema_version` 1, a human-written file kept next to the configuration. I
 ```
 
 - `endpoint`: the URL of `/client/api` (the management server, or a reverse proxy in front of it). `https` only unless `--insecure-http` is given for a lab.
-- `topology`, `ssh`, `defaults` and `vms` are the [common fields of the target file](spec-integration-commands.md#the-target-file), with the `address`, `ssh_port` and `host_key_fingerprint` of a VM (the last is optional and [not filled by `cloudstack`](#the-hosts-document)); here `topology` also names the **instance group** and the tag `easy-cs-ai.topology`.
+- `topology`, `ssh`, `defaults` and `vms` are the [common fields of the target file](spec-integration-commands.md#the-target-file) (with the optional `name_prefix`, [decision 5](#decisions)), with the `address`, `ssh_port` and `host_key_fingerprint` of a VM (the last is optional and [not filled by `cloudstack`](#the-hosts-document)); here `topology` also names the **instance group** and the tag `easy-cs-ai.topology`.
 - In `vms.<name>`, `template` and `service_offering` are **names** (resolved by `listTemplates` with `templatefilter=executable` and `listServiceOfferings`; an id is accepted when written `id:<uuid>`). `root_disk_gb` maps to `rootdisksize`.
 - `keypair`: an existing ACS key pair, given to `deployVirtualMachine` (`keypairs`); it is how the template puts the public key in the VM. `ssh.identity_file` is the matching private key. `ssh.user` is the user the template creates (it varies by template); the plan checks that it has `sudo` without a password.
 - `vms.<name>.address` and `ssh_port` are what the [common file](spec-integration-commands.md#the-target-file) says; in CloudStack the typical case is a public IP in front of an isolated network with a port forwarding. Without `address` the command uses the address of the VM's default NIC as ACS gives it.
@@ -110,7 +111,7 @@ All from what the [developer guide](https://docs.cloudstack.apache.org/en/4.22.1
 | Step | ACS command | Notes |
 | --- | --- | --- |
 | Resolve | `listZones`, `listServiceOfferings`, `listTemplates` (`templatefilter` is required), `listNetworks`, `listSSHKeyPairs` | By name; ambiguous or absent is exit 2/4 before any write |
-| Find existing | `listVirtualMachines` (`name`, `listall`) filtered on the group, then the tag | Identity of a VM: the hostname `<topology>-<vm>` (letters, digits and hyphens, at most 63, validated) and its instance group |
+| Find existing | `listVirtualMachines` (`name`, `listall`) filtered on the group, then the tag | Identity of a VM: the hostname `<name_prefix>-<topology>-<vm>` (letters, digits and hyphens, at most 63, validated) and its instance group; the tag decides whether it is ours |
 | Create | `deployVirtualMachine` | `zoneid`, `serviceofferingid`, `templateid`, `networkids`, `keypairs`, `name`, `displayname`, `group` (the topology), `rootdisksize` when given; **no `userdata`**; `startvm` default |
 | Wait | `queryAsyncJobResult` | |
 | Tag | `createTags` (`resourcetype=UserVm`, `resourceids`, `tags`) | The [tags](#tags-and-progress) below. `deployVirtualMachine` has no tag parameter, so `createTags` is retried (three times, growing delay) and a VM left untagged is [reported, not adopted](#decisions) (decision 4) |
@@ -196,4 +197,4 @@ In this order, each can change the design:
 
 ## Open questions
 
-- **The hostname rule** (`<topology>-<vm>`): ACS limits and uniqueness of an instance name inside a domain, to verify.
+- **The hostname rule** (`<name_prefix>-<topology>-<vm>`, [decision 5](#decisions)): ACS limits and uniqueness of an instance name inside a domain, and what ACS does with a name that already exists (a refused deploy, or two VMs of one name), to verify. A clash with a VM outside the group is exit 2 or an ACS job that failed, whichever the real server does.

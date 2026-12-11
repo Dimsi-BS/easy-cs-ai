@@ -15,6 +15,9 @@ Settled with the developer on 2026-12-05 (the specification as a whole still wai
 5. **Sizes: `defaults` and overrides, plus `--size-from-plan`**, an option that fills the VMs the target gives no size for from the sizing of `plan` ([below](#the-target-file)).
 6. **Addresses only** in the first version: the VMs reach one another by the addresses libvirt reports, no DNS names.
 7. **`--size-from-plan` takes the recommended quantisation of `plan` with its estimated margin** (settled 2026-12-05): memory and disk always; the vCPU count only when `plan` gives one (the `h` order of the generator), otherwise the value of `defaults`, or 4.
+8. **Domains are named `<name_prefix>-<topology>-<vm>`, default prefix `ecsai`** (developer, 2026-12-11): the optional common field [`name_prefix`](spec-integration-commands.md#the-target-file), the same as in the CloudStack integration. The prefix is not a mark: a domain is ours only through its metadata ([marks](spec-integration-commands.md#marks)).
+9. **`multi-vm.sh` keeps the creation functions, and a new scenario `tests/integration/kvm.sh` calls `kvm apply`** (developer, 2026-12-11): the scenarios that drive the steps after the install (`update`, `rotate`, `replace`) go on running one phase at a time, and `kvm.sh` runs the command end to end (creation, `deliver`, marks, `destroy`) on a small topology, so that `kvm apply` and `deliver` are exercised by a test of their own.
+10. **DNS names stay open until the first real run** (developer, 2026-12-11): addresses only in this version ([decision 6](#decisions)), nothing to write for the names before that run.
 
 ## Purpose
 
@@ -77,7 +80,7 @@ JSON, `schema_version` 1, written by hand and kept next to the configuration. It
 }
 ```
 
-- `topology`, `ssh`, `defaults` and `vms` (with `address`, `ssh_port` and `host_key_fingerprint` of a VM) are the [common fields of the target file](spec-integration-commands.md#the-target-file); a domain is named `<topology>-<vm>`. The names of a credential the file refuses are the common ones, KVM adds none.
+- `topology`, `ssh`, `defaults` and `vms` (with `address`, `ssh_port` and `host_key_fingerprint` of a VM) are the [common fields of the target file](spec-integration-commands.md#the-target-file), with the optional `name_prefix`; a domain is named `<name_prefix>-<topology>-<vm>` ([decision 8](#decisions)). The names of a credential the file refuses are the common ones, KVM adds none.
 - `network`: the name of an **existing** libvirt network that the VMs join (NAT, bridged or isolated, as the administrator made it). All the VMs of a topology are on it, so that they reach one another (the web VM reaches the engine VM on the HTTPS port of its proxy, [next step 3](spec-multi-vm.md#next-steps)). The command creates **no network** in this version.
 - `pool`: the libvirt storage pool for the disks and the seeds (a directory pool, `default` by default).
 - `image`: see [the image](#the-image). `ssh.user` is the user the image's cloud-init creates; the `.pub` of `ssh.identity_file` goes in the seed.
@@ -122,7 +125,7 @@ The keys and the rules are those of the [marks of every integration](spec-integr
 ## Tests
 
 - **Unit tests (`bats`)**, with **fake `virsh`, `virt-install`, `qemu-img` and `xorriso`** (stubs on the `PATH` that record their arguments and keep a small state of domains, pools and networks in files), for the [tests common to every integration](spec-integration-commands.md#tests) and: a domain without the mark is exit 2 and never touched, nor destroyed; the seed holds the key and no script and no secret; a missing network, pool, image or tool is exit 4 before any write; the sizes against the hypervisor and against `plan`; `destroy` with and without `--keep-disks`.
-- **Integration** on a real hypervisor, by hand like the other scenarios ([tests/integration](../tests/integration/README.md)): `multi-vm.sh` is the model. `vm.sh` creates its VMs with `kvm_create` from the package ([decision 4](#decisions)), so the creation the scenarios run is the code of the command; whether `multi-vm.sh` also **calls the command** (`kvm apply`) is [open](#open-questions). Until it is run, the command is *implemented, not verified*; the part already verified is the one `vm.sh` shares (the image, the seed, `virt-install`).
+- **Integration** on a real hypervisor, by hand like the other scenarios ([tests/integration](../tests/integration/README.md)): `multi-vm.sh` is the model. `vm.sh` creates its VMs with `kvm_create` from the package ([decision 4](#decisions)), so the creation the scenarios run is the code of the command; `multi-vm.sh` does not call the command: a new scenario, **`tests/integration/kvm.sh`**, runs `kvm apply` end to end ([decision 9](#decisions)). Until it is run, the command is *implemented, not verified*; the part already verified is the one `vm.sh` shares (the image, the seed, `virt-install`).
 
 ## What it relies on
 
@@ -143,7 +146,7 @@ The keys and the rules are those of the [marks of every integration](spec-integr
 
 ## Later steps
 
-In this order, each a change of its own, after the first real run: (0) `vm.sh` sourcing `vm_script/lib/integration-kvm.sh` ([decision 4](#decisions)); (1) fixed addresses (a DHCP reservation in the network of the target); (2) GPU passthrough, from the work of `vm.sh`; (3) a network created by the command when the target asks for one; (4) a remote hypervisor, through a bastion in `deliver`; (5) `multi-vm.sh` and the lifecycle scenarios run through `kvm apply`.
+In this order, each a change of its own, after the first real run: (0) `vm.sh` sourcing `vm_script/lib/integration-kvm.sh` ([decision 4](#decisions)); (1) fixed addresses (a DHCP reservation in the network of the target); (2) GPU passthrough, from the work of `vm.sh`; (3) a network created by the command when the target asks for one; (4) a remote hypervisor, through a bastion in `deliver`; (5) the lifecycle scenarios run through `kvm apply`, if `kvm.sh` shows it is worth it.
 
 ## To verify on a real hypervisor
 
@@ -159,5 +162,4 @@ In this order, each can change the design:
 
 ## Open questions
 
-- **DNS names** of the VMs (libvirt's dnsmasq resolves them on a NAT network) as an alternative to addresses, with the certificate's names, to look at after the first real run.
-- **Whether `multi-vm.sh` calls `kvm apply`** or only the creation functions (decision 4), to settle with the first real run.
+- **DNS names** of the VMs (libvirt's dnsmasq resolves them on a NAT network) as an alternative to addresses, with the certificate's names, to look at after the first real run ([decision 10](#decisions)).
