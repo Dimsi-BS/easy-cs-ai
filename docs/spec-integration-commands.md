@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It holds what the **CloudStack integration through its API** (`easy-cs-ai cloudstack`) and the **KVM integration** (`easy-cs-ai kvm`) have in common, taken from their two specifications, where it was written twice. Each of them keeps what only it does and points here for the rest. The delivery of the scripts is [spec: deliver](spec-deliver.md). The work of this subject is done on the branch `kvm-cloudstack-common`.
+**Status:** accepted (developer, 2026-12-11), specification only: the code can be written ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It holds what the **CloudStack integration through its API** (`easy-cs-ai cloudstack`) and the **KVM integration** (`easy-cs-ai kvm`) have in common, taken from their two specifications, where it was written twice. Each of them keeps what only it does and points here for the rest. The delivery of the scripts is [spec: deliver](spec-deliver.md). The work of this subject is done on the branch `kvm-cloudstack-common`.
 
 ## Purpose
 
@@ -25,32 +25,48 @@ A new integration (another cloud, another hypervisor) is the part of this table 
 2. **One way to deliver a script**: [`deliver`](spec-deliver.md). The integration never runs a script in a VM by its own means (no user-data, no cloud-init script); where it uses cloud-init, it only gives the VM its name, its user and the administrator's public key.
 3. **Plan, then apply.** `plan` reads the place and changes nothing, in the place or on a VM. `apply` shows the same plan and asks for confirmation (`--yes` to skip it for a program).
 4. **A read of the state before any write.** The command lists what exists and what the target names, and refuses a missing or ambiguous reference before creating anything.
-5. **Idempotent and resumable.** `apply` creates only the VMs that are missing and runs only the phases that are not done for the generation (found by the [marks](#marks)). A re-run after a failure at any step doubles nothing. The scripts themselves converge when re-run ([contract](spec-script-contract.md)).
+5. **Idempotent and resumable.** `apply` creates only the VMs that are missing and runs only the phases that are not done for the generation (found by the [marks](#marks)). A re-run after a failure at any step doubles nothing, **provided it runs the same generation** (`--generation`, [below](#the-generation)). The scripts themselves converge when re-run ([contract](spec-script-contract.md)).
 6. **Only what it created, and it marks it.** `status` and `destroy` list and touch **only** resources that carry the topology mark. A resource made by hand is never changed, even with the same name: that is an error (exit 2), not an adoption.
 7. **No secret in what it writes.** The target file, the plan, the logs, the marks and the seed hold none. The credentials of the place (an API key, a user of the `libvirt` group) are read where they are and never copied. The only secret in motion is the API key of an engine VM in phase 2, which `deliver` carries ([decision 5 of spec: deliver](spec-deliver.md#decisions)).
 
 ## Commands
 
 ```text
-easy-cs-ai <integration> plan    <config> --target <target-file> [--output <dir>]
-easy-cs-ai <integration> apply   <config> --target <target-file> [--output <dir>] [--yes] [--create-only] [--only <vm>]...
+easy-cs-ai <integration> plan    <config> --target <target-file> [--generation <folder>]
+easy-cs-ai <integration> apply   <config> --target <target-file> [--generation <folder>] [--yes] [--create-only] [--only <vm>]...
 easy-cs-ai <integration> status  <config> --target <target-file>
 easy-cs-ai <integration> destroy <config> --target <target-file> [--yes]
 ```
 
 All accept `--json` and `--dry-run` like the other commands ([rule](decision-json-output-rule.md)); `plan` is the dry run of `apply`. An integration may add options of its own (`--expunge`, `--keep-disks`, `--size-from-plan`, ...), listed in its specification.
 
-- **`plan`** validates the configuration (the validation of `script`, exit 2 on an error), generates the scripts in a temporary folder (or reads the generation named by `--output`, so that what is run is what the administrator reviewed), reads the place and prints: the checks of the place, and per VM what it would be made of and the steps (create, phase 1, phase 2) as *done*, *to do* or *blocked*. It lists what it does not create and the administrator must (the ports to open, a network). It warns when a VM is smaller than the `plan` of [model fit](spec-model-fit.md) for its models, and never blocks on a size.
+- **`plan`** validates the configuration (the validation of `script`, exit 2 on an error), generates the scripts in a temporary folder (or reads the generation named by `--generation`, so that what is run is what the administrator reviewed), reads the place and prints: the checks of the place, and per VM what it would be made of and the steps (create, phase 1, phase 2) as *done*, *to do* or *blocked*. It lists what it does not create and the administrator must (the ports to open, a network). It warns when a VM is smaller than the `plan` of [model fit](spec-model-fit.md) for its models, and never blocks on a size.
 - **`apply`** does `plan`, asks for confirmation, then:
   1. **Prepare** what the creation needs (nothing in CloudStack; the base image in KVM).
   2. **Create** the VMs that are missing, in the order of the configuration, and **mark** them.
-  3. **Deliver**: builds the [hosts document](spec-deliver.md#the-hosts-document) from the `ssh` section of the target and the addresses the place reports (read again once the VM runs), and runs `deliver` for the phases not yet done according to the marks.
+  3. **Deliver**: builds the [hosts document](spec-deliver.md#the-hosts-document) from the `ssh` section and the `vms` entries of the target and the addresses the place reports (read again once the VM runs, waiting up to `--timeout`), and runs `deliver` for the phases not yet done according to the marks ([below](#what-apply-asks-of-deliver)).
   4. **Mark** each VM with the phase that `deliver` reports successful for it (its `--json`).
-  5. Prints the [next steps](spec-multi-vm.md#next-steps) that remain (none when everything succeeded), as `script` does.
+  5. Prints the [next steps](spec-multi-vm.md#next-steps) that remain (none when everything succeeded), as `script` does, and, after a failure, the command to resume (with `--generation`).
 
-  `--create-only` stops after step 2 (the VMs exist, nothing runs on them); `--only <vm>` restricts every step to the named VMs, and a phase 2 whose phase 1 is not done is *blocked*, not run (`deliver` says so).
+  `--create-only` stops after step 2 (the VMs exist, nothing runs on them); `--only <vm>` restricts every step to the named VMs. `apply` itself decides what is *blocked* ([below](#what-apply-asks-of-deliver)).
 - **`status`** lists the VMs of the topology (name, state as the place reports it, address, size), what is missing, and the progress marks. It says what the place knows and **does not look inside a VM** (`easy-cs-ai status` on the VM, or `ssh`, stays the way).
-- **`destroy`** lists the marked VMs, asks, then removes them and the `known_hosts` line of each ([host keys](spec-deliver.md#rules-of-the-connection)). **What happens to the disks is the integration's decision**, stated in the listing so that the administrator knows what remains: models and accounts live on them. It touches **only marked resources**.
+- **`destroy`** lists the marked VMs, asks, then removes them and the `known_hosts` line of each ([host keys](spec-deliver.md#rules-of-the-connection)): the line of the address and port the place still reports; for a VM it no longer gives one (stopped, lease gone), the command prints the line to remove by hand (a warning, not an error). `status` and `destroy` take **every resource carrying the topology mark** of the target, **including a VM that the configuration no longer names**, listed apart (*not in the configuration*): it is ours by its mark. **What happens to the disks is the integration's decision**, stated in the listing so that the administrator knows what remains: models and accounts live on them. It touches **only marked resources**.
+
+### The generation
+
+Each `script` run writes a **new generation** (a folder named by date and time, [the names](spec-multi-vm.md#names)), and the generation is what the marks record. So that a re-run does not become an update by accident:
+
+- **Two subjects, two sets of options** (settled with the developer, 2026-12-11). **Writing the scripts** is `script` alone: `--output-in <parent>` is the **parent** folder where a new generation is written (default `.`), `--output-as <folder>` is the **folder of the generation itself** (its name is the identifier of the generation); they are exclusive (exit 2) and replace `--output` ([TODO](../TODO.md)). **Applying a configuration** (`plan`, `apply`, and [`deliver`](spec-deliver.md#the-command)) has one option, `--generation <folder>`: it **reuses** an existing generation, the folder holding its scripts, nothing is generated, and the scripts run are those that were reviewed. Without it, the command first does what `easy-cs-ai script <config> --output-in .` does (a new folder `easy-cs-ai-<date-time>` in the current folder, named by the clock, never an existing one) and then runs as if `--generation` named that folder; `plan` does the same with `--output-in <a temporary folder>`. So `apply <config> --target <t>` is equivalent to `script <config> --output-in .` followed by `apply <config> --target <t> --generation <the folder it wrote>`, and it prints that folder's name.
+- `apply` prints the identifier of its generation in the plan and, **after a failure, the command to resume with `--generation <folder>`**. Without it, the re-run writes a new generation: that is the [update path](#marks), not a resume.
+- `plan --generation <folder>` then `apply --generation <folder>` runs exactly what `plan` showed. The logs of `deliver` are in the folder of the generation.
+
+### What `apply` asks of `deliver`
+
+`deliver` keeps no state ([spec: deliver](spec-deliver.md#the-result)): **`apply` decides from the marks and from the result of its own run** what is to do and what is blocked. It calls `deliver --yes --generation <folder>` once per phase: phase 1 with `--only` the VMs that exist and have no `phase1` mark for the generation, then phase 2 with `--only` the VMs with no `phase2` mark whose own phase 1 and those of the engine VMs they read from are marked or just succeeded; a VM whose prerequisites are not met is *blocked* (never passed to `deliver`), and so is a VM that failed to be created or has no address. `apply` has asked for the confirmation, so `deliver` is not asked again.
+
+- **A VM that cannot be created** does not stop the others; `deliver` runs on the VMs that exist, and the phases of the failed one are *blocked* (exit 1).
+- **A VM with no address** after the wait is *blocked* (exit 4), left out of the hosts document by `--only`; the others go on.
+- **A mark that cannot be written** after a success is reported and does not fail the VM: the phase is run again next time, which the scripts allow.
 
 ### Exit codes
 
@@ -60,9 +76,11 @@ From the [contract](spec-script-contract.md#exit-codes), the same for every inte
 | --- | --- |
 | 0 | Done, or nothing to do |
 | 1 | An operation of the place or a script on a VM failed. The error, or the exit code and the log of the script, are printed as given; **nothing is removed on its own**; the other VMs go on and the failure is reported at the end, with every failed VM and its exit code in `--json` |
-| 2 | Usage, invalid configuration or target, an ambiguous reference, a resource of that name that is not ours |
-| 4 | A precondition not met: a name of the target not found, no room, a VM unreachable by SSH, a phase 2 whose phase 1 failed, a tool missing |
+| 2 | Usage, invalid configuration or target (a malformed fingerprint, a credential in the file), an ambiguous reference, a resource of that name that is not ours |
+| 4 | A precondition not met: a name of the target not found, no room, a VM with no address or unreachable by SSH, a host key refused (changed, or not the fingerprint given), a phase 2 whose phase 1 failed, a tool missing |
 | 5 | The place is unreachable or refuses the credentials |
+
+When several kinds happen in one run, the code is that of the **most serious problem**; the rule is kept loose on purpose, since programs read the exit code and people read the report: `--json` lists every failed or blocked VM with its own cause. The exit codes of `deliver` are mapped as they are (its 1 is 1, its 4 is 4).
 
 ## The target file
 
@@ -71,11 +89,13 @@ JSON, `schema_version` 1, written by hand and kept next to the configuration. It
 | Field | Meaning |
 | --- | --- |
 | `topology` | The name of the topology (the shape of a [VM name](spec-config.md#vms)). A VM is named `<topology>-<vm>`; the name is in the mark |
-| `ssh` | `user` (the user the image creates: `ubuntu`, `debian`, `root`; `sudo` without a password when it is not `root`), `identity_file` (**a path** to a private key, never its content; the command does not generate keys), `port` (optional). It is the `ssh` section of the [hosts document](spec-deliver.md#the-hosts-document) |
-| `defaults` | The values of a VM that does not give its own |
-| `vms.<name>` | One entry per VM of the configuration (**a missing entry is an error, an unknown one a warning**); its fields override `defaults`, and an `address` there tells `deliver` the address to use when it is not the one the place reports |
+| `ssh` | `user` (the user the image creates: `ubuntu`, `debian`, `root`; `sudo` without a password when it is not `root`), `identity_file` (**a path** to a private key, never its content; `~` is expanded, a relative path is relative to the target file; the command does not generate keys), `port` (optional). It is the `ssh` section of the [hosts document](spec-deliver.md#the-hosts-document) |
+| `defaults` | The values of a VM that does not give its own (never `address` nor `host_key_fingerprint`, which belong to one machine: exit 2) |
+| `vms.<name>` | One entry per VM of the configuration (**a missing entry is an error, an unknown one a warning**); its fields override `defaults`. Common fields, passed as they are to the hosts document: `address` (the address to use when it is not the one the place reports), `ssh_port` (overrides `ssh.port`) and `host_key_fingerprint` (optional, the SHA-256 fingerprint of the VM's host key, [format and rules](spec-deliver.md#the-hosts-document)) |
 
-The rest (zone, offering, template, network and endpoint for CloudStack; network, pool, image and sizes for KVM) is in the specification of the integration. **No credential in this file**: it is refused (exit 2), not ignored.
+`plan` validates the format of every fingerprint (exit 2, before anything is created). The target file is the only source of a fingerprint in this version: **neither integration fills it by itself**, since neither the ACS API nor libvirt gives a host key out of band, so it serves a VM that already exists (a re-run, a VM of the administrator's) or an image whose host key is known. Reading it from the console of a new VM at its first boot is a possible later step of each integration, to verify. A value written in the target always wins.
+
+The rest (zone, offering, template, network and endpoint for CloudStack; network, pool, image and sizes for KVM) is in the specification of the integration. **No credential in this file**: a key named `apikey`, `secretkey`, `password`, `token` or `secret`, or an `identity_file` that holds a private key instead of a path, is refused (exit 2), not ignored; an integration adds the names of its own.
 
 ## Marks
 
@@ -109,7 +129,18 @@ Common to every integration, with a **fake of the place** (a local HTTP server a
 
 ## Decisions
 
-Settled with the developer on 2026-12-05 (the specification as a whole still waits for approval before any code):
+Settled with the developer on 2026-12-05, and the specification as a whole accepted on 2026-12-11, after a review of it with `spec-deliver.md`: the [generation](#the-generation) (`--output-in` and `--output-as` on `script` only, `--generation` to apply one), [what `apply` asks of `deliver`](#what-apply-asks-of-deliver), the fingerprint and `ssh_port` in the target, the exit codes, `destroy` and the VMs outside the configuration, the library and `deliver` as a layer under the integrations:
 
-1. **One library for the common part.** The package has one library for the target file (the table above) and the plan, apply and marks loop; each integration brings only its own functions for the place (check and resolve, find, create, address, destroy). The two commands do not copy each other's code.
+1. **One library for the common part, and `deliver` as a small layer under the integrations.** The package has one library for the target file (the table above) and the plan, apply and marks loop; each integration brings only its own functions for the place (check and resolve, find, create, address, destroy). The two commands do not copy each other's code. Its shape, in bash like the rest ([scripting decision](decision-scripting-language.md)). **It belongs to layer 3, not to layer 1**: the integrations create VMs and deliver the scripts of the VM script layer, they install no component, and "install script" stays the word of layer 1 (`install_scripts/`).
+   - **The library** (sourced by the subcommands, which belong to the layer 2 CLI and hand over to layer 3, as `script` does): `vm_script/lib/integration.sh` (common) and one file per integration (`integration-kvm.sh`, `integration-cloudstack.sh`).
+   - **`deliver` is a small layer of its own** (`vm_script/lib/deliver.sh`, behind the command [`deliver`](spec-deliver.md)), not part of the library: **an integration runs the command `easy-cs-ai deliver` and reads its `--json`, it never sources `deliver.sh`**. The hosts document and the result are the only link, so a fake `deliver` on the `PATH` serves the tests, and the command serves a delivery by hand or by another tool, on VMs the administrator made. `deliver` knows nothing of any integration.
+   - (`spec-kvm.md`, on the branch `kvm-v1`, says the creation of VMs lives in `install_scripts/lib/`: to correct when that branch takes this one.)
+   - **The common part provides**: reading and validating the target (the fields above, the refusals), the [generation](#the-generation), the plan and its rendering, the loop of `apply`, the call to `deliver` and the hosts document (checked by the validator of `deliver`), the marks diff, `--json`, the exit codes and their precedence.
+   - **An integration provides** the rows of [the table below](#what-an-integration-provides) as functions with the prefix of its name (`kvm_check`, `kvm_find`, `kvm_create`, `kvm_address`, `kvm_mark_write`, `kvm_mark_read`, `kvm_destroy`), and declares its own target fields, options and credential names. It reads no other part of the library's state.
+   - **The `--json` documents** of `plan`, `apply` and `status` share a minimal shape: per VM, `name`, `state`, `address`, `marks`, and `steps` (`create`, `phase1`, `phase2`, each `done`, `to do`, `blocked` or `failed` with its cause), and the generation; an integration may add fields.
+   - **No lock** in this version: two `apply` at once on the same topology are not supported, and the specification says so rather than guard against it.
 2. **The four verbs are the interface of an integration**: `cloudstack` and `kvm` are the first two, and a later one follows the same verbs.
+
+## Open questions
+
+None for now. The points of the review of 2026-12-11 (the options of the generation, the target file, `apply` and `deliver`, the exit codes, `destroy` and `status`, the library) were all settled with the developer and are written above.
