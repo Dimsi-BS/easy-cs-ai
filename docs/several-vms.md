@@ -4,11 +4,11 @@
 
 This page takes an administrator from nothing to a stack spread over several VMs, in the order they do it: describe the VMs, generate the scripts, run the install scripts, run the link scripts. The usual case is one **engine VM** (often with a GPU) and one **web VM** that shows its models in a chat interface. Nothing is typed on a VM but the scripts: the commands of the CLI stay available (see [CLI commands](cli-commands.md)), the scripts are made of them.
 
-What was run: the scenario of several VMs, on three libvirt VMs (one engine VM, two web VMs) with Ubuntu 24.04, CPU only, the model answering the api container of LibreChat. The scenario now runs on one engine VM and one web VM, the usual case of this page, with a conversation through the chat route of LibreChat: written, not run yet ([tests](../tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh)). Other distributions and GPUs are not run, see [supported distributions](../README.md#supported-distributions).
+What was run: the scenario of several VMs, on three libvirt VMs (one engine VM, two web VMs) with Ubuntu 24.04, CPU only, the model answering the api container of LibreChat. The scenario now runs on one engine VM and one web VM, the usual case of this page, with a conversation through the chat route of LibreChat: written, not run yet ([tests](../tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh)). Other distributions and GPUs are not run, see [supported distributions](supported-distributions.md).
 
 ## 1. Describe the VMs: `config new`
 
-Install the CLI on **your own machine** (step 1 of [Getting started](../README.md#getting-started)), then:
+Install the CLI on **your own machine** (step 1 of [Getting started](getting-started.md#1-install-the-cli)), then:
 
 ```bash
 easy-cs-ai config new
@@ -66,4 +66,4 @@ A script that fails prints what to do. In short:
 
 ## And then
 
-Use the stack and look after it: see the [README](../README.md#getting-started) for the chat and the API, and [`status`](cli-commands.md) on each VM. Updating and maintaining a running stack is not covered by a page yet ([rc4](rc4.md)).
+Use the stack and look after it: see [getting started](getting-started.md#3-use-it) for the chat and the API, and [`status`](cli-commands.md) on each VM. Updating and maintaining a running stack is not covered by a page yet ([rc4](rc4.md)).

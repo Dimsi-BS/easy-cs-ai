@@ -1,0 +1,63 @@
+# Status and roadmap
+
+[← Back to docs](README.md)
+
+**Status:** describes `main` on 2026-12-11, which is ahead of the latest release (`v0.1.0-rc3`). The [README](../README.md) describes the release; this page says what the development branch has. [TODO.md](../TODO.md) lists the gap between what is specified and what is implemented.
+
+> **Early development.** Ollama, llmfit, nginx (self-signed certificate) and LibreChat install, run and uninstall on an Ubuntu 24.04 VM (see [tests](../tests/README.md#integration-tests-on-a-vm)), through the CLI (`status`, `install`, `uninstall`, `add`, `remove`, `apply`, `config new`, `config edit`, `script`) and the VM script generator. The vLLM script is written and unit-tested but has never run on a GPU, AnythingLLM is not integrated yet, Debian 12 and 13 are targeted and unit-tested but have not been run on a machine (see [supported distributions](supported-distributions.md)), a GPU and Let's Encrypt itself (the `provided` certificate ran on a VM, Let's Encrypt only against a test ACME server) are untested, and the `.deb`/`.rpm` packages are built and installed in clean Ubuntu 24.04 and Fedora containers (`tests/packaging`), and the GitHub release workflow has published the pre-releases `v0.1.0-rc1` to `v0.1.0-rc3`.
+
+## Components
+
+### AI inference engines
+
+Several AI inference engines are supported, in integration order (see [decision-integration-order](decision-integration-order.md)):
+
+1. Ollama
+2. vLLM
+
+### Authentication
+
+Some inference engines do not provide authentication nor HTTPS so a reverse proxy wraps them to provide HTTPS and an API key access.
+
+- nginx
+
+### AI model provisioning
+
+- llmfit
+
+### Chat interface websites
+
+In integration order, see [decision-integration-order](decision-integration-order.md):
+
+1. LibreChat
+2. AnythingLLM
+
+## Roadmap
+
+Planned work, in dependency order:
+
+| Layer           | Item                             | Status      |
+| --------------- | -------------------------------- | ----------- |
+| Install scripts | Ollama install script            | Written, unit-tested, run on an Ubuntu 24.04 VM (see [tests](../tests/integration/README.md)): install, re-run, reboot, uninstall |
+| Install scripts | vLLM install script              | Written (Python environment, one `vllm@` instance per model, see [decision](decision-vllm-install.md)), unit-tested without a GPU; never run on a machine with a GPU, no lock file of the dependencies yet |
+| Install scripts | llmfit install script            | Written, unit-tested, run on an Ubuntu 24.04 VM (see [tests](../tests/integration/README.md)) (CPU-only) |
+| Install scripts | Reverse proxy (HTTPS + API key)  | nginx written and unit-tested (self-signed, provided or Let's Encrypt certificate); the self-signed and `provided` cases run on an Ubuntu 24.04 VM, and the Let's Encrypt case run there against Pebble, a test ACME server (see [tests](../tests/integration/README.md)); Let's Encrypt itself (staging or production, a real domain) not tested |
+| Install scripts | LibreChat install script         | Written, unit-tested, run on an Ubuntu 24.04 VM (see [tests](../tests/integration/README.md)): Docker installed from its repository, install, re-run, reboot, uninstall (kept and purged data), real chat through Ollama |
+| Package / CLI   | CLI dispatcher + tarball/deb/rpm | Dispatcher and tarball written and unit-tested; `.deb`/`.rpm` built with nfpm and checked (contents, modes, dependencies, `ecsai` link, install and removal on `ubuntu:24.04` and `fedora:latest`, pre-release naming); release workflow run for the pre-releases `v0.1.0-rc1` to `v0.1.0-rc3` (the packages checked here include the file-mode fix, not yet released) |
+| Package / CLI   | `status` command                 | Written, unit-tested |
+| Package / CLI   | `install` command                | Written, unit-tested |
+| Package / CLI   | `add` / `remove` model commands  | Written, unit-tested with fake components; `remove` is step 5c of `lifecycle.sh`, written, **not run on a VM** |
+| Package / CLI   | `install --keep-options` and the warning of the options an install again resets | Written, unit-tested with fake components ([decision](decision-reinstall-options.md), [maintenance](maintenance.md#change-the-options-of-a-component)); step 4 of `lifecycle.sh` uses the flag, written, **not run on a VM** |
+| Package / CLI   | `remove` warning when a link file names the model (moving a model is out of rc4) | Warning written, unit-tested with fake components, not run on VMs |
+| Package / CLI   | `apply` command                  | Written, unit-tested with fake components |
+| Package / CLI   | Update of a package (`apply --upgrade`, `script --upgrade`, no downgrade by an old install script, `unchanged` / `reconfigured` / `upgraded` statuses) | Written, unit-tested with fake components ([spec-update](spec-update.md), [maintenance](maintenance.md#update-to-a-newer-package)); the `update` step of `lifecycle.sh` and `multi-vm.sh` is written and **not run on a VM** |
+| Package / CLI   | `relink` and `export-link --refresh` (repoint a web VM to a replaced, re-keyed or renamed engine VM, with no new generation) | Written, unit-tested with fake components ([spec](spec-maintenance-commands.md#4-easy-cs-ai-relink), [maintenance](maintenance.md#link-again-after-a-change-of-the-engine-vm)); **not run on a VM** |
+| Package / CLI   | `config new`, `config edit` and `script` commands | Written (hand over to the generator) |
+| Package / CLI   | `component proxy nginx show-certificate` and `rotate-key` | Written, unit-tested with fake components ([spec](spec-maintenance-commands.md), [maintenance](maintenance.md#rotate-the-api-key)); run once on Ubuntu (WSL) with the real nginx (401 of the old key, 200 of the new); **not run on a VM** of the scenario |
+| Package / CLI   | `component` and `exec` commands  | Written, unit-tested with fake components (`component` replaces the types as commands of the root) |
+| VM post-install | Engine and web interfaces on several VMs | Written, unit-tested (one script per VM, the next steps, the certificate and the endpoint link); the [several-VM scenario](../tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh) is written, its conversation through the chat route of LibreChat **not run on a VM** |
+| VM post-install | Post-install script              | Written (emitted by the generator), unit-tested |
+| VM post-install | Script generator (`config new`, `config edit`, `script`) | Written, unit-tested |
+| VM post-install | Follow-up scripts (no `easy-cs-ai` command typed on a VM) | Written, unit-tested with fake components and run on three VMs by `multi-vm.sh` ([spec-multi-vm](spec-multi-vm.md#follow-up-scripts)): `proxy nginx export-link`, `run-phase`, the folder per generation with the install script of each VM (phase 1) and the link script of each web VM (phase 2). Not run on VMs yet; the other scenarios were not run again |
+| CloudStack      | Topology page (define, create, monitor) | Specified ([spec-cloudstack](spec-cloudstack.md)), not started; depends on the models of the format of version 2 (a model names its engine and its chat interface) and the editor of [several VMs](spec-multi-vm.md) (proposed) |
+| CloudStack      | Status document of the proxy (use of the models) | Generation written and unit-tested (`install_scripts/lib/status-document.sh`: components, models with their use counted from the access log, endpoints, certificate, system); publication by the proxy (access log format, timer, status path, monitoring key, origin) specified, not written |

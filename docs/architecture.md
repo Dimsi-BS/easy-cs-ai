@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed. Describes `main` on 2026-12-11 and, drawn with dashed lines, what is specified and not implemented: the integrations that create VMs (`deliver`, `kvm`, `cloudstack`, whose specifications are still on the branches `kvm-cloudstack-common`, `kvm-v1` and `cloudstack-v1`) and the page of the CloudStack UI. What is built and what is not is in the [roadmap](../README.md#roadmap) and [TODO.md](../TODO.md); this page says how the parts fit. A change that adds a layer, a component, a file passed between parts or a flow between machines updates this page in the same change.
+**Status:** proposed. Describes `main` on 2026-12-11 and, drawn with dashed lines, what is specified and not implemented: the integrations that create VMs (`deliver`, `kvm`, `cloudstack`, whose specifications are still on the branches `kvm-cloudstack-common`, `kvm-v1` and `cloudstack-v1`) and the page of the CloudStack UI. What is built and what is not is in the [roadmap](status.md#roadmap) and [TODO.md](../TODO.md); this page says how the parts fit. A change that adds a layer, a component, a file passed between parts or a flow between machines updates this page in the same change.
 
 ## The layers
 
@@ -101,7 +101,7 @@ See [docs/cli-commands](cli-commands.md) for the full command reference and [doc
 
 A generator, run interactively by an administrator, produces the VM post-install script (one per VM when the stack is spread over several VMs; the generator also creates and edits the configuration, see [docs/spec-multi-vm](spec-multi-vm.md)). The generated script is small and self-contained: it downloads the package from a pinned source (version and checksum fixed in the script, a mirror URL for restricted networks), embeds the configuration and hands it to `easy-cs-ai apply`. The package is downloaded rather than embedded because VM user-data is size-limited, see [docs/decision-vm-generator](decision-vm-generator.md).
 
-**Principle: installing needs no `easy-cs-ai` command typed on a VM** (the scripts are written, see the [roadmap](../README.md#roadmap) for what is left). To install, a person runs a script the generator wrote, or nothing when the cloud runs it as user-data. The commands stay available to a human, for the use of the stack and for an installation by hand. Besides the post-install script, the generator writes the scripts of the steps that follow when there are any, for instance the *link script* of a web VM that shows the models of an engine VM, fed by a file that the engine VM writes (its URL, API key and certificate: nothing secret is ever generated). See [docs/spec-multi-vm](spec-multi-vm.md#follow-up-scripts).
+**Principle: installing needs no `easy-cs-ai` command typed on a VM** (the scripts are written, see the [roadmap](status.md#roadmap) for what is left). To install, a person runs a script the generator wrote, or nothing when the cloud runs it as user-data. The commands stay available to a human, for the use of the stack and for an installation by hand. Besides the post-install script, the generator writes the scripts of the steps that follow when there are any, for instance the *link script* of a web VM that shows the models of an engine VM, fed by a file that the engine VM writes (its URL, API key and certificate: nothing secret is ever generated). See [docs/spec-multi-vm](spec-multi-vm.md#follow-up-scripts).
 
 ## One machine
 

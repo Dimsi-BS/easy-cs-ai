@@ -6,7 +6,7 @@ This file lists the **gap between what is specified (or decided) and what is imp
 
 ## How to keep it
 
-- **When you specify something you do not implement in the same change, add a line here.** When you implement it, remove the line (and update the `Status` of the spec and the [roadmap](README.md#roadmap)).
+- **When you specify something you do not implement in the same change, add a line here.** When you implement it, remove the line (and update the `Status` of the spec and the [roadmap](docs/status.md#roadmap)).
 - One line per item: what, the spec that defines it, what exists today, and what blocks it or depends on it when that matters.
 - An item is *specified, not implemented*, or *implemented, not verified* (written and unit-tested, never run in the real environment). Nothing here is a bug of what exists.
 - A spec that is only `proposed` can still change: the item is then a candidate, not a commitment.
