@@ -126,7 +126,7 @@ For each link file (copied to this VM by any means, mode 0600 or stricter: a fil
 
 | Task | Sequence |
 | ---- | -------- |
-| **Replace an engine VM** (same name, same address or another) | Install the new VM from the **same** install script (or `apply`), which writes its link file and its models; copy the file to the web VM; `easy-cs-ai relink <file> [--host <engine-vm>=<address>]`. The old VM is then deleted. |
+| **Replace an engine VM** (same name, same address or another) | Install the new VM from the **same** install script (not `apply` alone: `apply` installs the components and writes no link file, only the install script does, through `export-link`), which writes its link file and its models; copy the file to the web VM; `easy-cs-ai relink <file> [--host <engine-vm>=<address>]`. The old VM is then deleted. |
 | **Rotate the key** | On the engine VM: `rotate-key` (rewrites the link file); copy the file; on each web VM: `relink <file>`. |
 | **New `--server-name`** of an engine VM | `install proxy nginx` with all its options and the new name (the certificate is renewed), `export-link --refresh`, copy, `relink`. |
 | **New certificate** (renewed, provided) | `export-link --refresh`, copy, `relink`. |
