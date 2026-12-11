@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# The conversation through the chat route of LibreChat, shared by the scenarios multi-vm.sh and lifecycle.sh, see
+# tests/integration/README.md#the-conversation-through-librechat. Written, not run on a VM.
+# This file is meant to be sourced, not executed.
+
+# librechat_conversation <port> <endpoint> <model> <email> <password> <command…>: a conversation through the chat route
+# of the LibreChat that listens on 127.0.0.1:<port>, as its web page holds one (the routes of LibreChat 0.8.7, the
+# version librechat.sh pins). <command…> runs, on the machine of LibreChat, the bash script it reads on its standard
+# input and prints what that script prints (the `ssh` of vm.sh). The test account <email> logs in, the message is
+# posted to the endpoint (POST /api/agents/chat/<endpoint>: the generation starts on the server, the answer is its
+# stream and conversation ids), the SSE stream of the generation is followed until its final event (a 404 when it is
+# already over), then the conversation is read back (GET /api/messages/<conversation>). Prints `reply` when the
+# conversation holds a reply of the model with text and no error, else what went wrong. An error of the engine (a
+# refused key or certificate) is no failed request: LibreChat stores it as an error part of the reply. The password
+# goes on the standard input of jq here, of the SSH connection, then of curl there: on no command line.
+librechat_conversation() {
+    local port="$1" endpoint="$2" model="$3" email="$4" password="$5"
+    shift 5
+    {
+        printf 'port=%q endpoint=%q model=%q\n' "$port" "$endpoint" "$model"
+        printf 'login=%q\n' "$(printf '%s' "$password" | jq -Rsc --arg e "$email" '{email: $e, password: .}')"
+        cat <<'SH'
+api="http://127.0.0.1:$port/api"
+tok="$(printf '%s' "$login" | curl -s -X POST "$api/auth/login" -H 'Content-Type: application/json' --data-binary @- | jq -r '.token // empty' 2>/dev/null)"
+[[ -n "$tok" ]] || { echo 'the test account does not log in'; exit 0; }
+body="$(jq -nc --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg e "$endpoint" --arg m "$model" '{
+    text: "Say hello in one short sentence.", sender: "User", isCreatedByUser: true, messageId: $id,
+    parentMessageId: "00000000-0000-0000-0000-000000000000", conversationId: null,
+    endpoint: $e, endpointType: "custom", model: $m }')"
+started="$(curl -s -X POST "$api/agents/chat/$endpoint" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d "$body")"
+stream_id="$(jq -r '.streamId // empty' <<<"$started" 2>/dev/null)"
+convo="$(jq -r '.conversationId // empty' <<<"$started" 2>/dev/null)"
+if [[ -z "$stream_id" || -z "$convo" ]]; then
+    echo "the chat route started no generation: $(tr -s '\n' ' ' <<<"$started" | head -c 200)"
+    exit 0
+fi
+stream="$(curl -sN --max-time 300 "$api/agents/chat/stream/$stream_id" -H "Authorization: Bearer $tok")"
+case "$stream" in
+*'"final":true'*) how='final event' ;;
+*'event: error'*) how="error event: $(grep -m1 '^data:' <<<"$stream" | head -c 200)" ;;
+*'Stream not found'*) how='over before the stream was followed' ;;
+*) how='no final event within 300 s' ;;
+esac
+curl -s "$api/messages/$convo" -H "Authorization: Bearer $tok" | jq -r --arg how "$how" '
+    def text_of: ([.content[]? | select(.type == "text") | .text | if type == "object" then .value else . end | strings] | join("")) + ((.text // "") | strings);
+    if type != "array" then "the conversation cannot be read (\($how))"
+    else [.[] | select(.isCreatedByUser == false)] as $r
+        | if ($r | length) == 0 then "no reply in the conversation (\($how))"
+          elif any($r[]; .error == true or any(.content[]?; .type == "error")) then
+              "an error in the reply (\($how)): " + ([$r[] | .content[]? | select(.type == "error") | .error | tostring] | join(" ") | gsub("\\s+"; " ") | .[0:200])
+          elif any($r[]; (text_of | length) > 0) then "reply"
+          else "an empty reply (\($how))" end
+    end' 2>/dev/null || echo "the conversation cannot be read ($how)"
+SH
+    } | "$@"
+}
