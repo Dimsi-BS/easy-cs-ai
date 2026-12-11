@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted (developer, 2026-12-11), specification only: the code can be written ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It holds what the **CloudStack integration through its API** (`easy-cs-ai cloudstack`) and the **KVM integration** (`easy-cs-ai kvm`) have in common, taken from their two specifications, where it was written twice. Each of them keeps what only it does and points here for the rest. The delivery of the scripts is [spec: deliver](spec-deliver.md). The work of this subject is done on the branch `kvm-cloudstack-common`.
+**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)); the changes of the pull request #69 are proposals still to be approved point by point. Nothing of this is written. It holds what the **CloudStack integration through its API** (`easy-cs-ai cloudstack`) and the **KVM integration** (`easy-cs-ai kvm`) have in common, taken from their two specifications, where it was written twice. Each of them keeps what only it does and points here for the rest. The delivery of the scripts is [spec: deliver](spec-deliver.md). The work of this subject is done on the branch `kvm-cloudstack-common`.
 
 ## Purpose
 
@@ -129,7 +129,7 @@ Common to every integration, with a **fake of the place** (a local HTTP server a
 
 ## Decisions
 
-Settled with the developer on 2026-12-05, and the specification as a whole accepted on 2026-12-11 (the changes of that day: the [generation](#the-generation) and `--generation`, [what `apply` asks of `deliver`](#what-apply-asks-of-deliver), the fingerprint and `ssh_port` in the target, the precedence of the exit codes, `destroy` and the VMs outside the configuration, the shape of the library):
+Settled with the developer on 2026-12-05, and the specification as a whole still waiting for approval (proposed changes, not yet approved: the [generation](#the-generation) and `--generation`, [what `apply` asks of `deliver`](#what-apply-asks-of-deliver), the fingerprint and `ssh_port` in the target, the precedence of the exit codes, `destroy` and the VMs outside the configuration, the shape of the library):
 
 1. **One library for the common part.** The package has one library for the target file (the table above) and the plan, apply and marks loop; each integration brings only its own functions for the place (check and resolve, find, create, address, destroy). The two commands do not copy each other's code. Its shape, in bash like the rest ([scripting decision](decision-scripting-language.md)), in `install_scripts/lib/` next to the `cli-*.sh`: **`integration.sh`** (common) and one file per integration (`integration-kvm.sh`, `integration-cloudstack.sh`), sourced by the command.
    - **The common part provides**: reading and validating the target (the fields above, the refusals), the [generation](#the-generation), the plan and its rendering, the loop of `apply`, the call to `deliver` and the hosts document (checked by the validator of `deliver`), the marks diff, `--json`, the exit codes and their precedence.

@@ -61,7 +61,8 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 
 Specification only, nothing written ([spec: deliver](docs/spec-deliver.md)). Pull requests of this subject target the branch `kvm-cloudstack-common`, not `main`; `cloudstack-v1` and `kvm-v1` take it from there.
 
-- [ ] **The shared library of the integrations** (`install_scripts/lib/integration.sh`: target file, generation, plan/apply/marks loop, hosts document, `--json`, exit codes; [spec](docs/spec-integration-commands.md), accepted 2026-12-11), with the unit tests common to every integration against a fake of the place; then `kvm` and `cloudstack` on top of it (their own sections).
+- [ ] **Approve the specification of the shared commands** ([spec: the commands of an integration](docs/spec-integration-commands.md)) with the developer before any code ([AGENTS.md](AGENTS.md)). The spec of `deliver` itself is accepted (2026-12-11).
+- [ ] **The shared library of the integrations** (`install_scripts/lib/integration.sh`: target file, generation, plan/apply/marks loop, hosts document, `--json`, exit codes; [spec](docs/spec-integration-commands.md), proposed), with the unit tests common to every integration against a fake of the place; then `kvm` and `cloudstack` on top of it (their own sections).
 - [ ] **`easy-cs-ai deliver`**: hosts document, wait for SSH, phase 1 in parallel, phase 2 with the link files, `--json` result; unit tests with a fake `ssh` and `scp`, then `multi-vm.sh` through a hosts document.
 
 ## Apache CloudStack integration
