@@ -30,10 +30,10 @@ An integration is **the creation of the VMs, followed by one call to `deliver`**
 ## The command
 
 ```text
-easy-cs-ai deliver <config> --hosts <hosts-file> [--output <dir> | --generation <folder>] [--phase 1|2] [--only <vm>]... [--timeout <s>] [--yes]
+easy-cs-ai deliver <config> --hosts <hosts-file> [--output-in <parent> | --output-as <folder> | --generation <folder>] [--phase 1|2] [--only <vm>]... [--timeout <s>] [--yes]
 ```
 
-It runs **the scripts of a generation on machines it reaches by SSH**. It takes the configuration (and generates a new generation in `--output`, the parent folder, default `.` as `script` does, or reads the existing one named by `--generation`, so that what is run is what the administrator reviewed; the two are exclusive, exit 2), and a **hosts document** that says where each VM of the configuration is.
+It runs **the scripts of a generation on machines it reaches by SSH**. It takes the configuration (and generates a new generation in `--output-in` (the parent folder, default `.`) or `--output-as` (the folder itself), as `script` does, or reads the existing one named by `--generation`, so that what is run is what the administrator reviewed; the two are exclusive, exit 2), and a **hosts document** that says where each VM of the configuration is.
 
 ### The hosts document
 

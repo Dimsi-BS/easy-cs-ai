@@ -32,8 +32,8 @@ A new integration (another cloud, another hypervisor) is the part of this table 
 ## Commands
 
 ```text
-easy-cs-ai <integration> plan    <config> --target <target-file> [--output <dir> | --generation <folder>]
-easy-cs-ai <integration> apply   <config> --target <target-file> [--output <dir> | --generation <folder>] [--yes] [--create-only] [--only <vm>]...
+easy-cs-ai <integration> plan    <config> --target <target-file> [--output-in <parent> | --output-as <folder> | --generation <folder>]
+easy-cs-ai <integration> apply   <config> --target <target-file> [--output-in <parent> | --output-as <folder> | --generation <folder>] [--yes] [--create-only] [--only <vm>]...
 easy-cs-ai <integration> status  <config> --target <target-file>
 easy-cs-ai <integration> destroy <config> --target <target-file> [--yes]
 ```
@@ -56,7 +56,7 @@ All accept `--json` and `--dry-run` like the other commands ([rule](decision-jso
 
 Each `script` run writes a **new generation** (a folder named by date and time, [the names](spec-multi-vm.md#names)), and the generation is what the marks record. So that a re-run does not become an update by accident:
 
-- `--output <dir>` is the **parent** where a new generation is written (as in `script`; default `.`; for `plan`, a temporary folder when it is not given). `--generation <folder>` **reuses** an existing generation (the same option on [`deliver`](spec-deliver.md#the-command)): nothing is generated, and the scripts run are those that were reviewed. The two are exclusive (exit 2).
+- **Two subjects, two sets of options** (settled with the developer, 2026-12-11). **Writing the scripts**: `--output-in <parent>` is the **parent** folder where a new generation is written (default `.`; for `plan`, a temporary folder when it is not given), `--output-as <folder>` is the **folder of the generation itself** (its name is the identifier of the generation); they are exclusive (exit 2), and `script` takes the same two instead of `--output`, which goes ([TODO](../TODO.md)). **Applying a configuration**: `--generation <folder>` **reuses** an existing generation, the folder holding its scripts (the same option on [`deliver`](spec-deliver.md#the-command)): nothing is generated, and the scripts run are those that were reviewed. `--generation` excludes `--output-in` and `--output-as` (exit 2).
 - `apply` prints the identifier of its generation in the plan and, **after a failure, the command to resume with `--generation <folder>`**. Without it, the re-run writes a new generation: that is the [update path](#marks), not a resume.
 - `plan --generation <folder>` then `apply --generation <folder>` runs exactly what `plan` showed. The logs of `deliver` are in the folder of the generation.
 
@@ -142,7 +142,7 @@ Settled with the developer on 2026-12-05, and the specification as a whole still
 
 The changes proposed in the pull request #69 that the developer has not answered yet (2026-12-11); the status stays `proposed` until they are:
 
-1. **The options for the generation**: `--generation <folder>` (reuse an existing generation; `--output <dir>` stays the parent of a new one, as in `script`), as written here, or `--output-in <parent>` and `--output-as <folder>` (the folder of the generation, reused if it exists, created under that name otherwise), which the developer suggested. Either way, what becomes of `--output` of `script`, already implemented as a parent folder: kept, or renamed.
+1. ~~The options for the generation~~: settled on 2026-12-11, see [the generation](#the-generation).
 2. **The target file**: `ssh_port` and `host_key_fingerprint` per VM (validated by `plan`, not in `defaults`), no integration filling the fingerprint by itself in the first version, the common refusals of credentials, the rules for `identity_file`.
 3. **`apply` calls `deliver` per phase**, deciding from the marks what is to do or blocked, with `deliver` trusting the caller on `--phase 2`.
 4. **The exit codes**: a host key refused is 4, the precedence 5, 1, 4, a VM not created or without an address *blocked* while the others go on, a mark that cannot be written not fatal. (The precedence also applies to `deliver`.)
