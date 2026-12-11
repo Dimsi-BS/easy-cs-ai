@@ -59,9 +59,9 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 - [ ] **What a failed script prints** (the journal, run the same script again, [spec](docs/spec-multi-vm.md#when-a-script-fails)): unit-tested with fake components, never seen on a VM after a real failure; [docs/several-vms.md](docs/several-vms.md) says the same.
 - [ ] **The scenario of several VMs** ([tests](tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh)): written, to be run.
 
-## Apache CloudStack integration
+## Apache CloudStack page in the UI (long term)
 
-Specification only, nothing written ([spec: CloudStack](docs/spec-cloudstack.md)). The format of version 2 it needs is implemented.
+Specification only, nothing written ([spec: CloudStack page](docs/spec-cloudstack.md)). **Much later than the integration through the CloudStack API** (`easy-cs-ai cloudstack`, specified on the branch `cloudstack-v1`, tracked there with `deliver` and `kvm`): the page comes after that integration has run on a real CloudStack. The format of version 2 it needs is implemented.
 
 - [ ] **Topology page** (define, create, monitor) as a native section of the CloudStack UI, contributed to `apache/cloudstack`.
 - [ ] **Core in Rust**, a library with no input or output, built for Linux (the CLI) and WebAssembly (the page): reopens [decision: scripting language](docs/decision-scripting-language.md), proposed for this part only.

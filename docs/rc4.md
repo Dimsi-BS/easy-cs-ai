@@ -34,7 +34,7 @@ Kept for later, and stated as such in the README:
 - vLLM (written, never run on a GPU) and a GPU in general; rc4 is CPU only, on Ubuntu 24.04.
 - AnythingLLM: not started, and not necessarily relevant, so it is not a planned item of rc4 or of what follows.
 - Debian 12 and 13 (scenario written, never run) and Let's Encrypt against the real service: stated as untested, not blocking.
-- The Apache CloudStack integration ([spec](spec-cloudstack.md)) and every constraint of a platform, such as the size of the user-data: the scripts are minimal thanks to the phase commands, and the platforms are another subject. The publication of the status document by the proxy (the timer, `/easy-cs-ai/status.json`, the monitoring key) is out too: #22 only brings the generator of the document.
+- The Apache CloudStack integration, through its API or as a page of its UI ([page spec](spec-cloudstack.md), long term), and every constraint of a platform, such as the size of the user-data: the scripts are minimal thanks to the phase commands, and the platforms are another subject. The publication of the status document by the proxy (the timer, `/easy-cs-ai/status.json`, the monitoring key) is out too: #22 only brings the generator of the document.
 - A command that finishes the link between VMs from one VM to the other, and **any transfer of files between VMs**: the administrator moves the link file with the means of their choice, and the documentation only says that it is a secret to protect while it travels.
 - Three VMs or more.
 
@@ -109,4 +109,4 @@ Anything found while running these is fixed, or recorded in the README as a know
 
 ## After rc4
 
-In this order, each decided with its own specification: the publication of the status document and the CloudStack page (with the platforms and the size of the user-data), vLLM on a GPU, Debian, then the command that finishes the link between VMs. `0.1.0` follows the first candidate that needs no change after its runs.
+In this order, each decided with its own specification: the integrations that create VMs (`deliver`, `kvm`, then `cloudstack` through its API, with the platforms and the size of the user-data), vLLM on a GPU, Debian, then the command that finishes the link between VMs. The publication of the status document and the CloudStack page, much later, come after the integration through the API has run on a real CloudStack. `0.1.0` follows the first candidate that needs no change after its runs.

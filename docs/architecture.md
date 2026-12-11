@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed. Describes `main` on 2026-12-11 and, drawn with dashed lines, what is specified and not implemented: the integrations that create VMs (`deliver`, `kvm`, `cloudstack`, whose specifications are still on the branches `kvm-cloudstack-common`, `kvm-v1` and `cloudstack-v1`) and the page of the CloudStack UI. What is built and what is not is in the [roadmap](status.md#roadmap) and [TODO.md](../TODO.md); this page says how the parts fit. A change that adds a layer, a component, a file passed between parts or a flow between machines updates this page in the same change.
+**Status:** proposed. Describes `main` on 2026-12-11 and, drawn with dashed lines, what is specified and not implemented: the integrations that create VMs (`deliver`, `kvm`, `cloudstack`, whose specifications are still on the branches `kvm-cloudstack-common`, `kvm-v1` and `cloudstack-v1`) and the page of the CloudStack UI. Two CloudStack subjects are kept apart: the integration through the **CloudStack API** (`cloudstack`, layer 4) is the near term, the **page of the UI** (the last layer) is much later, after the API integration has run on a real CloudStack. What is built and what is not is in the [roadmap](status.md#roadmap) and [TODO.md](../TODO.md); this page says how the parts fit. A change that adds a layer, a component, a file passed between parts or a flow between machines updates this page in the same change.
 
 ## The layers
 
@@ -10,7 +10,7 @@ Each layer calls the layers below it and is never called by them: a layer can be
 
 ```mermaid
 graph TD
-    subgraph L5["CloudStack page (specified)"]
+    subgraph L5["CloudStack page (specified, long term)"]
         Page["Section of the CloudStack UI\n(define, create, monitor)"]
         Core["Core in Rust, built for WebAssembly\n(validation, sizing, generation)"]
     end
@@ -63,7 +63,7 @@ graph TD
 | 2. Package and CLI | [package](../package/README.md), `install_scripts/lib/cli-*.sh` | One program, `easy-cs-ai`, packaged as tarball, `.deb` and `.rpm`: chains the scripts (`install`, `add` with rollback, `apply` of a [configuration](spec-config.md)), reads the state (`status`), mirrors the actions of a component (`component`, `exec`), runs a phase of a generated script (`run-phase`) | Layer 1, on the same machine |
 | 3. Generator | [vm_script](../vm_script/README.md) | Asks the [journey](spec-journey.md) (`config new`, `config edit`) and turns a configuration into a [folder of scripts](spec-multi-vm.md#follow-up-scripts), one per VM and per phase (`script`), each small and self-contained: it downloads the pinned package and hands its slice to `run-phase` | Nothing at run time: it writes files |
 | 4. Integrations (specified) | not written | Create the VMs of a configuration where they live (`kvm`, `cloudstack`), then run the scripts of layer 3 in them by SSH (`deliver`) | The hypervisor or the cloud, then the VMs by SSH |
-| CloudStack page (specified) | not written, in `apache/cloudstack` | The same journey, in the CloudStack UI, over a core shared with the CLI | The CloudStack API from the browser, the status document of the VMs |
+| CloudStack page (specified, long term) | not written, in `apache/cloudstack`, after the `cloudstack` integration has run | The same journey, in the CloudStack UI, over a core shared with the CLI | The CloudStack API from the browser, the status document of the VMs |
 
 Two rules hold the layers apart:
 
@@ -185,7 +185,9 @@ graph LR
 
 What every integration keeps: only what it created and marked is listed or destroyed; `plan` changes nothing; `apply` is resumable from the marks; no secret in the target file, the plan, the logs, the marks or the seed. The only secret in motion is the API key of an engine VM, in the link file that `deliver` carries in phase 2.
 
-## The CloudStack page (specified)
+## The CloudStack page (specified, long term)
+
+Not to be confused with the `cloudstack` integration of layer 4, which uses the CloudStack API from the administrator's machine and is the near term. The page comes much later, once that integration has run on a real CloudStack.
 
 A section of the CloudStack UI, contributed to `apache/cloudstack` ([spec: CloudStack](spec-cloudstack.md#architecture), which has its own diagram). It is **not only a layer on top** of the others, and that is where it differs from layer 4:
 
