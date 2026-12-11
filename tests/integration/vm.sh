@@ -453,12 +453,15 @@ cmd_run() {
         # one new folder per generation: the install script of each VM is phase 1 (easy-cs-ai-1-install-<vm>.sh)
         folder="$(find "$gen" -maxdepth 1 -name 'easy-cs-ai-*' | sort | tail -1)"
         # an update keeps the generation it replaces: the old script is run once more after it
-        if [[ -n "$update" && -d "$WORK/last-generation" ]]; then
+        # (only when the last generation pins another version: a second update to the same version, with --upgrade,
+        # replaces the first one and the generation before both stays the previous one)
+        if [[ -n "$update" && -d "$WORK/last-generation" && "$(cat "$WORK/last-generation/.pinned-version" 2>/dev/null)" != "$version" ]]; then
             rm -rf "$WORK/previous-generation"
             mv "$WORK/last-generation" "$WORK/previous-generation"
         fi
         rm -rf "$WORK/last-generation"
         mv "$folder" "$WORK/last-generation"
+        printf '%s\n' "$version" >"$WORK/last-generation/.pinned-version"
     fi
     folder="$WORK/last-generation"
     ((!previous)) || folder="$WORK/previous-generation"

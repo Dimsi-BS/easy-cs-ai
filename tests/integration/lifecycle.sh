@@ -64,7 +64,16 @@ out() {
 ' "$res"
 }
 
-login_code() { out "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:$LC_PORT/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"lifecycle@example.test\",\"password\":\"$PW\"}'"; }
+# (LibreChat answers 429 after 7 logins in 5 minutes: wait for the window, a refusal for that reason says nothing of the account)
+login_code() {
+    local c _
+    for _ in 1 2 3 4 5 6 7 8; do
+        c="$(out "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:$LC_PORT/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"lifecycle@example.test\",\"password\":\"$PW\"}'")"
+        [[ "$c" != 429 ]] && break
+        sleep 40
+    done
+    printf '%s' "$c"
+}
 register_code() { out "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:$LC_PORT/api/auth/register -H 'Content-Type: application/json' -d '{\"name\":\"$1\",\"username\":\"$2\",\"email\":\"$2@example.test\",\"password\":\"$PW\",\"confirm_password\":\"$PW\"}'"; }
 
 # listening <port>: the local addresses that listen on the port on the VM, comma-separated ("" for none)
@@ -84,7 +93,7 @@ api_code() { out "curl -s --cacert $CERT -o /dev/null -w '%{http_code}' -H \"Aut
 # api_chat: whether a chat reaches the model through the API of the proxy (true, or nothing)
 api_chat() { out "curl -s --cacert $CERT -H \"Authorization: Bearer \$(sudo easy-cs-ai component proxy nginx show-key)\" -H 'Content-Type: application/json' https://localhost/$UP/v1/chat/completions -d '{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello.\"}],\"max_tokens\":16,\"stream\":false}' | jq '(.choices[0].message.content | length) > 0'"; }
 # lc_has_endpoint: whether LibreChat lists the endpoint of the model to the account of the run
-lc_has_endpoint() { out "TOK=\$(curl -s -X POST http://127.0.0.1:$LC_PORT/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"lifecycle@example.test\",\"password\":\"$PW\"}' | jq -r .token); curl -s http://127.0.0.1:$LC_PORT/api/endpoints -H \"Authorization: Bearer \$TOK\" | jq 'has(\"$UP\")'"; }
+lc_has_endpoint() { out "TOK=; for _ in 1 2 3 4 5 6 7 8; do TOK=\$(curl -s -X POST http://127.0.0.1:$LC_PORT/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"lifecycle@example.test\",\"password\":\"$PW\"}' | jq -r '.token // empty'); [ -n \"\$TOK\" ] && break; sleep 40; done; curl -s http://127.0.0.1:$LC_PORT/api/endpoints -H \"Authorization: Bearer \$TOK\" | jq 'has(\"$UP\")'"; }
 # lc_endpoint_url: the URL of the endpoint of the model in LibreChat, as list-endpoints gives it
 lc_endpoint_url() { out 'sudo easy-cs-ai component chat-interface librechat list-endpoints' | jq -r --arg n "$UP" '.[] | select(.name == $n) | .url'; }
 # chat_from_librechat: the call LibreChat makes for the model: the URL of its endpoint, from its api container,
