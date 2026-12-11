@@ -30,10 +30,10 @@ An integration is **the creation of the VMs, followed by one call to `deliver`**
 ## The command
 
 ```text
-easy-cs-ai deliver <config> --hosts <hosts-file> [--output <dir>] [--phase 1|2] [--only <vm>]... [--timeout <s>] [--yes]
+easy-cs-ai deliver <config> --hosts <hosts-file> [--generation <folder>] [--phase 1|2] [--only <vm>]... [--timeout <s>] [--yes]
 ```
 
-It runs **the scripts of a generation on machines it reaches by SSH**. It takes the configuration (and generates the scripts, or reads the generation of `--output`, so that what is run is what the administrator reviewed), and a **hosts document** that says where each VM of the configuration is.
+It runs **the scripts of a generation on machines it reaches by SSH**. It takes the configuration (and reads the existing generation named by `--generation`, so that what is run is what the administrator reviewed, or without it generates a new one in the current folder), and a **hosts document** that says where each VM of the configuration is.
 
 ### The hosts document
 
@@ -65,7 +65,7 @@ The VMs of a phase run **in parallel**; the phase 2 of a VM starts once its own 
 
 ### The result
 
-Its `--json` document gives, per VM and phase, `done`, `failed` (with the exit code and the log) or `blocked` (with what it waits for). It is what an integration turns into its progress marks (tags in CloudStack, domain metadata in KVM). **`deliver` keeps no state of its own**: the scripts converge when re-run ([contract](spec-script-contract.md)), so running it again is safe, and the caller decides what not to pass (`--phase`, `--only`).
+Its `--json` document gives, per VM and phase, `done`, `failed` (with the exit code and the log) or `blocked` (with what it waits for). It is what an integration turns into its progress marks (tags in CloudStack, domain metadata in KVM). **`deliver` keeps no state of its own**: the scripts converge when re-run ([contract](spec-script-contract.md)), so running it again is safe, and the caller decides what not to pass (`--phase`, `--only`). With `--phase 2` it **trusts the caller** that phase 1 is done (it cannot know); inside one run, a phase 2 is `blocked` when the phase 1 it waits for failed in that run.
 
 **Exit codes** from the [contract](spec-script-contract.md#exit-codes): 0 done or nothing to do; 1 a script failed on a VM (its exit code and log are printed as given, **nothing is removed on its own**, the other VMs go on); 2 usage, invalid configuration or hosts document; 4 a VM unreachable, a changed host key, a phase 2 blocked; 5 network error.
 
