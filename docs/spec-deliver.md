@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)). Nothing of this is written. The decisions below were settled with the developer on 2026-12-05, in the specification of the first CloudStack integration, and are moved here unchanged so that the **two integrations that use `deliver` (CloudStack through its API, KVM through libvirt) point to one place**. The work of this subject is done on the branch `kvm-cloudstack-common`, the target of the pull requests of the common part, so that rc4 is not disturbed.
+**Status:** accepted (developer, 2026-12-11), specification only: the code can be written ([AGENTS.md](../AGENTS.md)). Nothing of this is written. The decisions below were settled with the developer on 2026-12-05, in the specification of the first CloudStack integration, and are moved here unchanged so that the **two integrations that use `deliver` (CloudStack through its API, KVM through libvirt) point to one place**. The work of this subject is done on the branch `kvm-cloudstack-common`, the target of the pull requests of the common part, so that rc4 is not disturbed.
 
 ## Purpose
 
@@ -19,13 +19,13 @@ An integration is **the creation of the VMs, followed by one call to `deliver`**
 
 ## Decisions
 
-1. **Host keys: trust on first use.** The key seen the first time is remembered in a `known_hosts` of the tool, a changed key is refused ([below](#the-command)).
+1. **Host keys: trust on first use, or a fingerprint when the administrator has one.** Without a fingerprint, the key seen the first time is remembered in a `known_hosts` of the tool and a changed key is refused. With an optional `host_key_fingerprint` for a VM in the hosts document, the first key is accepted only if it matches ([below](#rules-of-the-connection), decision 7).
 2. **Phase 2 is automated**, the API key of an engine VM transiting through a private temporary folder of the administrator's machine ([phase 2](#phase-2)).
 3. **The SSH delivery is a command of its own**, `easy-cs-ai deliver`, because more than one integration uses it.
 4. **One way to deliver a script**: `scp` and `ssh`, as root, for phase 1 and phase 2 alike. **No user-data, no cloud-init to run a script**: a phase 2 script has to be delivered by SSH anyway, so phase 1 uses the same way instead of a second one. Cloud-init, where an integration uses it, only gives the VM its name, its user and the administrator's public key.
 5. **No secret in what is written.** The scripts hold none; the only secret in motion is the API key of an engine VM in phase 2, which never leaves the private temporary folder and is never printed.
 6. **Who builds the hosts document: only the format is shared** (settled with the developer, 2026-12-05). `cloudstack` and `kvm` each build their own document, since the sources of the addresses have nothing in common; `deliver` provides a function that validates the format.
-7. **No host key fingerprint in the first version** (settled with the developer, 2026-12-05): trust on first use is the only mode. An optional fingerprint per VM is a [later step](#later-steps), if a real case asks for it.
+7. **An optional host key fingerprint per VM is part of the first version** (settled with the developer, 2026-12-11; it was first left to a later step, 2026-12-05). It is optional: without it, trust on first use (decision 1) is unchanged. It closes the window of the first connection for an administrator who can read the fingerprint out of band ([rules of the connection](#rules-of-the-connection)).
 
 ## The command
 
@@ -42,13 +42,13 @@ It runs **the scripts of a generation on machines it reaches by SSH**. It takes 
   "schema_version": 1,
   "ssh": { "user": "ubuntu", "identity_file": "~/.ssh/ops-key", "port": 22 },
   "vms": {
-    "engine": { "address": "10.0.0.11" },
+    "engine": { "address": "10.0.0.11", "host_key_fingerprint": "SHA256:Zk3mQ0o1l5q8n2X7r9tVbYd4cHjUeWfA6sLpGxN1iR0" },
     "web":    { "address": "203.0.113.20", "ssh_port": 2222 }
   }
 }
 ```
 
-An integration builds this document from its own target file and from the addresses its cloud or hypervisor reports; `deliver` reads it and nothing else about the target. A VM of the configuration missing from it is exit 2, an unknown one a warning. `ssh_port` of a VM overrides the one of `ssh`.
+An integration builds this document from its own target file and from the addresses its cloud or hypervisor reports; `deliver` reads it and nothing else about the target. A VM of the configuration missing from it is exit 2, an unknown one a warning. `ssh_port` of a VM overrides the one of `ssh`. `host_key_fingerprint` is optional, per VM: the SHA-256 fingerprint of the host key in the form `ssh-keygen -lf` prints (`SHA256:` followed by the base64 hash); any other form is exit 2. It holds no secret. Where it comes from, and whether an integration fills it, is up to the integration and its target file; `deliver` only reads it.
 
 ### What it does
 
@@ -72,6 +72,7 @@ Its `--json` document gives, per VM and phase, `done`, `failed` (with the exit c
 ### Rules of the connection
 
 - **Host keys** (decision 1). A new VM's host key is not known in advance. The command uses its own `known_hosts` file (`~/.config/easy-cs-ai/known_hosts`), accepts a key the **first** time it sees an address (`StrictHostKeyChecking=accept-new`) and refuses a **changed** key (exit 4, the line to remove). This is trust on first use, said in the plan. An integration that destroys a VM removes its line, so that a VM made again under the same address is not refused.
+- **With a fingerprint** (decision 7), for the VMs whose entry has a `host_key_fingerprint`: before the first connection the command reads the keys the VM offers (`ssh-keyscan`, on the VM's port), computes their SHA-256 fingerprints (`ssh-keygen -lf`) and accepts the VM only if **one of them equals** the fingerprint given. It then writes **that key alone** to the `known_hosts` of the tool and connects with `StrictHostKeyChecking=yes`, so no other key is accepted afterwards. If none matches, or if the `known_hosts` already holds another key for that address, the VM is refused (exit 4) and the message gives the fingerprint it saw, the one expected and the line to remove if the VM was really replaced; **nothing is written**, and the other VMs go on. A VM without a fingerprint keeps trust on first use, and the plan says, per VM, which mode applies. The fingerprint is public, so it may appear in the plan, the logs and the `--json`.
 - **No password, no agent forwarding.** Authentication is the identity file only, `BatchMode=yes`; nothing is typed.
 - **The system `ssh` and `scp`** are used (no library); their options are fixed by the command, and a `ssh_extra_options` list in the hosts document is refused in the first version.
 - **Running on a VM does not need the command to stay**: the script is the same, and a lost connection leaves a phase that can be run again. (A script run in the foreground over SSH dies with the connection; the command runs it under `systemd-run --wait` when available, so that the install continues and the command re-attaches, otherwise accepts that a lost connection is a failed phase to re-run. To confirm in the first real run: the installs download models and are long.)
@@ -98,7 +99,7 @@ A **phase 2 that cannot be done is reported, not hidden** (`blocked`, exit 4), w
 
 ## Tests
 
-- **Unit tests (`bats`)** with a **fake `ssh` and `scp`** (a stub on the `PATH` that records its arguments and runs the script in a sandbox, in the style of `EASY_CS_AI_ROOT`): the hosts document is validated (a missing VM is exit 2); the copied script is the one of the generation, in a `0700` folder, removed after the run; the log is `0600`; a failed script leaves the others going and is reported at the end; phase 2 only after the phase 1 of its VM and of its engine VMs; the link files are `0600`, in a private folder, removed on success, failure and interruption; no key in the output, the logs or the `--json`; a changed host key is refused (exit 4); `--phase`, `--only`, `--dry-run`; `--json` documents; exit codes.
+- **Unit tests (`bats`)** with a **fake `ssh` and `scp`** (a stub on the `PATH` that records its arguments and runs the script in a sandbox, in the style of `EASY_CS_AI_ROOT`): the hosts document is validated (a missing VM is exit 2); the copied script is the one of the generation, in a `0700` folder, removed after the run; the log is `0600`; a failed script leaves the others going and is reported at the end; phase 2 only after the phase 1 of its VM and of its engine VMs; the link files are `0600`, in a private folder, removed on success, failure and interruption; no key in the output, the logs or the `--json`; a changed host key is refused (exit 4); a fingerprint that matches one key of the VM is accepted and only that key is pinned; a fingerprint that matches none, or a `known_hosts` line with another key, is refused (exit 4) with nothing written and the other VMs going on; a malformed fingerprint is exit 2; a VM without a fingerprint stays on trust on first use; `--phase`, `--only`, `--dry-run`; `--json` documents; exit codes.
 - **Parity**: the scripts delivered to a VM are byte for byte the ones `script` wrote for it.
 - **Integration**: `deliver` needs no cloud at all, so [`tests/integration/multi-vm.sh`](../tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh) (three libvirt VMs) can run it with a hosts document that gives the addresses of the VMs, which tests the part that matters most before any integration exists.
 
@@ -117,7 +118,7 @@ A **phase 2 that cannot be done is reported, not hidden** (`blocked`, exit 4), w
 
 ## Later steps
 
-Each a change of its own, after the first real run: (1) a bastion (`--jump`), which a remote hypervisor or a cloud with no public address needs; (2) an optional host key fingerprint per VM in the hosts document ([decision 7](#decisions)).
+Each a change of its own, after the first real run: a bastion (`--jump`), which a remote hypervisor or a cloud with no public address needs. (The optional host key fingerprint, first listed here, is now in the first version: [decision 7](#decisions).)
 
 ## To verify on a real run
 
