@@ -179,7 +179,7 @@ graph LR
 | Part | Job | Specification |
 | --- | --- | --- |
 | `deliver` | Runs the scripts of a generation on machines that already exist, by SSH (`scp`, `ssh`, as root, trust on first use of the host keys), phase 1 in parallel, then the link files carried and phase 2. Knows no cloud. Usable alone, for VMs made by hand | [spec: deliver](spec-deliver.md) |
-| Common library | The target file, the `plan` / `apply` / marks loop, the four verbs and their exit codes, written once | [spec: the commands of an integration](spec-integration-commands.md) |
+| Common library | The target file, the `plan` / `apply` / marks loop, the four verbs and their exit codes, written once. **Written and unit-tested** (`vm_script/lib/integration.sh`); no integration uses it yet | [spec: the commands of an integration](spec-integration-commands.md) |
 | `kvm` | Run on the hypervisor: a disk from a cached cloud image, a cloud-init seed (name, user, public key, nothing else), `virt-install`, the marks in the domain metadata | [spec: KVM](spec-kvm.md) |
 | `cloudstack` | Run from the administrator's machine: `deployVirtualMachine` with no user-data, calls signed by the tool, the marks in tags; creates no network rule | [spec: CloudStack API](spec-cloudstack-api.md) |
 
