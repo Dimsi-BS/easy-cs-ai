@@ -436,15 +436,16 @@ done
 
 step "5. the two scripts again change nothing, and both endpoints survive"
 before_web="$(out W 'sudo sh -c "cd /etc/easy-cs-ai && sha256sum librechat/* secrets/librechat-endpoint-* | sort"')"
-before_engine="$(out E 'sudo sh -c "cd /etc/easy-cs-ai && find . -type f | sort | xargs sha256sum"')"
+# (read again when the answer is empty: a dropped SSH connection gave an empty snapshot once, and the comparison below failed)
+engine_files() { local v; for _ in 1 2 3; do v="$(out E 'sudo sh -c "cd /etc/easy-cs-ai && find . -type f | sort | xargs sha256sum"')"; [[ -z "$v" ]] || break; sleep 2; done; printf '%s' "$v"; }
+before_engine="$(engine_files)"
 second_engine="$(E run "$CONFIG" --vm engine --update "$NEWV" --reuse)"
 expect "the engine script exits 0" 0 "$?"
 check "it says the model is already added" grep -q 'already added' <<<"$second_engine"
 W run "$CONFIG" --vm web --update "$NEWV" --reuse >/dev/null
 expect "the web script exits 0" 0 "$?"
 check "the engine VM is still healthy" healthy E 3
-expect "the files of the engine VM are the same" "$before_engine" \
-    "$(out E 'sudo sh -c "cd /etc/easy-cs-ai && find . -type f | sort | xargs sha256sum"')"
+expect "the files of the engine VM are the same" "$before_engine" "$(engine_files)"
 check "the web VM is still healthy" healthy W 2
 check "LibreChat is ready on the web VM" wait_ready W
 expect "the files of the web VM, the keys and the certificates of both endpoints included, are the same" "$before_web" \
