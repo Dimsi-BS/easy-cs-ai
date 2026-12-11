@@ -232,7 +232,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 }
 
 @test "cancelling after a pass writes nothing" {
-    GEN_ARGS=("${PKG[@]}" --output vm.sh)
+    GEN_ARGS=("${PKG[@]}" --output-in vm.sh)
     ask_script "${VM1_ANSWERS[@]}" y web "" "" "" "" n
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"cancelled, nothing written"* ]]
@@ -311,7 +311,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 # --- the scripts of a generation --------------------------------------------------------------------
 
 @test "a session of two VMs writes a generation: the install script of each VM and the link script of the web VM" {
-    GEN_ARGS=("${PKG[@]}" --output out)
+    GEN_ARGS=("${PKG[@]}" --output-in out)
     ask_script "${TWO_VM_SESSION[@]}"
     [ "$status" -eq 0 ]
     d=out/easy-cs-ai-20261204-100001
@@ -346,7 +346,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 
 @test "the report of the scripts aligns its columns, and colours the VMs and the commands when colour is on" {
     export EASY_CS_AI_COLOR=always
-    GEN_ARGS=("${PKG[@]}" --output out)
+    GEN_ARGS=("${PKG[@]}" --output-in out)
     ask_script "${TWO_VM_SESSION[@]}"
     [ "$status" -eq 0 ]
     esc=$'\033'
@@ -358,7 +358,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
     [[ "$plain" == *"  1. "* ]]
 }
 
-@test "without --output the generation is a folder of ./" {
+@test "without --output-in the generation is a folder of ./" {
     GEN_ARGS=("${PKG[@]}")
     ask_script "${TWO_VM_SESSION[@]}"
     [ "$status" -eq 0 ]
@@ -366,16 +366,16 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
     [ -x easy-cs-ai-20261204-100001/easy-cs-ai-2-link-web.sh ]
 }
 
-@test "--dry-run writes nothing and prints every script, --output must be an existing folder" {
-    GEN_ARGS=("${PKG[@]}" --output out --dry-run)
+@test "--dry-run writes nothing and prints every script, --output-in must be an existing folder" {
+    GEN_ARGS=("${PKG[@]}" --output-in out --dry-run)
     ask_script "${TWO_VM_SESSION[@]}"
     [ "$status" -eq 0 ]
     [ -z "$(ls out)" ]
     two_vm_file f.json
-    gen f.json "${PKG[@]}" --output out --dry-run
+    gen f.json "${PKG[@]}" --output-in out --dry-run
     [[ "$stderr" == *"would write out/easy-cs-ai-"*"/easy-cs-ai-1-install-engine.sh"*"would write out/easy-cs-ai-"*"/easy-cs-ai-1-install-web.sh"*"would write out/easy-cs-ai-"*"/easy-cs-ai-2-link-web.sh"* ]]
     [ -z "$(ls out)" ]
-    gen f.json "${PKG[@]}" --output nodir
+    gen f.json "${PKG[@]}" --output-in nodir
     [ "$status" -eq 2 ]
     [ ! -e nodir ]
 }
@@ -383,10 +383,10 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 @test "a folder that exists already (two runs in the same second) is exit 1, and nothing is written" {
     two_vm_file f.json
     export EASY_CS_AI_GENERATION_TIME=20261204-111111
-    run --separate-stderr bash "$SCRIPT" f.json "${PKG[@]}" --output out
+    run --separate-stderr bash "$SCRIPT" f.json "${PKG[@]}" --output-in out
     [ "$status" -eq 0 ]
     before="$(ls -R out | md5sum)"
-    run --separate-stderr bash "$SCRIPT" f.json "${PKG[@]}" --output out
+    run --separate-stderr bash "$SCRIPT" f.json "${PKG[@]}" --output-in out
     [ "$status" -eq 1 ]
     [[ "$stderr" == *"exists already"* ]]
     [ "$(ls -R out | md5sum)" = "$before" ]
@@ -394,13 +394,65 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 
 @test "an earlier generation is never touched, and no temporary folder is left behind" {
     two_vm_file f.json
-    gen f.json "${PKG[@]}" --output out
+    gen f.json "${PKG[@]}" --output-in out
     first="$(gdir)"
     sum="$(cat $first/*.sh | md5sum)"
-    gen f.json "${PKG[@]}" --output out
+    gen f.json "${PKG[@]}" --output-in out
     [ "$(ls -d out/easy-cs-ai-* | wc -l)" -eq 2 ]
     [ "$(cat $first/*.sh | md5sum)" = "$sum" ]
     [ -z "$(ls -A out | grep '^\.')" ]
+}
+
+@test "--output-as is the folder of the generation itself, its name is the identifier" {
+    two_vm_file f.json
+    mkdir out
+    gen f.json "${PKG[@]}" --output-as out/prod-1
+    [ "$status" -eq 0 ]
+    [ -x out/prod-1/easy-cs-ai-1-install-engine.sh ]
+    [ -x out/prod-1/easy-cs-ai-2-link-web.sh ]
+    [ "$(ls out)" = "prod-1" ]
+    [ -z "$(ls -A out | grep '^\.')" ]
+    grep -q 'Generation: prod-1' out/prod-1/easy-cs-ai-1-install-web.sh
+    grep -q '"generation": "prod-1"' out/prod-1/easy-cs-ai-1-install-web.sh
+    gen f.json --json "${PKG[@]}" --output-as out/prod-2
+    [ "$(jq -c '[.generation, .directory]' <<<"$output")" = '["prod-2","out/prod-2"]' ]
+}
+
+@test "--output-as refuses an existing folder (exit 1) and a missing parent (exit 2), writing nothing" {
+    two_vm_file f.json
+    mkdir -p out/taken
+    gen f.json "${PKG[@]}" --output-as out/taken
+    [ "$status" -eq 1 ]
+    [ -z "$(ls -A out/taken)" ]
+    gen f.json "${PKG[@]}" --output-as nodir/gen
+    [ "$status" -eq 2 ]
+    [ ! -e nodir ]
+    gen f.json "${PKG[@]}" --output-as ..
+    [ "$status" -eq 2 ]
+}
+
+@test "--output-as in the current folder, with --dry-run writing nothing" {
+    two_vm_file f.json
+    gen f.json "${PKG[@]}" --output-as here --dry-run
+    [ "$status" -eq 0 ]
+    [ ! -e here ]
+    [[ "$stderr" == *"would write here/easy-cs-ai-1-install-engine.sh"* ]]
+}
+
+@test "--output-in and --output-as are exclusive (exit 2), and --output is gone" {
+    two_vm_file f.json
+    mkdir out
+    gen f.json "${PKG[@]}" --output-in out --output-as out/x
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"exclusive"* ]]
+    gen f.json "${PKG[@]}" --output-as out/x --output-in out
+    [ "$status" -eq 2 ]
+    [ -z "$(ls out)" ]
+    gen f.json "${PKG[@]}" --output out
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"unknown argument: --output"* ]]
+    gen f.json "${PKG[@]}" --output-as
+    [ "$status" -eq 2 ]
 }
 
 @test "the session of several VMs writes one file, the VMs with their components and the links" {
@@ -416,10 +468,10 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 @test "script on a file gives the scripts of the session and the same configuration" {
     two_vm_file f.json
     mkdir fo so
-    gen f.json "${PKG[@]}" --output fo
+    gen f.json "${PKG[@]}" --output-in fo
     [ "$status" -eq 0 ]
     file_err="$stderr"
-    GEN_ARGS=("${PKG[@]}" --output so)
+    GEN_ARGS=("${PKG[@]}" --output-in so)
     ask_script "${TWO_VM_SESSION[@]}"
     [ "$status" -eq 0 ]
     f="$(ls -d fo/easy-cs-ai-*)"
@@ -438,7 +490,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 
 @test "script --json: script is null, scripts has an entry per script with its phase, the generation and its folder" {
     two_vm_file f.json
-    gen f.json --json "${PKG[@]}" --output out
+    gen f.json --json "${PKG[@]}" --output-in out
     [ "$status" -eq 0 ]
     [ "$(jq -c '[.ok, .script, .generation, .directory]' <<<"$output")" = '[true,null,"easy-cs-ai-20261204-100001","out/easy-cs-ai-20261204-100001"]' ]
     [ "$(jq -c '.scripts | map([.phase, .kind, .vm, .path, .written])' <<<"$output")" = '[[1,"install","engine","out/easy-cs-ai-20261204-100001/easy-cs-ai-1-install-engine.sh",true],[1,"install","web","out/easy-cs-ai-20261204-100001/easy-cs-ai-1-install-web.sh",true],[2,"link","web","out/easy-cs-ai-20261204-100001/easy-cs-ai-2-link-web.sh",true]]' ]
@@ -446,7 +498,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
     [ "$(jq -r '.plan.vms | map(.name) | join(",")' <<<"$output")" = "engine,web" ]
     [ "$(jq -c '.plan.links | map([.model.vm_ref, .chat_interface.vm_ref])' <<<"$output")" = '[["engine","web"]]' ]
     jq 'del(.vms[0].name)' f.json >bad.json
-    gen bad.json --json "${PKG[@]}" --output out
+    gen bad.json --json "${PKG[@]}" --output-in out
     [ "$status" -eq 2 ]
     [ "$(jq -c '[.ok, .script, .scripts, .next_steps]' <<<"$output")" = '[false,null,[],[]]' ]
     [ "$(ls out | wc -l)" -eq 1 ]
@@ -455,7 +507,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 @test "a model on an engine VM with no proxy is refused before any script is written" {
     two_vm_file f.json
     jq 'del(.vms[0].components[0])' f.json >np.json
-    gen np.json "${PKG[@]}" --output out
+    gen np.json "${PKG[@]}" --output-in out
     [ "$status" -eq 2 ]
     [[ "$stderr" == *"needs a proxy"* ]]
     [ -z "$(ls -A out)" ]
@@ -463,7 +515,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 
 @test "a lone VM with no name gives easy-cs-ai-1-install.sh, with no VM line, no link script and a first step alone" {
     printf '%s' '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"engine/eng"}]}]}' >one.json
-    gen one.json --json "${PKG[@]}" --output out
+    gen one.json --json "${PKG[@]}" --output-in out
     [ "$status" -eq 0 ]
     [ "$(jq -c '[.script, (.scripts | map([.phase, .kind, .vm, (.path | split("/")[-1])])), .next_steps]' <<<"$output")" = '[null,[[1,"install",null,"easy-cs-ai-1-install.sh"]],[{"id":"run-install","vm_ref":null,"script":{"phase":1,"kind":"install"},"link":null,"text":"Run each script as root on its VM."}]]' ]
     d="$(gdir)"
@@ -474,7 +526,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 
 @test "a file that names one VM: its install script carries the name, the phase number is in the name" {
     printf '%s' '{"schema_version":2,"vms":[{"name":"a","components":[{"component":"proxy/prox"},{"component":"engine/eng"}]}]}' >one.json
-    gen one.json --json "${PKG[@]}" --output out
+    gen one.json --json "${PKG[@]}" --output-in out
     [ "$status" -eq 0 ]
     [ "$(jq -c '[.script, (.scripts | map(.vm)), (.scripts | map(.path | split("/")[-1]))]' <<<"$output")" = '[null,["a"],["easy-cs-ai-1-install-a.sh"]]' ]
     grep -q '^# VM: a (1 of 1)$' "$(gdir)/easy-cs-ai-1-install-a.sh"
@@ -485,12 +537,12 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 
 @test "VMs that work apart have no link script, and a link inside one VM needs none either" {
     printf '%s' '{"schema_version":2,"vms":[{"name":"a","components":[{"component":"proxy/prox"},{"component":"engine/eng"}]},{"name":"b","components":[{"component":"proxy/prox"},{"component":"engine/eng"}]}]}' >apart.json
-    gen apart.json "${PKG[@]}" --output out
+    gen apart.json "${PKG[@]}" --output-in out
     [ "$status" -eq 0 ]
     [ "$(ls "$(gdir)")" = "$(printf 'easy-cs-ai-1-install-a.sh\neasy-cs-ai-1-install-b.sh')" ]
     two_vm_file own.json
     jq '.links[0].chat_interface.vm_ref = "engine" | .links[0].chat_interface.component_ref = "chat" | .vms[0].components += [{"component":"chat-interface/chat","name":"chat"}]' own.json >own2.json
-    gen own2.json "${PKG[@]}" --output out
+    gen own2.json "${PKG[@]}" --output-in out
     [ "$status" -eq 0 ]
     [ ! -e "$(gdir)/easy-cs-ai-2-link-web.sh" ] && [ ! -e "$(gdir)/easy-cs-ai-2-link-engine.sh" ]
     [ "$(bundle "$(gdir)/easy-cs-ai-1-install-engine.sh" | jq -c '.links')" = '[]' ]
@@ -501,7 +553,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 @test "two VMs, an engine behind a proxy with a model: the four steps of the administrator" {
     two_vm_file f.json '[{"model":"m1","name":"m1","force":true},{"model":"m2","name":"m2","force":true}]'
     jq '.links += [{"model":{"vm_ref":"engine","component_ref":"eng","model_ref":"m2"},"chat_interface":{"vm_ref":"web","component_ref":"chat"}}]' f.json >g.json
-    gen g.json "${PKG[@]}" --output out
+    gen g.json "${PKG[@]}" --output-in out
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"What is left to do once the VMs are up:"* ]]
     [[ "$stderr" == *"1. Run each script as root on its VM, the engine VMs first."* ]]
@@ -512,7 +564,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
     [[ "$stderr" == *"/easy-cs-ai-2-link-web.sh <link-file>...   (VM web)"* ]]
     [[ "$stderr" != *"show-key"* && "$stderr" != *"add-endpoint"* ]]
     [[ "$stderr" == *"Until step 4 is done, the model list of the chat interface stays empty."* ]]
-    gen g.json --json "${PKG[@]}" --output out
+    gen g.json --json "${PKG[@]}" --output-in out
     [ "$(jq '.next_steps | length' <<<"$output")" -eq 4 ]
     [ "$(jq -c '.next_steps | map(.id)' <<<"$output")" = '["run-install","allow-network","copy-link-file","run-link"]' ]
     [ "$(jq -r '.next_steps[0].text' <<<"$output")" = "Run each script as root on its VM, the engine VMs first." ]
@@ -522,7 +574,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 @test "a script that fails before run-phase says what to do, under its own name, link files included for phase 2" {
     [ "$(id -u)" -ne 0 ] || skip "the failure under test is the one of a user who is not root"
     two_vm_file f.json
-    gen f.json "${PKG[@]}" --output out
+    gen f.json "${PKG[@]}" --output-in out
     [ "$status" -eq 0 ]
     run --separate-stderr bash "$(gdir)/easy-cs-ai-1-install-engine.sh"
     [ "$status" -eq 4 ]
@@ -538,7 +590,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
     run --separate-stderr bash "$CLI" config validate f.json --target fresh --json
     [ "$status" -eq 0 ]
     doc="$output"
-    gen f.json --json "${PKG[@]}" --output out
+    gen f.json --json "${PKG[@]}" --output-in out
     [ "$(jq -c '.next_steps' <<<"$output")" = "$(jq -c '.next_steps' <<<"$doc")" ]
     run --separate-stderr bash "$CLI" config validate f.json --target fresh
     [[ "$stderr" == *"What is left to do once the VMs are up:"* ]]
@@ -584,7 +636,7 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
 
 @test "models_not_checked is judged per VM and shown once, in the summary of the VM that holds the model" {
     two_vm_file f.json
-    gen f.json "${PKG[@]}" --output out
+    gen f.json "${PKG[@]}" --output-in out
     [ "$(grep -c 'models not checked for fit on the VM' <<<"$stderr")" -eq 1 ]
     run --separate-stderr bash "$CLI" config validate f.json --target fresh --json
     [ "$(jq -c '[.warnings[] | select(.code == "models_not_checked") | .vm_ref]' <<<"$output")" = '["engine"]' ]
@@ -702,7 +754,7 @@ run_install() {
     printf 'the package' >"$payload"
     sha="${3:-$(sha256sum "$payload" | cut -d' ' -f1)}"
     printf '%s' '{"schema_version":2,"vms":[{"components":[{"component":"proxy/prox"},{"component":"engine/eng"}]}]}' >one.json
-    gen one.json "--package-version" "$pinned" --package-sha256 "$sha" --output out
+    gen one.json "--package-version" "$pinned" --package-sha256 "$sha" --output-in out
     [ "$status" -eq 0 ]
     d="$(gdir)"
     sed '/^\[\[ "${EUID/d' "$d/easy-cs-ai-1-install.sh" >"$BATS_TEST_TMPDIR/install.sh"
@@ -798,10 +850,10 @@ phase_ran() { grep -q '^easy-cs-ai run-phase install' "$CALLS"; }
 
 @test "script --upgrade writes \"upgrade\": true in the bundle of the install scripts, schema_version stays 1; without it no field" {
     two_vm_file f.json
-    gen f.json "${PKG[@]}" --output out
+    gen f.json "${PKG[@]}" --output-in out
     [ "$status" -eq 0 ]
     [ "$(bundle "$(gdir)/easy-cs-ai-1-install-engine.sh" | jq -c '[.schema_version, has("upgrade")]')" = '[1,false]' ]
-    gen f.json "${PKG[@]}" --upgrade --output out
+    gen f.json "${PKG[@]}" --upgrade --output-in out
     [ "$status" -eq 0 ]
     [ "$(bundle "$(gdir)/easy-cs-ai-1-install-engine.sh" | jq -c '[.schema_version, .upgrade]')" = '[1,true]' ]
     [ "$(bundle "$(gdir)/easy-cs-ai-1-install-web.sh" | jq -c '[.schema_version, .upgrade]')" = '[1,true]' ]
