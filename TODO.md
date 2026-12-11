@@ -59,12 +59,22 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 - [ ] **What a failed script prints** (the journal, run the same script again, [spec](docs/spec-multi-vm.md#when-a-script-fails)): unit-tested with fake components, never seen on a VM after a real failure; [docs/several-vms.md](docs/several-vms.md) says the same.
 - [ ] **The scenario of several VMs** ([tests](tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh)): written, to be run.
 
+## KVM integration
+
+Specification only, nothing written ([spec: KVM](docs/spec-kvm.md)). Pull requests of this subject target the branch `kvm-v1`, not `main`.
+
+- [ ] **Approve the spec** with the developer (the common specifications are accepted; the decisions of 2026-12-05 and the place of the code, `vm_script/lib/integration-kvm.sh`, 2026-12-11, are in the spec; what stays open: DNS names, whether `multi-vm.sh` calls `kvm apply`) before any code ([AGENTS.md](AGENTS.md)).
+- [ ] **The shared library and `easy-cs-ai deliver`**, dependencies of `kvm`, listed in the [section below](#delivery-shared-by-the-cloudstack-and-kvm-integrations).
+- [ ] **`kvm plan` and `kvm apply --create-only`** (`vm_script/lib/integration-kvm.sh`, on the common library): checks of the hypervisor, image, disk, seed, `virt-install`, marks; unit tests with fake `virsh`, `virt-install`, `qemu-img`, `xorriso`.
+- [ ] **`vm.sh` sources `integration-kvm.sh`** and calls `kvm_create` ([decision 4](docs/spec-kvm.md#decisions)), in a step after the first one; `vm.sh` keeps its network and its `ECSAI_VM_*` variables.
+- [ ] **`kvm apply` with delivery, `status`, `destroy`**, then a run on a real hypervisor ([to verify](docs/spec-kvm.md#to-verify-on-a-real-hypervisor)).
+
 ## Delivery shared by the CloudStack and KVM integrations
 
 Specification only, nothing written ([spec: deliver](docs/spec-deliver.md)). Pull requests of this subject target the branch `kvm-cloudstack-common`, not `main`; `cloudstack-v1` and `kvm-v1` take it from there.
 
 - [ ] **`script`: replace `--output <parent>` by `--output-in <parent>` and `--output-as <folder>`** (no alias, [spec](docs/spec-integration-commands.md#the-generation)); `plan`, `apply` and `deliver` take only `--generation <folder>` to reuse a generation. Update [spec: several VMs](docs/spec-multi-vm.md#names), the help text and the tests.
-- [ ] **The shared library of the integrations** (`install_scripts/lib/integration.sh`: target file, generation, plan/apply/marks loop, hosts document, `--json`, exit codes; [spec](docs/spec-integration-commands.md), accepted 2026-12-11), with the unit tests common to every integration against a fake of the place; then `kvm` and `cloudstack` on top of it (their own sections).
+- [ ] **The shared library of the integrations** (`vm_script/lib/integration.sh`, layer 3: target file, generation, plan/apply/marks loop, hosts document, `--json`, exit codes; [spec](docs/spec-integration-commands.md), accepted 2026-12-11), with the unit tests common to every integration against a fake of the place; then `kvm` and `cloudstack` on top of it (their own sections).
 - [ ] **`easy-cs-ai deliver`**: hosts document, wait for SSH, phase 1 in parallel, phase 2 with the link files, `--json` result; unit tests with a fake `ssh` and `scp`, then `multi-vm.sh` through a hosts document.
 
 ## Apache CloudStack page in the UI (long term)
