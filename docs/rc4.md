@@ -33,7 +33,7 @@ Kept for later, and stated as such in the README:
 
 - vLLM (written, never run on a GPU) and a GPU in general; rc4 is CPU only, on Ubuntu 24.04.
 - AnythingLLM: not started, and not necessarily relevant, so it is not a planned item of rc4 or of what follows.
-- Debian 12 and 13 (scenario written, never run) and Let's Encrypt against the real service: stated as untested, not blocking.
+- Debian 12 and 13: **out of rc4, decided on 2026-12-12**. The scenario ([`debian.sh`](../tests/integration/debian.sh)) never completed: a first attempt on a Debian 12 VM found three defects, two fixed on `main` (the VM got no address, #82; `apt-get install jq` found no package list on a cloud image, #84), and a third reported but not yet checked on the host (`llmfit` 1.1.16 needing a newer C library than Debian 12 has). Debian stays "targeted", not run (see [supported distributions](supported-distributions.md#debian-12-and-13-out-of-rc4)). Let's Encrypt against the real service stays untested, not blocking.
 - The Apache CloudStack integration, through its API or as a page of its UI ([page spec](spec-cloudstack.md), long term), and every constraint of a platform, such as the size of the user-data: the scripts are minimal thanks to the phase commands, and the platforms are another subject. The publication of the status document by the proxy (the timer, `/easy-cs-ai/status.json`, the monitoring key) is out too: #22 only brings the generator of the document.
 - A command that finishes the link between VMs from one VM to the other, and **any transfer of files between VMs**: the administrator moves the link file with the means of their choice, and the documentation only says that it is a secret to protect while it travels.
 - Three VMs or more.
