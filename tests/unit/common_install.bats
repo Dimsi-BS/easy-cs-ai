@@ -134,6 +134,18 @@ os_release() {
 
 # --- packages and services (test mode only logs) ------------------------------
 
+@test "apt_install keeps the existing configuration files of a package instead of asking (no terminal: dpkg would fail)" {
+    local bin="$BATS_TEST_TMPDIR/bin"
+    mkdir -p "$bin"
+    printf '#!/bin/sh\nexit 1\n' >"$bin/dpkg"
+    printf '#!/bin/sh\necho "$*" >>"%s/apt-calls"\n' "$BATS_TEST_TMPDIR" >"$bin/apt-get"
+    chmod +x "$bin"/*
+    run env -u EASY_CS_AI_ROOT PATH="$bin:$PATH" bash -c "source '$LIB'; apt_install certbot"
+    [ "$status" -eq 0 ]
+    grep -q '^install .*--force-confold' "$BATS_TEST_TMPDIR/apt-calls"
+    grep -q '^install .*--force-confdef' "$BATS_TEST_TMPDIR/apt-calls"
+}
+
 @test "apt_install and systemd functions only log in test mode and track units" {
     sh "pending_begin engine ollama; apt_install curl; systemd_enable_now ollama.service; systemd_restart ollama.service; systemd_disable_now ollama.service"
     [ "$status" -eq 0 ]
