@@ -290,8 +290,17 @@ users:
 ssh_pwauth: false
 EOF
     printf 'instance-id: %s-%s\nlocal-hostname: %s\n' "$NAME" "$(date +%s)" "$NAME" >"$WORK/meta-data"
+    # the Debian cloud images bring no network up from the seed alone: say it (DHCP on any ethernet card)
+    cat >"$WORK/network-config" <<'EOF'
+version: 2
+ethernets:
+  nics:
+    match:
+      name: "e*"
+    dhcp4: true
+EOF
     rm -f "$WORK/seed.iso"
-    (cd "$WORK" && xorriso -as mkisofs -o seed.iso -V cidata -J -r user-data meta-data >/dev/null 2>&1)
+    (cd "$WORK" && xorriso -as mkisofs -o seed.iso -V cidata -J -r user-data meta-data network-config >/dev/null 2>&1)
     cp "$BASE_IMAGE" "$WORK/disk.qcow2"
     qemu-img resize -q "$WORK/disk.qcow2" "${DISK_GB}G"
 
@@ -317,7 +326,7 @@ EOF
     log "creating the VM $NAME ($VCPUS vCPU, $MEMORY_MB MB, ${DISK_GB} GB)"
     virt-install --name "$NAME" --memory "$MEMORY_MB" --vcpus "$VCPUS" --cpu host-passthrough \
         --import --disk "vol=default/$NAME.qcow2,bus=virtio" --disk "vol=default/$NAME-seed.iso,device=cdrom" \
-        --network "network=$NET" --osinfo detect=off,require=off --graphics none --noautoconsole \
+        --network "network=$NET,model=virtio" --osinfo detect=off,require=off --graphics none --noautoconsole \
         ${gpu_args[@]+"${gpu_args[@]}"} >/dev/null
     wait_ssh 300
 }
