@@ -87,6 +87,9 @@ version_cmp() {
     done
     if ((${#ia[@]} < ${#ib[@]})); then echo -1; elif ((${#ia[@]} > ${#ib[@]})); then echo 1; else echo 0; fi
 }
+# A cloud image has no apt lists: without this, "apt-get install" cannot find jq (nor the dependencies of the .deb).
+# The error of apt stays on stderr, above this message.
+apt_refresh() { apt-get update -qq >&2 || die 5 "apt-get update failed (no network?): the dependencies of easy-cs-ai cannot be installed"; }
 install_package() {
     local tmp file actual
     tmp="$(mktemp -d)"
@@ -96,13 +99,16 @@ install_package() {
     actual="$(sha256sum "$file" | cut -d' ' -f1)"
     [[ "$actual" == "$PACKAGE_SHA256" ]] || die 5 "checksum mismatch, nothing installed"
     case "$PACKAGE_FORMAT" in
-    deb) DEBIAN_FRONTEND=noninteractive apt-get install -y "$file" >&2 ;;
+    deb)
+        apt_refresh
+        DEBIAN_FRONTEND=noninteractive apt-get install -y "$file" >&2
+        ;;
     rpm)
         if command -v dnf >/dev/null 2>&1; then dnf install -y "$file" >&2; else rpm -U --replacepkgs "$file" >&2; fi
         ;;
     tar.gz)
         if ! command -v jq >/dev/null 2>&1; then
-            if command -v apt-get >/dev/null 2>&1; then apt-get update -qq >&2; apt-get install -y jq >&2; else dnf install -y jq >&2; fi
+            if command -v apt-get >/dev/null 2>&1; then apt_refresh; apt-get install -y jq >&2; else dnf install -y jq >&2; fi
         fi
         mkdir -p /opt/easy-cs-ai
         tar -xzf "$file" -C /opt/easy-cs-ai --strip-components=1

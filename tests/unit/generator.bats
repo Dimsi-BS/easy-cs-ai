@@ -406,11 +406,15 @@ embedded_config() { slice_of "$1"; }
     grep -q "^PACKAGE_FORMAT='tar.gz'" "$(inst)"
 }
 
-@test "the tarball install refreshes the apt lists before it installs jq (a cloud image has none)" {
+@test "the deb and the tarball installs refresh the apt lists before installing (a cloud image has none)" {
     valid_config
     gen cfg.json "${PKG[@]}" --package-format tarball --output out
     [ "$status" -eq 0 ]
-    grep -q 'apt-get update.*&& apt-get install -y jq\|apt-get update -qq >&2; apt-get install -y jq' "$(inst)"
+    grep -q 'then apt_refresh; apt-get install -y jq' "$(inst)"
+    gen cfg.json "${PKG[@]}" --package-format deb --output outa
+    [ "$status" -eq 0 ]
+    grep -q '^apt_refresh() { apt-get update' "$(inst outa)"
+    grep -A2 '^    deb)$' "$(inst outa)" | grep -q '^        apt_refresh$'
 }
 
 @test "the checksum comes from a local file, else it is an error (exit 5), never omitted" {
