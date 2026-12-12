@@ -102,7 +102,7 @@ install_package() {
         ;;
     tar.gz)
         if ! command -v jq >/dev/null 2>&1; then
-            if command -v apt-get >/dev/null 2>&1; then apt-get install -y jq >&2; else dnf install -y jq >&2; fi
+            if command -v apt-get >/dev/null 2>&1; then apt-get update -qq >&2; apt-get install -y jq >&2; else dnf install -y jq >&2; fi
         fi
         mkdir -p /opt/easy-cs-ai
         tar -xzf "$file" -C /opt/easy-cs-ai --strip-components=1
