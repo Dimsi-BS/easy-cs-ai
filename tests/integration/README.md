@@ -103,7 +103,7 @@ Every request sends a browser `User-Agent`: the routes of `/api/agents` refuse a
 tests/integration/certificates.sh [--keep] [provided|letsencrypt|all]
 ```
 
-> **Status: run once on an Ubuntu 24.04 VM (libvirt under WSL2), 65 checks, 0 failed** (4 December 2026, after fixing the scenario itself in earlier runs: the Pebble download, the Pebble restart and the stale certbot account). That is one run on one machine, not a release gate yet. The Let's Encrypt part ran against Pebble only, see below.
+> **Status: run twice on an Ubuntu 24.04 VM (libvirt under WSL2), 65 checks, 0 failed each time** (4 and 12 December 2026). The first came after fixing the scenario itself in earlier runs (the Pebble download, the Pebble restart and the stale certbot account). The second, on `main` after the configuration moved to the format of version 2, came after two defects: the scenario still wrote the old format (32 checks failed), and `apt-get install certbot` failed in the Let's Encrypt part (11 checks failed, fixed by keeping the existing configuration files in `apt_install`; the question that dpkg would have asked is not in the log of the host). That is two runs on one machine, not a release gate yet. The Let's Encrypt part ran against Pebble only, see below.
 
 Only the proxy is installed (no engine, no chat interface) on the VM of `vm.sh`: the health path of nginx answers 401 without the API key and 200 with it. With assertions (`ok` / `FAIL`, exit 1 if anything fails):
 
