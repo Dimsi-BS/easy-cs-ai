@@ -928,7 +928,7 @@ JSON
     [ "$(writes)" -eq 0 ]
 }
 
-@test "real deliver: a fingerprint that is not SHA256:<43 characters> is refused by the target test and by deliver alike" {
+@test "real deliver: a fingerprint that is not SHA256:<43 characters> is refused by plan (through deliver) and by deliver on its own" {
     real_setup
     write_target '.vms.web.host_key_fingerprint = "SHA256:short"'
     drive plan
@@ -936,7 +936,7 @@ JSON
     write_target '.vms.web.host_key_fingerprint = "SHA256:Zk3mQ0o1l5q8n2X7r9tVbYd4cHjUeWfA6sLpGxN1iR0"'
     drive plan
     [ "$status" -eq 0 ]
-    # the validator of deliver, on its own and with no generation: what the target test could be replaced by
+    # the validator of deliver, on its own and with no generation: what plan now calls before reading the place
     jq -n --arg id "$BATS_TEST_TMPDIR/id_key" '{schema_version:1, ssh:{user:"ubuntu", identity_file:$id}, vms:{engine:{address:"192.0.2.1"}, web:{address:"192.0.2.1", host_key_fingerprint:"SHA256:short"}}}' >"$BATS_TEST_TMPDIR/hosts.json"
     run --separate-stderr "$EASY_CS_AI_BIN" deliver "$CFG" --hosts "$BATS_TEST_TMPDIR/hosts.json" --dry-run --json
     [ "$status" -eq 2 ]
@@ -947,7 +947,7 @@ JSON
     [ "$(jq -r '.vms.web.phases["1"].state, .vms.engine.phases["2"].state, .vms.engine.phases["2"].reason' <<<"$output" | tr '\n' ' ')" = "planned skipped no phase 2 for this VM " ]
 }
 
-@test "real deliver: a port as a string passes the test of the target and is refused by deliver, with its message" {
+@test "real deliver: a port as a string is refused by plan, through deliver, with its message" {
     real_setup
     write_target '.vms.web.ssh_port = "2222"'
     drive plan
@@ -955,13 +955,15 @@ JSON
     [[ "$stderr" == *"vms.web.ssh_port must be a port number"* ]]
 }
 
-@test "real script: an invalid configuration is refused by script (exit 2) before anything is created, its errors shown" {
+@test "real deliver: an invalid configuration is refused (exit 2) before the place is read and anything created; deliver gives the hint to see its errors" {
     real_setup
     printf '%s' '{"schema_version":2,"vms":[{"name":"engine","components":[{"component":"engine/nope"}]},{"name":"web","components":[]}]}' >"$CFG"
     yes_drive apply
     [ "$status" -eq 2 ]
     [ "$(writes)" -eq 0 ]
-    [[ "$stderr" == *"unknown engine"* ]]
+    [[ "$stderr" == *"is not a valid configuration"* ]]
+    [[ "$stderr" == *"config validate"* ]]
+    [ "$(fake_calls find)" -eq 0 ]
 }
 
 @test "the result of a VM is read from the document of the real deliver: planned, skipped with its reason, done, blocked, failed" {
@@ -1121,4 +1123,44 @@ JSON
     ! jq -e 'has("next_steps")' <<<"$output"
     yes_drive apply --json
     jq -e '.next_steps == []' <<<"$output"
+
+# --- the ssh and vm fields of the target are tested by deliver, before the place is read ----------------
+
+@test "plan: the hosts document is validated by deliver with no generation, before the place is read" {
+    drive plan
+    [ "$status" -eq 0 ]
+    # the first call of deliver is the validation of the target alone, with a placeholder for every VM
+    local first
+    first="$(grep '^deliver ' "$STUB_LOG" | head -1)"
+    [[ "$first" == *--dry-run* && "$first" != *--generation* ]]
+}
+
+@test "a refusal of deliver on the target stops plan before the place is read: no find, no creation" {
+    write_target '.vms.web.ssh_port = "2222"'
+    drive plan
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"vms.web.ssh_port must be a port number"* ]]
+    [[ "$stderr" == *"built from $TARGET"* ]]
+    [ "$(fake_calls find)" -eq 0 ]
+}
+
+@test "a port written as a string is refused for ssh.port as for ssh_port, by deliver" {
+    write_target '.ssh.port = "22"'
+    drive plan
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"ssh.port must be a port number"* ]]
+    [ "$(fake_calls find)" -eq 0 ]
+}
+
+@test "status and destroy build no hosts document: they keep the light tests of the fingerprints and ports, deliver is not called" {
+    local bad
+    for bad in '.vms.web.ssh_port = "2222"' '.ssh.port = "22"' '.vms.web.host_key_fingerprint = "MD5:aa:bb"'; do
+        write_target "$bad"
+        drive status
+        [ "$status" -eq 2 ]
+        [[ "$stderr" == *"$TARGET"* ]]
+        yes_drive destroy
+        [ "$status" -eq 2 ]
+    done
+    [ "$(stub_calls deliver)" -eq 0 ]
 }

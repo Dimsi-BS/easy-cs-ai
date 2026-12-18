@@ -18,6 +18,8 @@ build() { bash "$ROOT/package/build.sh" --output "$DIST" "$@"; }
     [ -x "$DIST/stage/bin/easy-cs-ai" ]
     [ -f "$DIST/stage/lib/easy-cs-ai/lib/common.sh" ]
     [ -f "$DIST/stage/lib/easy-cs-ai/vm_script/script.sh" ]
+    [ -f "$DIST/stage/lib/easy-cs-ai/ubuntu-cloudimage-keyring.gpg" ]
+    [ -f "$DIST/stage/lib/easy-cs-ai/vm_script/lib/image.sh" ]
     [ -f "$DIST/stage/lib/easy-cs-ai/engine/ollama.sh" ]
     [ -f "$DIST/stage/lib/easy-cs-ai/templates/ollama/ollama.service" ]
     [ -f "$DIST/stage/lib/easy-cs-ai/ranks.conf" ]

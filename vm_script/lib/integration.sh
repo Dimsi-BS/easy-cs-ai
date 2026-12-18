@@ -246,7 +246,10 @@ _int_expand_path() {
 }
 
 # _int_load_target <strict>: read and validate the target (exit 2 on anything wrong). Strict (plan,
-# apply): every VM of the configuration needs an entry. status and destroy only need the topology.
+# apply): every VM of the configuration needs an entry, and the fingerprints and ports are not tested
+# here: `deliver` tests them on the hosts document (_int_validate_target_hosts), which owns the format.
+# status and destroy only need the topology; they build no hosts document, so the light tests of the
+# fingerprints and ports stay for them (same rule as deliver: a port is a JSON number).
 _int_load_target() {
     local strict="$1" bad vm key fp port name len
     INT_TARGET_JSON="$(jq -c . "$INT_TARGET" 2>/dev/null)" || _int_fail "$EXIT_USAGE" "$INT_TARGET is not valid JSON"
@@ -283,9 +286,8 @@ _int_load_target() {
         _int_fail "$EXIT_USAGE" "$INT_TARGET: ssh.identity_file holds a private key: give the path to the key file, never its content"
     fi
     INT_IDENTITY="$(_int_expand_path "$ident" "$INT_TARGET_DIR")"
-    if jq -e '.ssh | has("port")' >/dev/null <<<"$INT_TARGET_JSON"; then
-        port="$(jq -r '.ssh.port' <<<"$INT_TARGET_JSON")"
-        _int_port_ok "$port" || _int_fail "$EXIT_USAGE" "$INT_TARGET: ssh.port must be a port number"
+    if ((!strict)) && jq -e '.ssh | has("port")' >/dev/null <<<"$INT_TARGET_JSON"; then
+        _int_port_ok "$(jq -c '.ssh.port' <<<"$INT_TARGET_JSON")" || _int_fail "$EXIT_USAGE" "$INT_TARGET: ssh.port must be a port number"
     fi
 
     # ssh.wait_s: how long to wait for each of the two steps (the address, then SSH); --timeout-s wins
@@ -317,13 +319,13 @@ _int_load_target() {
             ((!strict)) || _int_fail "$EXIT_USAGE" "$INT_TARGET: no entry in vms for the VM '$vm' of the configuration"
             continue
         fi
+        ((!strict)) || continue
         fp="$(jq -r --arg v "$vm" '.vms[$v].host_key_fingerprint // empty' <<<"$INT_TARGET_JSON")"
         if [[ -n "$fp" ]] && ! _int_fingerprint_ok "$fp"; then
             _int_fail "$EXIT_USAGE" "$INT_TARGET: vms.$vm.host_key_fingerprint is not a SHA256 fingerprint as ssh-keygen -lf prints it (SHA256:...)"
         fi
         if jq -e --arg v "$vm" '.vms[$v] | has("ssh_port")' >/dev/null <<<"$INT_TARGET_JSON"; then
-            port="$(jq -r --arg v "$vm" '.vms[$v].ssh_port' <<<"$INT_TARGET_JSON")"
-            _int_port_ok "$port" || _int_fail "$EXIT_USAGE" "$INT_TARGET: vms.$vm.ssh_port must be a port number"
+            _int_port_ok "$(jq -c --arg v "$vm" '.vms[$v].ssh_port' <<<"$INT_TARGET_JSON")" || _int_fail "$EXIT_USAGE" "$INT_TARGET: vms.$vm.ssh_port must be a port number"
         fi
     done
     while IFS= read -r name; do
@@ -340,7 +342,8 @@ _int_load_target() {
     done
 }
 
-_int_port_ok() { [[ "$1" =~ ^[0-9]+$ ]] && (($1 >= 1 && $1 <= 65535)); }
+# _int_port_ok <json>: a port is a JSON number, whole, 1 to 65535 ("22" is refused, as deliver does).
+_int_port_ok() { jq -e 'type == "number" and . == floor and . >= 1 and . <= 65535' >/dev/null 2>&1 <<<"$1"; }
 
 # _int_full_name <vm>: <name_prefix>-<topology>-<vm>, no leading hyphen for an empty prefix.
 _int_full_name() {
@@ -429,15 +432,18 @@ _int_generate() {
 # `config validate --target fresh` does), the hosts document (every VM of the configuration in it, the
 # fingerprints, the ports) and the folder of the generation. It refuses with exit 2 and, with --json, a
 # document {ok: false, exit, message} on its stdout and the problems, one per line, on its stderr; any
-# other failure is also reported as exit 2 here, since nothing was run.
+# other failure is also reported as exit 2 here, since nothing was run. Without a second argument no
+# folder of a generation is given: only the configuration and the hosts document are validated; with
+# "generation" the folder must also hold the scripts.
 _int_validate_hosts() {
-    local out err rc=0 msg
+    local out err rc=0 msg gen_args=()
     err="${INT_TMP:-/tmp}/hosts-check.err"
-    out="$("$(_int_bin)" deliver "$INT_CONFIG" --hosts "$1" --generation "$INT_GEN_DIR" --dry-run --json 2>"$err")" || rc=$?
+    [[ "${2:-}" != generation ]] || gen_args=(--generation "$INT_GEN_DIR")
+    out="$("$(_int_bin)" deliver "$INT_CONFIG" --hosts "$1" "${gen_args[@]}" --dry-run --json 2>"$err")" || rc=$?
     if ((rc != 0)); then
         msg="$(jq -r '.message // empty' <<<"$out" 2>/dev/null || true)"
         grep -v '^\[ERROR\] .*(exit [0-9]*)$' "$err" >&2 || true
-        _int_fail "$EXIT_USAGE" "deliver refuses the hosts document or the configuration: ${msg:-no reason given} (exit $rc)"
+        _int_fail "$EXIT_USAGE" "deliver refuses the hosts document (built from $INT_TARGET) or the configuration: ${msg:-no reason given} (exit $rc)"
     fi
 }
 
@@ -768,11 +774,20 @@ _int_prepare_plan() {
     _int_load_target 1
     ((!INT_LOCK)) || _int_lock
     _int_run_checks || { _int_render; _int_finish; }
+    _int_validate_target_hosts
     _int_read_place
     _int_prepare_generation
     _int_compute_steps
     _int_check_sizes
     _int_validate_hosts_early
+}
+
+# the ssh and vm fields of the target, tested by deliver on a hosts document with the placeholder as
+# the address of every VM, before the place is read (the format does not depend on the addresses).
+_int_validate_target_hosts() {
+    local f="$INT_TMP/hosts-target.json"
+    _int_build_hosts "$f" placeholder
+    _int_validate_hosts "$f"
 }
 
 # _int_known_address <vm>: the address of a VM, asked to the place when it has not been yet (a VM whose
@@ -788,7 +803,7 @@ _int_known_address() {
 _int_validate_hosts_early() {
     local f="$INT_TMP/hosts-check.json"
     _int_build_hosts "$f"
-    _int_validate_hosts "$f"
+    _int_validate_hosts "$f" generation
 }
 
 # _int_build_hosts <file>: the hosts document, from the ssh section and the entries of the target and the
@@ -796,12 +811,14 @@ _int_validate_hosts_early() {
 # restricted to (`--only`): a VM with no address yet (not created, or the place reports none) is given
 # a placeholder from the documentation range (RFC 5737), which is never contacted since that VM is
 # neither selected nor the engine of a selected VM (a phase 2 is not run when an engine has no address).
+# With "placeholder" as second argument no VM is asked its address: all get the placeholder.
 _int_build_hosts() {
     local file="$1" vm addr entry doc
     doc="$(jq -nc --argjson t "$INT_TARGET_JSON" --arg id "$INT_IDENTITY" \
         '{schema_version: 1, ssh: ({user: $t.ssh.user, identity_file: $id} + (if $t.ssh | has("port") then {port: $t.ssh.port} else {} end)), vms: {}}')"
     for vm in "${INT_VM_NAMES[@]}"; do
-        addr="$(_int_known_address "$vm")"
+        addr=""
+        [[ "${2:-}" == placeholder ]] || addr="$(_int_known_address "$vm")"
         [[ -n "$addr" ]] || addr="$INT_PLACEHOLDER_ADDRESS"
         entry="$(_int_entry "$vm")"
         doc="$(jq -c --arg v "$vm" --arg a "$addr" --argjson e "$entry" \
