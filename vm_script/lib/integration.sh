@@ -372,10 +372,10 @@ _int_generate() {
 # folder of a generation is given: only the configuration and the hosts document are validated; with
 # "generation" the folder must also hold the scripts.
 _int_validate_hosts() {
-    local out err rc=0 msg gen=()
+    local out err rc=0 msg gen_args=()
     err="${INT_TMP:-/tmp}/hosts-check.err"
-    [[ "${2:-}" != generation ]] || gen=(--generation "$INT_GEN_DIR")
-    out="$("$(_int_bin)" deliver "$INT_CONFIG" --hosts "$1" "${gen[@]}" --dry-run --json 2>"$err")" || rc=$?
+    [[ "${2:-}" != generation ]] || gen_args=(--generation "$INT_GEN_DIR")
+    out="$("$(_int_bin)" deliver "$INT_CONFIG" --hosts "$1" "${gen_args[@]}" --dry-run --json 2>"$err")" || rc=$?
     if ((rc != 0)); then
         msg="$(jq -r '.message // empty' <<<"$out" 2>/dev/null || true)"
         grep -v '^\[ERROR\] .*(exit [0-9]*)$' "$err" >&2 || true
