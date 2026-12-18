@@ -1038,8 +1038,10 @@ apt_install() {
         return 0
     fi
     log_info "installing packages: ${missing[*]}"
-    DEBIAN_FRONTEND=noninteractive apt-get update -qq >&2 || die "$EXIT_NETWORK" "apt-get update failed"
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+    # A fresh cloud image runs unattended-upgrades at its first boot and holds the dpkg lock for minutes: wait for it
+    # (-o DPkg::Lock::Timeout) instead of failing with "Could not get lock /var/lib/dpkg/lock-frontend".
+    DEBIAN_FRONTEND=noninteractive apt-get update -qq -o DPkg::Lock::Timeout=900 >&2 || die "$EXIT_NETWORK" "apt-get update failed"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends -o DPkg::Lock::Timeout=900 \
         -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${missing[@]}" >&2 ||
         die "$EXIT_NETWORK" "apt-get install failed: ${missing[*]}"
 }

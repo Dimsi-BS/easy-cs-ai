@@ -410,7 +410,7 @@ embedded_config() { slice_of "$1"; }
     valid_config
     gen cfg.json "${PKG[@]}" --package-format tarball --output out
     [ "$status" -eq 0 ]
-    grep -q 'then apt_refresh; apt-get install -y jq' "$(inst)"
+    grep -q 'then apt_refresh; apt-get install -y -o DPkg::Lock::Timeout=900 jq' "$(inst)"
     gen cfg.json "${PKG[@]}" --package-format deb --output outa
     [ "$status" -eq 0 ]
     grep -q '^apt_refresh() { apt-get update' "$(inst outa)"

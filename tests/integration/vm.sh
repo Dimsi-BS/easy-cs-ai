@@ -16,6 +16,7 @@
 #           the installed package is not removed, the script itself decides; the generation it replaces is kept
 #           as previous-generation. --previous runs the install script of that previous generation again, on the
 #           machine as it is (no build, no download): the no-downgrade rule makes it stop
+# ECSAI_VM_PACKAGE_FORMAT=deb  runs the same with the .deb the release workflow builds (nfpm) instead of the tarball (default)
 # link      runs the link script (phase 2) of --vm from the last generation on this VM, with the
 #           link files read from the machine that runs this command (they are copied, then removed)
 # ssh       a shell on the VM as the user `tester` (commands as arguments, or on stdin)
@@ -386,12 +387,40 @@ cmd_destroy() {
 
 # --- run -----------------------------------------------------------------------------------
 
+# ollama_pins <version> <ollama.sh>: the sha256 of that release of Ollama (its published sha256sum.txt) in the PINNED_SHA256
+# of that copy of the script, which checks the default version against it
+ollama_pins() {
+    local sums arch hash
+    sums="$(curl -fsSL "https://github.com/ollama/ollama/releases/download/v$1/sha256sum.txt")" || die "no sha256sum.txt for Ollama $1"
+    for arch in amd64 arm64; do
+        hash="$(awk -v f="ollama-linux-$arch.tar.zst" '{ n = $2; sub(/^\*?(\.\/)?/, "", n); if (n == f) print $1 }' <<<"$sums")"
+        [[ -z "$hash" ]] || sed -i "s/^\(    \[$arch\]=\).*/\1$hash/" "$2"
+    done
+}
+
+# package_file <tarball|deb> <version>: the file name the generated script downloads (the names of the release)
+package_file() {
+    if [[ "$1" == deb ]]; then printf 'easy-cs-ai_%s_all.deb' "$2"; else printf 'easy-cs-ai-%s.tar.gz' "$2"; fi
+}
+
+# build_package <tree> <dist> <tarball|deb>: what the release workflow builds (package/build.sh, then
+# package/build-native.sh with nfpm for the deb). nfpm: $ECSAI_NFPM, the PATH, or the cache of tests/packaging.
+build_package() {
+    local tree="$1" out="$2" format="$3" nfpm
+    bash "$tree/package/build.sh" --output "$out" >/dev/null
+    [[ "$format" == deb ]] || return 0
+    nfpm="${ECSAI_NFPM:-$(command -v nfpm || true)}"
+    [[ -n "$nfpm" ]] || nfpm="$(find "${ECSAI_PKG_CACHE:-$HOME/.cache/easy-cs-ai-pkg}" -name nfpm -type f -perm -u+x 2>/dev/null | head -1)"
+    [[ -n "$nfpm" ]] || die "ECSAI_VM_PACKAGE_FORMAT=deb needs nfpm (ECSAI_NFPM, the PATH, or run tests/packaging/packages.sh once to cache it)"
+    bash "$tree/package/build-native.sh" --nfpm "$nfpm" --output "$out" >/dev/null
+}
+
 # cmd_run <config.json> [--vm <name>]: the package of this working tree, the install script (phase 1)
 # generated from the configuration, run as root in the VM; the generation is kept in
 # $WORK/last-generation. A configuration that names several VMs gives one script per VM: --vm picks the
 # one of this VM. Returns the exit code of the script.
 cmd_run() {
-    local config="${1:-}" which="" name version dist script gen folder gw http_pid="" rc=0 end reuse=0 arg update="" upgrade=0 previous=0 src i embedded
+    local config="${1:-}" which="" fmt pkg name version dist script gen folder gw http_pid="" rc=0 end reuse=0 arg update="" upgrade=0 previous=0 src i embedded
     shift || true
     while [[ $# -gt 0 ]]; do
         arg="$1"
@@ -419,13 +448,17 @@ cmd_run() {
     version="$(sed -n 's/^readonly CLI_VERSION=//p' "$ROOT/package/bin/easy-cs-ai")"
     dist="$WORK/dist"
     gen="$WORK/generation"
+    fmt="${ECSAI_VM_PACKAGE_FORMAT:-tarball}"
+    case "$fmt" in tarball | deb) ;; *) die "ECSAI_VM_PACKAGE_FORMAT: tarball (default) or deb, not $fmt" ;; esac
+    pkg="$(package_file "$fmt" "$version")"
     if [[ -n "$update" ]]; then
         # the second package: this working tree, its CLI_VERSION set to the version of the update
         version="$update"
+        pkg="$(package_file "$fmt" "$version")"
         dist="$WORK/dist-update"
         src="$WORK/update-tree"
         if ((reuse)); then
-            [[ -d "$WORK/last-generation" && -f "$dist/easy-cs-ai-$version.tar.gz" ]] || die "--reuse --update $update: no update generation made yet"
+            [[ -d "$WORK/last-generation" && -f "$dist/$pkg" ]] || die "--reuse --update $update: no update generation made yet"
         else
             rm -rf "$gen" "$src"
             mkdir -p "$dist" "$gen" "$src"
@@ -434,30 +467,32 @@ cmd_run() {
             # a component that really moves: the default version of Ollama in the new package (a release that exists)
             if [[ -n "${ECSAI_UPDATE_OLLAMA_VERSION:-}" ]]; then
                 sed -i "s/^readonly DEFAULT_VERSION=.*/readonly DEFAULT_VERSION=$ECSAI_UPDATE_OLLAMA_VERSION/" "$src/install_scripts/engine/ollama.sh"
+                # the default version is checked against PINNED_SHA256, not against the sums of its release: pin those of the new one
+                ollama_pins "$ECSAI_UPDATE_OLLAMA_VERSION" "$src/install_scripts/engine/ollama.sh"
             fi
-            bash "$src/package/build.sh" --output "$dist" >/dev/null
+            build_package "$src" "$dist" "$fmt"
         fi
     elif ((previous)); then
         [[ -d "$WORK/previous-generation" ]] || die "--previous: no previous generation (run with --update first)"
     elif ((reuse)); then
-        [[ -d "$WORK/last-generation" && -f "$dist/easy-cs-ai-$version.tar.gz" ]] || die "--reuse: no generation made yet by a run without it"
+        [[ -d "$WORK/last-generation" && -f "$dist/$pkg" ]] || die "--reuse: no generation made yet by a run without it"
     else
         rm -rf "$gen"
         mkdir -p "$dist" "$gen"
-        bash "$ROOT/package/build.sh" --output "$dist" >/dev/null
+        build_package "$ROOT" "$dist" "$fmt"
     fi
     if [[ -n "$REMOTE" ]]; then
         # a machine that cannot reach this one over HTTP: the package is copied to it and read from a file
-        package_url="file:///tmp/ecsai-package/easy-cs-ai-$version.tar.gz"
+        package_url="file:///tmp/ecsai-package/$pkg"
     else
         gw="$(gateway)"
-        package_url="http://$gw:$HTTP_PORT/easy-cs-ai-$version.tar.gz"
+        package_url="http://$gw:$HTTP_PORT/$pkg"
     fi
     local gflags=()
     ((!upgrade)) || gflags+=(--upgrade)
     if ((!reuse && !previous)); then
-        EASY_CS_AI_CLI_VERSION="$version" bash "$ROOT/vm_script/script.sh" "$config" --package-format tarball \
-            --package-url "$package_url" --package-file "$dist/easy-cs-ai-$version.tar.gz" \
+        EASY_CS_AI_CLI_VERSION="$version" bash "$ROOT/vm_script/script.sh" "$config" --package-format "$fmt" \
+            --package-url "$package_url" --package-file "$dist/$pkg" \
             --package-version "$version" "${gflags[@]}" --output "$gen" >&2
         # one new folder per generation: the install script of each VM is phase 1 (easy-cs-ai-1-install-<vm>.sh)
         folder="$(find "$gen" -maxdepth 1 -name 'easy-cs-ai-*' | sort | tail -1)"
@@ -492,12 +527,15 @@ cmd_run() {
     # the generated script skips the download when this version is installed: remove the
     # package so that it is the code of this working tree that runs (the components stay)
     # (an update or the run of the previous generation leaves the installed package: the script decides)
-    if [[ -z "$update" ]] && ((!previous)); then vm_ssh 'sudo rm -rf /opt/easy-cs-ai /usr/local/bin/easy-cs-ai'; fi
+    if [[ -z "$update" ]] && ((!previous)); then
+        vm_ssh 'sudo rm -rf /opt/easy-cs-ai /usr/local/bin/easy-cs-ai'
+        if [[ "$fmt" == deb ]]; then vm_ssh 'sudo dpkg -r easy-cs-ai >/dev/null 2>&1; true'; fi
+    fi
     if ((previous)); then
         :
     elif [[ -n "$REMOTE" ]]; then
         vm_ssh 'rm -rf /tmp/ecsai-package && mkdir -p /tmp/ecsai-package'
-        copy_to_vm "$dist/easy-cs-ai-$version.tar.gz" "/tmp/ecsai-package/easy-cs-ai-$version.tar.gz"
+        copy_to_vm "$dist/$pkg" "/tmp/ecsai-package/$pkg"
     else
         # --reuse sends the script of an earlier generation, whose URL was fixed when it was generated: if the
         # network has another address now, the VM would download from the old one and fail with exit 5

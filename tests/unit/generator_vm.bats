@@ -741,6 +741,13 @@ phase_ran() { grep -q '^easy-cs-ai run-phase install' "$CALLS"; }
     grep -q '^curl ' "$CALLS" && installed_pkg && phase_ran
 }
 
+@test "install script: apt waits for the dpkg lock that unattended-upgrades holds on a fresh image" {
+    run_install none 0.1.0-rc4
+    [ "$status" -eq 0 ]
+    grep -q '^apt-get update .*DPkg::Lock::Timeout=' "$CALLS"
+    grep -q '^apt-get install .*DPkg::Lock::Timeout=' "$CALLS"
+}
+
 @test "install script: the same version (a release prints its commit too) is already installed, nothing downloaded" {
     run_install 0.1.0-rc4 0.1.0-rc4
     [ "$status" -eq 0 ]
