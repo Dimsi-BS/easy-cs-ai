@@ -48,7 +48,7 @@ The usual case is one **engine VM** (the models, often with a GPU) and one **web
 ```bash
 easy-cs-ai config new                              # which VMs, which components, which model is shown where
 mkdir -p scripts
-easy-cs-ai script my-stack.json --output ./scripts  # one folder: an install script per VM, a link script for the web VM
+easy-cs-ai script my-stack.json --output-in ./scripts  # one folder: an install script per VM, a link script for the web VM
 ```
 
 Then run `easy-cs-ai-1-install-<engine-vm>.sh` and `easy-cs-ai-1-install-<web-vm>.sh` as root on each VM, copy the **link file** of the engine VM (`/var/lib/easy-cs-ai/link-<vm>.json`, it holds the API key) to the web VM, and run `sudo ./easy-cs-ai-2-link-<web-vm>.sh ./link-<engine-vm>.json` there. [Install on several VMs](docs/several-vms.md) gives each step, and [maintenance](docs/maintenance.md) what to type afterwards (add a model, rotate the key, update, replace the engine VM).

@@ -17,7 +17,10 @@ VM (phase 2). The file must be complete: create or fix it with
 `easy-cs-ai config edit <file>`. Then it prints what is left to do once the VMs
 are up.
 
-  --output <dir>           the existing folder the generation is written in (default .)
+  --output-in <dir>        the existing PARENT folder where a new generation easy-cs-ai-<date-time>
+                           is written (default .)
+  --output-as <folder>     the folder of the generation itself, a new one: its name is the identifier
+                           of the generation (its parent must exist); exclusive with --output-in
   --package-url <url>      where the VM downloads the package (a mirror, for instance)
   --package-version <v>    pinned version (default: the version of the installed CLI)
   --package-format <f>     deb (default), rpm or tarball
@@ -48,10 +51,11 @@ parse_args() {
         --dry-run) DRY=1 ;;
         --upgrade) UPGRADE=1 ;;
         --json) _OPT_JSON=1 ;;
-        --output | --package-url | --package-version | --package-format | --package-sha256 | --package-file)
+        --output-in | --output-as | --package-url | --package-version | --package-format | --package-sha256 | --package-file)
             [[ $# -gt 0 ]] || die "$EXIT_USAGE" "$arg needs a value"
             case "$arg" in
-            --output) OUTPUT="$1" ;;
+            --output-in) OUTPUT_IN="$1" ;;
+            --output-as) OUTPUT_AS="$1" ;;
             --package-url) PACKAGE_URL="$1" ;;
             --package-version) PACKAGE_VERSION="$1" ;;
             --package-format) PACKAGE_FORMAT="$1" ;;
@@ -69,6 +73,7 @@ parse_args() {
     done
     [[ -n "$CONFIG_FILE" ]] ||
         die "$EXIT_USAGE" "script needs a configuration file (easy-cs-ai script <file>; to create one: easy-cs-ai config new)"
+    [[ -z "$OUTPUT_IN" || -z "$OUTPUT_AS" ]] || die "$EXIT_USAGE" "--output-in and --output-as are exclusive"
     case "$PACKAGE_FORMAT" in deb | rpm | tarball) ;; *) die "$EXIT_USAGE" "unknown package format '$PACKAGE_FORMAT' (deb, rpm or tarball)" ;; esac
 }
 
