@@ -104,7 +104,7 @@ The same tools as `vm.sh`, so that what runs in the tests is what runs for the a
 | Address | `virsh domifaddr --source lease` (`agent` as a fallback if the guest agent is there; `arp` is not relied on) | The address on the network, read again after the VM runs |
 | Destroy | `virsh shutdown` then `destroy`, `undefine --nvram`, `vol-delete` | Only marked domains and their own volumes |
 
-The tools (`virsh`, `virt-install`, `qemu-img`, `xorriso`, `ssh`, `curl`, `jq`) are **needed only by `kvm`**: the command checks them first and exits 4 naming what is missing. The user must be able to use libvirt (group `libvirt`); the command does not need `root`. `qemu:///system` is the default; `--connect <uri>` and the target's `uri` field give another **local** one (for instance `qemu:///session`, with the limits of its networking).
+The tools (`virsh`, `virt-install`, `qemu-img`, `xorriso`, `ssh`, `curl`, `jq`) are **needed only by `kvm`**: the command checks them first and exits 4 naming what is missing. The user must be able to use libvirt (group `libvirt`); the command does not need `root`. The command talks to **`qemu:///system` only** (amended 2026-12-18): no `--connect` option and no `uri` field in the target. `qemu:///session` has no libvirt-managed network, so its VMs are not reached by `deliver`; it is not a mode of this version.
 
 ## The image
 
