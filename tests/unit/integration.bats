@@ -46,7 +46,7 @@ write_target() {
     jq "${1:-.}" >"$TARGET" <<JSON
 { "schema_version": 1, "topology": "chat-prod",
   "ssh": { "user": "ubuntu", "identity_file": "$BATS_TEST_TMPDIR/id_key" },
-  "defaults": { "cpus": 2 },
+  "vm_defaults": { "cpus": 2 },
   "vms": { "engine": { "cpus": 4 }, "web": {} } }
 JSON
 }
@@ -92,9 +92,9 @@ fake_gen() {
 
 # --- the size: the resources of the configuration, the target wins ------------------------------
 
-@test "the entry given to create holds the resources of the VM over the defaults, the entry of the VM over both, field by field" {
+@test "the entry given to create holds the resources of the VM over the vm_defaults, the entry of the VM over both, field by field" {
     jq '.vms[0].resources = {vcpus: 8, memory_mb: 16384, disk_gb: 60, bogus: 1}' "$CFG" >"$CFG.2" && mv "$CFG.2" "$CFG"
-    write_target '.vms.engine.memory_mb = 8192 | .defaults.disk_gb = 40 | .defaults.gpu_memory_gb = 4'
+    write_target '.vms.engine.memory_mb = 8192 | .vm_defaults.disk_gb = 40 | .vm_defaults.gpu_memory_gb = 4'
     yes_drive apply --create-only
     [ "$status" -eq 0 ]
     [ "$(sed -n 's/^entry engine //p' "$FAKE_LOG" | jq -c '{vcpus, memory_mb, disk_gb, bogus}')" = '{"vcpus":8,"memory_mb":8192,"disk_gb":60,"bogus":null}' ]
@@ -155,13 +155,20 @@ fake_gen() {
     [[ "$stderr" == *"ghost"* ]]
 }
 
-@test "defaults cannot give an address or a fingerprint" {
-    write_target '.defaults.address = "10.0.0.9"'
+@test "vm_defaults cannot give an address or a fingerprint" {
+    write_target '.vm_defaults.address = "10.0.0.9"'
     drive plan
     [ "$status" -eq 2 ]
-    write_target '.defaults.host_key_fingerprint = "SHA256:Zk3mQ0o1l5q8n2X7r9tVbYd4cHjUeWfA6sLpGxN1iR0"'
+    write_target '.vm_defaults.host_key_fingerprint = "SHA256:Zk3mQ0o1l5q8n2X7r9tVbYd4cHjUeWfA6sLpGxN1iR0"'
     drive plan
     [ "$status" -eq 2 ]
+}
+
+@test "a target that still has defaults is refused, the message names vm_defaults" {
+    write_target '.defaults = .vm_defaults | del(.vm_defaults)'
+    drive plan
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"vm_defaults"* ]]
 }
 
 @test "a malformed fingerprint is exit 2 before anything is created" {
@@ -378,7 +385,7 @@ fake_gen() {
     [[ "$output" == *"Done"* ]]
 }
 
-@test "the entry given to the creation is the defaults overridden by the VM's own fields" {
+@test "the entry given to the creation is the vm_defaults overridden by the VM's own fields" {
     yes_drive apply
     grep -q '^entry engine {"cpus":4}' "$FAKE_LOG"
     grep -q '^entry web {"cpus":2}' "$FAKE_LOG"
