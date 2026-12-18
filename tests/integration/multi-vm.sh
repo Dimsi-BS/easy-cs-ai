@@ -12,9 +12,10 @@
 # endpoint to the same model is then added on the web VM by hand, with the commands of the component,
 # which stay tested (`add-endpoint`, then `relink --endpoint`).
 # Each endpoint is checked down to a conversation through the chat route of LibreChat, with a test account
-# (chat_through_librechat, the helper of lib/librechat-chat.sh shared with lifecycle.sh; written, not run on a VM), after
+# (chat_through_librechat, the helper of lib/librechat-chat.sh shared with lifecycle.sh), after
 # the link, the update, the second run, `rotate` and `replace`.
-# Then (written, not run) `rotate` (the key rotated, relink) and `replace` (the engine VM replaced, relink) with no new generation.
+# Then `rotate` (the key rotated, relink) and `replace` (the engine VM replaced, relink) with no new generation.
+# Run on two VMs on 2026-12-11, every step included.
 # Leaves both machines empty (`uninstall --all --purge`), unless --keep or a failure. Exit 0 when every
 # check passes.
 set -uo pipefail
@@ -348,7 +349,7 @@ endpoint_checks "$ENDPOINT_MANUAL"
 rm -f "$LINKFILE"
 
 # --- 4. update ----------------------------------------------------------------------------------------
-# Written, NOT RUN yet (needs the two VMs): the proof asked by the exit criterion 3 of docs/rc4.md.
+# Run on two VMs on 2026-12-11: the proof asked by the exit criterion 3 of docs/rc4.md.
 # docs/spec-update.md#tests: a second package (this tree, its CLI_VERSION raised, see `vm.sh run --update`) is
 # installed by the scripts of a new generation, first without --upgrade (the components stay), then with it.
 # ECSAI_UPDATE_OLLAMA_VERSION, a release of Ollama other than the default of this tree, makes the package
@@ -468,7 +469,7 @@ for ep in "${ENDPOINTS[@]}"; do
 done
 
 # --- 6. rotate and 7. replace ---------------------------------------------------------------------------
-# Written, NOT RUN yet (needs the two VMs): the proof asked by docs/spec-maintenance-commands.md (steps `rotate` and
+# Run on two VMs on 2026-12-11: the proof asked by docs/spec-maintenance-commands.md (steps `rotate` and
 # `replace`) and by docs/rc4.md#4. Neither step generates a script again: the web VM is repaired by `relink` from the
 # link file of the engine VM, copied by hand, and the folder of the last generation is the same before and after.
 

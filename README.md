@@ -41,6 +41,31 @@ curl -k -H "Authorization: Bearer $KEY" "https://$(hostname)/ollama-llama3.2-3b/
 
 More: [getting started in detail](docs/getting-started.md), [all the commands](docs/cli-commands.md), [maintenance](docs/maintenance.md).
 
+## Several VMs
+
+The usual case is one **engine VM** (the models, often with a GPU) and one **web VM** (the chat interface) that shows the models of the engine. Nothing is typed on the VMs but generated scripts. On your own machine, with the CLI installed:
+
+```bash
+easy-cs-ai config new                              # which VMs, which components, which model is shown where
+mkdir -p scripts
+easy-cs-ai script my-stack.json --output ./scripts  # one folder: an install script per VM, a link script for the web VM
+```
+
+Then run `easy-cs-ai-1-install-<engine-vm>.sh` and `easy-cs-ai-1-install-<web-vm>.sh` as root on each VM, copy the **link file** of the engine VM (`/var/lib/easy-cs-ai/link-<vm>.json`, it holds the API key) to the web VM, and run `sudo ./easy-cs-ai-2-link-<web-vm>.sh ./link-<engine-vm>.json` there. [Install on several VMs](docs/several-vms.md) gives each step, and [maintenance](docs/maintenance.md) what to type afterwards (add a model, rotate the key, update, replace the engine VM).
+
+`config new` and `script` are not in `v0.1.0-rc3` (its generator is `easy-cs-ai generate`): they come with the next release, or with a package built from `main`.
+
+## Known limits
+
+What this release does not do, or has not been run on. Nothing here is a surprise: the [status](docs/status.md) and the [supported distributions](docs/supported-distributions.md) say the same.
+
+- **Platforms.** Ubuntu 24.04 on CPU only has been run. Debian 12 and 13 are targeted, not run (out of rc4). vLLM and any GPU are written, never run on one. AnythingLLM is not integrated.
+- **Several VMs.** One engine VM linked from one web VM has been run; three VMs or more are not a target of rc4. Moving a model to another engine VM has no command. Easy-cs-ai moves no file between VMs: you copy the link file with your own means, and it is a secret (mode `0600`).
+- **Certificates.** The default certificate is self-signed (browsers warn, `curl` needs `-k`). `provided` ran on a VM, Let's Encrypt only against a test server, never against the real service.
+- **Accounts.** Registration in LibreChat stays open after the install: the first account becomes the administrator, so create it right away, then close the registration.
+- **Maintenance.** Rotating the API key or changing the address of an engine VM does not repoint other VMs by itself: the chat interface of another VM stops answering until `relink`. A new port of Ollama is a warning, not a repoint. An update restarts the services it changes (no zero downtime) and has no global rollback. The page of [maintenance](docs/maintenance.md) says, task by task, what ran on a VM and what did not.
+- **Tests.** The unit tests use fake components; the scenarios run on libvirt VMs and check a conversation through the chat route of LibreChat, not in a browser.
+
 ## Requirements
 
 Ubuntu 24.04, systemd, `x86_64` or `aarch64`, root, internet. This release has run on Ubuntu 24.04, CPU only. Debian 12 and 13 are targeted but not run, and a GPU and a real Let's Encrypt certificate are untested: see the [supported distributions](docs/supported-distributions.md) and the [status](docs/status.md).
