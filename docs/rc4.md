@@ -66,6 +66,7 @@ Two decisions of the review change or add behaviour, so each needs a specificati
 Written and unit-tested, then run on libvirt VMs (Ubuntu 24.04, CPU only): `multi-vm.sh` on three VMs on 2026-12-04, then on two VMs, with the update, the conversation through LibreChat, `rotate` and `replace`, and `lifecycle.sh` on one VM, on 2026-12-11. What those runs do not cover is in [TODO.md](../TODO.md).
 
 - [x] `tests/integration/multi-vm.sh` after #17, on one engine VM and one web VM (run on 2026-12-11): the install scripts of one generation, the link script with the link file, the conversation through LibreChat, a second run changing nothing, then `uninstall --all --purge` leaving nothing. The new options of `vm.sh` (`--reuse`, `link`, `--update`, `--previous`) were exercised by these runs.
+- [x] `tests/integration/certificates.sh` (`provided`, and `letsencrypt` against Pebble) on `origin/main` after #81 to #84, on an Ubuntu 24.04 VM (run on 2026-12-12): 65 passed, 0 failed. Let's Encrypt itself (staging or production) is not covered.
 - [ ] `tests/integration/lifecycle.sh` (the whole stack on one VM) again on the package that will be tagged, not on a checkout.
 - [ ] The packages built by the release workflow for the tag, installed on a clean Ubuntu 24.04 (`tests/packaging/packages.sh` does it in containers; once on a VM too).
 
