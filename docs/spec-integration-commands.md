@@ -40,7 +40,7 @@ easy-cs-ai integration <name> status  <config> --target <target-file>
 easy-cs-ai integration <name> destroy <config> --target <target-file> [--yes]
 ```
 
-All accept `--json` and `--dry-run` like the other commands ([rule](decision-json-output-rule.md)); `plan` is the dry run of `apply`. An integration may add options of its own (`--expunge`, `--keep-disks`, ...), listed in its specification.
+All accept `--json` and `--dry-run` like the other commands ([rule](decision-json-output-rule.md)); `plan` is the dry run of `apply`. An integration may add options of its own (`--expunge`, `--delete-disks`, ...), listed in its specification.
 
 - **`plan`** validates the configuration (the validation of `script`, exit 2 on an error), finds [the generation](#the-generation) it would run (or generates the scripts in a temporary folder), reads the place and prints: the checks of the place, and per VM what it would be made of and the steps (create, phase 1, phase 2) as *done*, *to do* or *blocked*. It lists what it does not create and the administrator must (the ports to open, a network). It warns when a VM is smaller than the [`resources`](spec-config.md#resources) of the configuration (the recommended VM of [model fit](spec-model-fit.md)), and never blocks on a size.
 - **`apply`** does `plan`, asks for confirmation, then:
@@ -126,7 +126,7 @@ A mark holds no secret. A new generation (the scripts were regenerated) has anot
 | Create a VM | `deployVirtualMachine`, then the tags | Disk, seed, `virt-install`, metadata |
 | Address | The NIC as the API reports it | `virsh domifaddr` |
 | Reaching the VMs | A public address and a rule for port 22 are the administrator's | Direct, on the virtual network |
-| Disks on `destroy` | Kept unless `--delete-data-disks` | Deleted unless `--keep-disks` |
+| Disks on `destroy` | Kept unless `--delete-data-disks` | Kept unless `--delete-disks` |
 
 ## Tests
 
