@@ -94,10 +94,10 @@ The same tools as `vm.sh`, so that what runs in the tests is what runs for the a
 
 | Step | Command | Notes |
 | --- | --- | --- |
-| Check | `virsh` (`list`, `net-info`, `pool-info`, `nodeinfo`, `pool-dumpxml`), the presence of `/dev/kvm` | Network and pool exist and are active, KVM is usable, free memory and disk of the pool |
-| Find existing | `virsh dominfo`, `virsh metadata` | A domain of the name that has no topology mark is exit 2 |
+| Check | `virsh` (`list`, `net-info`, `pool-info`, `nodeinfo`, `pool-dumpxml`), the presence of `/dev/kvm` | Network and pool exist and are active, KVM is usable (`/dev/kvm` readable and writable), memory and disk of the pool. **Every `virsh` runs with `LC_ALL=C`**, and existence is tested by listing (`list --all --name`, `net-list --all --name`, `pool-list --all --name`), because `virsh` answers exit code 1 to every failure and only its message tells them apart ([run of 2026-12-18](#run-of-2026-12-18-on-wsl2)). Memory: the total is `nodeinfo`, what is left is the total minus the `Max memory` of the running domains (the `free` of `nodememstats` counts the cache as used, 142 MB free of 11.8 GB in the run) |
+| Find existing | `virsh list --all --name`, then `virsh metadata` on each | A domain of the name that has no topology mark is exit 2 |
 | Disk | A resized copy of the cached image made with `qemu-img` (`resize`), then `virsh vol-create-as` and `vol-upload` | In the pool, named `<domain>.qcow2`; the cached base image is never modified. **A full copy, not a backing file**: libvirt deletes a volume that other disks depend on without a word, so a base volume in the pool would break them |
-| Seed | `xorriso` (a `cidata` ISO of `user-data` and `meta-data`), `vol-upload` | `<domain>-seed.iso`: hostname, user, public key, nothing else |
+| Seed | `xorriso` (a `cidata` ISO of `user-data`, `meta-data` and `network-config`), `vol-upload` | `<domain>-seed.iso`: hostname, user, public key, and the `network-config` (DHCP on any ethernet card) that `vm.sh` on `main` added because the Debian cloud images bring no network up from the seed alone ([#82](https://github.com/Dimsi-BS/easy-cs-ai/pull/82)); nothing else, no script. Ubuntu did not need it in the run below; Debian not tried here |
 | Create | `virt-install --import` | `--cpu host-passthrough`, `--osinfo` of the image **when the host's osinfo-db knows it, otherwise `detect=off,require=off`** (as `vm.sh` does), the network, the two disks, `--noautoconsole` |
 | Mark | `virsh metadata --config` | [Below](#marks) |
 | Autostart | `virsh autostart` | When `autostart` is on |
@@ -172,6 +172,8 @@ A first check by hand of points 1 to 4 and 6 above, on Ubuntu 24.04 under WSL2 (
 | 4. `--osinfo` | `ubuntu24.04`, `ubuntu22.04`, `debian11` and `debian12` are known; **`debian13` is not** on this osinfo-db, hence the fallback `detect=off,require=off`. |
 | 6. Autostart | The flag is set and cleared by `virsh autostart`; the order after a real reboot of the hypervisor is not tried. |
 | 5 and 7 | A user without root did all of the above; nested KVM (WSL2) works. |
+| Check and find existing | `virsh` exits **1 for every failure**: missing network, missing pool, missing domain, no mark, libvirt unreachable (`failed to connect to the hypervisor`, also for a bad URI), a volume that exists (`storage volume … exists already`). Only the message differs, so the command runs `virsh` with `LC_ALL=C`, tests existence by listing, and tests the connection first with one `virsh list` (exit 5 when it fails). `nodeinfo` gives the total memory only; `nodememstats` `free` is not what is left (see [what `apply` calls](#what-apply-calls-on-the-hypervisor)). `net-info` and `pool-info` give `Active` / `State`, `Available` in a form that parses. Finding the marked domains is one `virsh metadata` per domain: 7 domains in 0.8 s. |
+| Not tried | A VM of Debian 12 or 13 (the seed's `network-config`, above), a bridged or macvtap network, the order of the autostart after a real reboot of the hypervisor (libvirt gives no ordering between autostart domains, to check before writing "engine VM first"). |
 
 ## Open questions
 
