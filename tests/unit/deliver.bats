@@ -13,6 +13,12 @@ bats_require_minimum_version 1.5.0
 # the message of ssh, and StrictHostKeyChecking=yes refuses an address it does not know. The
 # fingerprint of a key is "SHA256:" followed by the key itself, so the tests choose the fingerprints.
 #
+# The scripts run detached (docs/decision-deliver-detached-run.md): `systemd-run`, `systemctl` and `chown`
+# are stubs. A unit is a background process of this machine whose state is in $ROOT/units/<name> (sub:
+# running|exited, pid, status); the real `tail` follows its log. FAKE_DROP_AFTER=<n> (FAKE_DROP_ADDR: only that VM; FAKE_DROP_DOWN=1: the VM is then unreachable) cuts the first
+# `tail` of a run after <n> bytes with status 255, as a lost connection does (the unit goes on);
+# FAKE_NO_SYSTEMD=1 plays a VM without systemd; FAKE_NO_RUN=1 ends the units at once with status 0.
+#
 # No VM, no network: nothing here connects anywhere.
 
 SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
@@ -35,7 +41,7 @@ setup() {
     export EASY_CS_AI_DELIVER_RETRY_DELAY=0
     export TMPDIR="$BATS_TEST_TMPDIR/tmp"
     export EASY_CS_AI_CHARSET=ascii
-    unset XDG_RUNTIME_DIR EASY_CS_AI_CLI FAKE_SCP_FAIL STUB_SLEEP_engine STUB_SLEEP_web STUB_SLEEP_db STUB_RC_engine STUB_RC_web STUB_RC_db STUB_SLEEP2
+    unset XDG_RUNTIME_DIR EASY_CS_AI_CLI FAKE_SCP_FAIL FAKE_DROP_ADDR FAKE_DROP_DOWN FAKE_DROP_AFTER FAKE_NO_SYSTEMD FAKE_NO_RUN STUB_SLEEP_engine STUB_SLEEP_web STUB_SLEEP_db STUB_RC_engine STUB_RC_web STUB_RC_db STUB_SLEEP2
     mkdir -p "$FAKE"/{keys,fs,down} "$TMPDIR" "$BATS_TEST_TMPDIR/bin"
     : >"$CALLS"
     : >"$EVENTS"
@@ -90,8 +96,8 @@ connect() {
         exit 255
     fi
 }
-sandbox() { ROOT="$FAKE/fs/$1"; mkdir -p "$ROOT/tmp" "$ROOT/var/lib/easy-cs-ai"; }
-map() { local s="$1"; s="${s//\/tmp\/easy-cs-ai-deliver/$ROOT/tmp/easy-cs-ai-deliver}"; s="${s//\/var\/lib\/easy-cs-ai/$ROOT/var/lib/easy-cs-ai}"; printf '%s' "$s"; }
+sandbox() { ROOT="$FAKE/fs/$1"; mkdir -p "$ROOT/tmp" "$ROOT/var/lib/easy-cs-ai"; [[ -n "${FAKE_NO_SYSTEMD:-}" ]] || mkdir -p "$ROOT/run/systemd/system"; }
+map() { local s="$1"; s="${s//\/tmp\/easy-cs-ai-deliver/$ROOT/tmp/easy-cs-ai-deliver}"; s="${s//\/var\/lib\/easy-cs-ai/$ROOT/var/lib/easy-cs-ai}"; s="${s//\/run\/systemd\/system/$ROOT/run/systemd/system}"; printf '%s' "$s"; }
 EOF
     cat >"$BIN/ssh" <<'EOF'
 #!/usr/bin/env bash
@@ -106,11 +112,15 @@ connect "$addr"
 sandbox "$addr"
 export ECSAI_FAKE_ROOT="$ROOT" ECSAI_FAKE_HOST="$addr"
 o="$(mktemp -p "$FAKE")"; e="$(mktemp -p "$FAKE")"
-if [[ -n "${FAKE_NO_RUN:-}" && "$cmd" == *"bash /tmp/easy-cs-ai-deliver"* ]]; then
-    rc=0
-else
-    bash -c "$(map "$cmd")" >"$o" 2>"$e"
-    rc=$?
+bash -c "$(map "$cmd")" >"$o" 2>"$e"
+rc=$?
+if [[ -n "${FAKE_DROP_AFTER:-}" && "$addr" == "${FAKE_DROP_ADDR:-$addr}" && "$cmd" == *"tail "*"-F"* && ! -e "$FAKE/dropped" ]]; then
+    # the connection drops after <n> bytes: the unit goes on, ssh says 255
+    touch "$FAKE/dropped"
+    [[ -z "${FAKE_DROP_DOWN:-}" ]] || touch "$FAKE/down/$addr"
+    head -c "$FAKE_DROP_AFTER" "$o" >"$o.cut" && mv "$o.cut" "$o"
+    : >"$e"
+    rc=255
 fi
 sed "s#$ROOT##g" "$o"
 sed "s#$ROOT##g" "$e" >&2
@@ -140,6 +150,70 @@ EOF
 #!/usr/bin/env bash
 echo "sudo $*" >>"$CALLS"
 exec "$@"
+EOF
+    cat >"$BIN/chown" <<'EOF'
+#!/usr/bin/env bash
+echo "chown $*" >>"$CALLS"
+EOF
+    cat >"$BIN/systemd-run" <<'EOF'
+#!/usr/bin/env bash
+# a transient unit: the command in the background, its output appended to StandardOutput=append:<file>,
+# its state in $ECSAI_FAKE_ROOT/units/<name>
+echo "systemd-run $*" >>"$CALLS"
+unit="" out=/dev/null wd=.
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+    --unit=*) unit="${1#*=}"; shift ;;
+    -p) case "$2" in StandardOutput=append:*) out="${2#*:}" ;; WorkingDirectory=*) wd="${2#*=}" ;; esac; shift 2 ;;
+    --) shift; break ;;
+    *) shift ;;
+    esac
+done
+u="$ECSAI_FAKE_ROOT/units/$unit"
+if [[ -f "$u/sub" && "$(cat "$u/sub")" == running ]]; then echo "Failed to start transient service unit: Unit $unit.service already exists." >&2; exit 1; fi
+rm -rf "$u"; mkdir -p "$u"
+echo running >"$u/sub"
+if [[ -n "${FAKE_NO_RUN:-}" ]]; then echo 0 >"$wd/rc"; echo exited >"$u/sub"; exit 0; fi
+(
+    cd "$wd" && "$@" >>"$out" 2>&1 </dev/null
+    echo $? >"$u/status"
+    echo exited >"$u/sub"
+) 3>&- >/dev/null 2>&1 &
+echo $! >"$u/pid"
+EOF
+    cat >"$BIN/systemctl" <<'EOF'
+#!/usr/bin/env bash
+echo "systemctl $*" >>"$CALLS"
+verb="$1"; shift
+case "$verb" in
+show)
+    props=() unit=""
+    while [[ $# -gt 0 ]]; do case "$1" in -p) props+=("$2"); shift 2 ;; *) unit="$1"; shift ;; esac; done
+    u="$ECSAI_FAKE_ROOT/units/$unit"
+    sub=dead active=inactive pid=0 status=0
+    if [[ -f "$u/sub" ]]; then
+        sub="$(cat "$u/sub")"; active=active
+        [[ "$sub" != running ]] || pid="$(cat "$u/pid" 2>/dev/null || echo 0)"
+        [[ ! -f "$u/status" ]] || status="$(cat "$u/status")"
+    fi
+    for p in "${props[@]}"; do
+        case "$p" in ActiveState) echo "ActiveState=$active" ;; SubState) echo "SubState=$sub" ;; MainPID) echo "MainPID=$pid" ;; Result) echo "Result=success" ;; ExecMainStatus) echo "ExecMainStatus=$status" ;; esac
+    done
+    ;;
+stop)
+    u="$ECSAI_FAKE_ROOT/units/$1"
+    if [[ -f "$u/pid" ]] && [[ "$(cat "$u/sub")" == running ]]; then
+        pid="$(cat "$u/pid")"
+        kids="$(pgrep -P "$pid")"
+        kill -9 "$pid" 2>/dev/null
+        # shellcheck disable=SC2086
+        [[ -z "$kids" ]] || kill $kids 2>/dev/null
+    fi
+    rm -rf "$u"
+    ;;
+reset-failed) ;;
+esac
+exit 0
 EOF
     cat >"$BIN/ssh-keyscan" <<'EOF'
 #!/usr/bin/env bash
@@ -322,10 +396,11 @@ state() { jq -r --arg v "$1" --arg p "$2" '.vms[$v].phases[$p].state' <<<"$outpu
     [ "$status" -eq 0 ]
     cmp "$GEN/easy-cs-ai-1-install-engine.sh" "$FAKE/fs/10.0.0.11/received/easy-cs-ai-1-install-engine.sh"
     grep -q 'install of engine: uid=.* dir=700 file=easy-cs-ai-1-install-engine.sh' "$GEN/logs/1-engine.log"
-    # a user other than root: sudo bash
-    grep -q "^sudo bash .*/tmp/easy-cs-ai-deliver\.[A-Za-z0-9]*/easy-cs-ai-1-install-engine.sh" "$CALLS"
+    # a user other than root: the unit is started with sudo, in the fixed folder of the phase
+    grep -q "^sudo bash -c chown -R root:root .*/tmp/easy-cs-ai-deliver/phase1 .*systemd-run --quiet --unit=easy-cs-ai-phase1 --remain-after-exit" "$CALLS"
+    grep -q "^systemd-run --quiet --unit=easy-cs-ai-phase1 --remain-after-exit -p StandardInput=null -p StandardOutput=append:.*/phase1/run.log -p StandardError=inherit -p WorkingDirectory=.*/phase1 -- bash .*/phase1/run.sh$" "$CALLS"
     # the folder and the copy are gone
-    [ -z "$(ls -A "$FAKE/fs/10.0.0.11/tmp")" ]
+    [ -z "$(ls -A "$FAKE/fs/10.0.0.11/tmp/easy-cs-ai-deliver")" ]
 }
 
 @test "phase 1 as root: no sudo" {
@@ -334,7 +409,7 @@ state() { jq -r --arg v "$1" --arg p "$2" '.vms[$v].phases[$p].state' <<<"$outpu
     deliver --phase 1 --only engine
     [ "$status" -eq 0 ]
     ! grep -q '^sudo' "$CALLS"
-    grep -q "cmd=cd /tmp/easy-cs-ai-deliver.*bash /tmp/easy-cs-ai-deliver" "$CALLS"
+    grep -q "cmd=.*systemd-run --quiet --unit=easy-cs-ai-phase1" "$CALLS"
 }
 
 @test "the log of a VM is in <generation>/logs/<phase>-<vm>.log, mode 0600, and the output is shown prefixed" {
@@ -372,7 +447,7 @@ state() { jq -r --arg v "$1" --arg p "$2" '.vms[$v].phases[$p].state' <<<"$outpu
     [[ "$stderr" == *"phase 1 failed (exit 3)"* ]]
     # nothing is removed on its own but the copy of the script
     [ -f "$GEN/logs/1-web.log" ]
-    [ -z "$(ls -A "$FAKE/fs/10.0.0.12/tmp")" ]
+    [ -z "$(ls -A "$FAKE/fs/10.0.0.12/tmp/easy-cs-ai-deliver")" ]
 }
 
 # --- Phase 2 ---------------------------------------------------------------------------------------
@@ -401,7 +476,7 @@ state() { jq -r --arg v "$1" --arg p "$2" '.vms[$v].phases[$p].state' <<<"$outpu
     grep -q 'link of web: dir=700 args=--host engine=10.0.0.11 link-engine.json' "$GEN/logs/2-web.log"
     grep -q 'file link-engine.json mode=600' "$GEN/logs/2-web.log"
     cmp "$FAKE/fs/10.0.0.11/var/lib/easy-cs-ai/link-engine.json" "$FAKE/fs/10.0.0.12/link-copy"
-    [ -z "$(ls -A "$FAKE/fs/10.0.0.12/tmp")" ]
+    [ -z "$(ls -A "$FAKE/fs/10.0.0.12/tmp/easy-cs-ai-deliver")" ]
     # the temporary folder of this machine is gone
     [ -z "$(ls -A "$TMPDIR")" ]
 }
@@ -423,7 +498,7 @@ state() { jq -r --arg v "$1" --arg p "$2" '.vms[$v].phases[$p].state' <<<"$outpu
     [ "$(state web 2)" = failed ]
     [ "$(jq -r '.vms.web.phases["2"].exit_code' <<<"$output")" = 7 ]
     [ -z "$(ls -A "$TMPDIR")" ]
-    [ -z "$(ls -A "$FAKE/fs/10.0.0.12/tmp")" ]
+    [ -z "$(ls -A "$FAKE/fs/10.0.0.12/tmp/easy-cs-ai-deliver")" ]
 }
 
 @test "the temporary folder of the link files is removed when deliver is interrupted" {
@@ -666,8 +741,191 @@ state() { jq -r --arg v "$1" --arg p "$2" '.vms[$v].phases[$p].state' <<<"$outpu
     [ "$status" -eq 5 ]
     [ "$(state db 1)" = failed ]
     [ "$(jq -r '.vms.db.phases["1"].error' <<<"$output")" = transfer ]
-    [ -z "$(ls -A "$FAKE/fs/10.0.0.13/tmp")" ]
+    [ -z "$(ls -A "$FAKE/fs/10.0.0.13/tmp/easy-cs-ai-deliver")" ]
     [ "$(state engine 1)" = done ]
+}
+
+# --- The detached run ------------------------------------------------------------------------------
+
+# record <vm-address> <sha> <rc|-> [<log text>]: what an earlier run left on the VM for phase 1: the folder
+# (sha, rc, run.log) and, with an rc, the ended unit
+record() {
+    local root="$FAKE/fs/$1" d
+    d="$root/tmp/easy-cs-ai-deliver/phase1"
+    mkdir -p -m 700 "$root/tmp/easy-cs-ai-deliver" "$d"
+    printf '%s\n' "$2" >"$d/sha"
+    printf '%b' "${4:-earlier output\n}" >"$d/run.log"
+    if [[ "$3" != - ]]; then
+        printf '%s\n' "$3" >"$d/rc"
+        mkdir -p "$root/units/easy-cs-ai-phase1"
+        echo exited >"$root/units/easy-cs-ai-phase1/sub"
+        echo "$3" >"$root/units/easy-cs-ai-phase1/status"
+    fi
+}
+
+systemd_runs() { grep -c '^systemd-run ' "$CALLS" || true; }
+
+@test "the script runs in a transient unit: the output of the unit is the log, the exit code comes from rc, the folder and the unit are removed" {
+    prepare
+    export STUB_RC_engine=7
+    deliver --phase 1 --only engine --json
+    [ "$status" -eq 1 ]
+    [ "$(state engine 1)" = failed ]
+    [ "$(jq -r '.vms.engine.phases["1"].exit_code' <<<"$output")" = 7 ]
+    [ "$(systemd_runs)" = 1 ]
+    grep -q '^systemctl stop easy-cs-ai-phase1' "$CALLS"
+    [ ! -e "$FAKE/fs/10.0.0.11/units/easy-cs-ai-phase1" ]
+    [ -z "$(ls -A "$FAKE/fs/10.0.0.11/tmp/easy-cs-ai-deliver")" ]
+    grep -q '^=== .*: phase 1 on engine ===$' "$GEN/logs/1-engine.log"
+}
+
+@test "the folder of a run is /tmp/easy-cs-ai-deliver/phase<N>, 0700, the script copied there with the sha-256 of the script" {
+    prepare
+    export STUB_SLEEP_engine=2
+    bash "$DELIVER" "$CFG" --hosts "$HOSTS" --generation "$GEN" --yes --phase 1 --only engine >/dev/null 2>&1 &
+    local pid=$! i d="$FAKE/fs/10.0.0.11/tmp/easy-cs-ai-deliver/phase1"
+    for i in $(seq 100); do grep -q '^start 1-engine' "$EVENTS" && break; sleep 0.1; done
+    [ "$(stat -c %a "$d")" = 700 ]
+    [ "$(stat -c %a "$FAKE/fs/10.0.0.11/tmp/easy-cs-ai-deliver")" = 700 ]
+    [ "$(cat "$d/sha")" = "$(sha256sum "$GEN/easy-cs-ai-1-install-engine.sh" | cut -d' ' -f1)" ]
+    [ "$(stat -c %a "$d/run.log")" = 600 ]
+    cmp "$GEN/easy-cs-ai-1-install-engine.sh" "$d/easy-cs-ai-1-install-engine.sh"
+    wait "$pid"
+}
+
+@test "a connection lost in the middle: deliver reconnects and goes on from the byte it had, no line lost or doubled, one unit" {
+    prepare
+    export FAKE_DROP_AFTER=40 STUB_SLEEP_engine=1
+    deliver --phase 1 --only engine --json
+    [ "$status" -eq 0 ]
+    [ "$(state engine 1)" = done ]
+    [ "$(systemd_runs)" = 1 ]
+    [ -e "$FAKE/dropped" ]
+    [ "$(grep -c '^\[INFO\] a line of the script$' "$GEN/logs/1-engine.log")" = 1 ]
+    [ "$(grep -c '^install of engine: ' "$GEN/logs/1-engine.log")" = 1 ]
+    # the log of the VM is the log of the run, byte for byte after the header
+    diff <(tail -n +2 "$GEN/logs/1-engine.log") <(printf 'install of engine: uid=%s dir=700 file=easy-cs-ai-1-install-engine.sh\n[INFO] a line of the script\n' "$(id -u)")
+}
+
+@test "a connection that cannot be re-established: failed unreachable (exit 4), the install goes on there, the next deliver reports its result without running it again" {
+    prepare
+    export FAKE_DROP_AFTER=10 FAKE_DROP_ADDR=10.0.0.11 FAKE_DROP_DOWN=1 STUB_SLEEP_engine=1
+    deliver --json --timeout 1
+    [ "$status" -eq 4 ]
+    [ "$(state engine 1)" = failed ]
+    [ "$(jq -r '.vms.engine.phases["1"].error' <<<"$output")" = unreachable ]
+    [ "$(jq -r '.vms.engine.phases["1"].exit_code' <<<"$output")" = 4 ]
+    [[ "$(jq -r '.vms.engine.phases["1"].message' <<<"$output")" == *"goes on on the VM"* ]]
+    # the other VM is done; the phase 2 that waits for the engine VM is blocked, and says why
+    [ "$(state db 1)" = done ]
+    [ "$(state web 2)" = blocked ]
+    [[ "$(jq -r '.vms.web.phases["2"].waits_for' <<<"$output")" == *"still running there"* ]]
+    # the unit finishes while nobody watches
+    local i
+    for i in $(seq 100); do [ -f "$FAKE/fs/10.0.0.11/tmp/easy-cs-ai-deliver/phase1/rc" ] && break; sleep 0.1; done
+    [ -f "$FAKE/fs/10.0.0.11/tmp/easy-cs-ai-deliver/phase1/rc" ]
+    rm -f "$FAKE/down/10.0.0.11"
+    unset FAKE_DROP_AFTER FAKE_DROP_ADDR FAKE_DROP_DOWN
+    deliver --phase 1 --only engine --json
+    [ "$status" -eq 0 ]
+    [ "$(state engine 1)" = done ]
+    [ "$(grep -c '^start 1-engine' "$EVENTS")" = 1 ]
+    [ ! -e "$FAKE/fs/10.0.0.11/tmp/easy-cs-ai-deliver/phase1" ]
+    grep -q 'result of an earlier run, output replayed from the start ===$' "$GEN/logs/1-engine.log"
+}
+
+@test "Ctrl-C (TERM) detaches: the unit goes on, the message says how to re-attach and how to stop; the next deliver re-attaches, starts no second unit" {
+    prepare
+    export STUB_SLEEP_engine=3
+    bash "$DELIVER" "$CFG" --hosts "$HOSTS" --generation "$GEN" --yes --phase 1 --only engine >/dev/null 2>"$BATS_TEST_TMPDIR/err" &
+    local pid=$! i
+    for i in $(seq 100); do grep -q '^start 1-engine' "$EVENTS" && break; sleep 0.1; done
+    kill -TERM "$pid"
+    wait "$pid" || true
+    grep -q 'goes on there' "$BATS_TEST_TMPDIR/err"
+    grep -q 'Run deliver again to re-attach' "$BATS_TEST_TMPDIR/err"
+    grep -q 'ssh ubuntu@10.0.0.11 sudo systemctl stop easy-cs-ai-phase1' "$BATS_TEST_TMPDIR/err"
+    [ "$(cat "$FAKE/fs/10.0.0.11/units/easy-cs-ai-phase1/sub")" = running ]
+    deliver --phase 1 --only engine --json
+    [ "$status" -eq 0 ]
+    [ "$(state engine 1)" = done ]
+    [ "$(grep -c '^start 1-engine' "$EVENTS")" = 1 ]
+    [ "$(systemd_runs)" = 1 ]
+    grep -q 're-attached, output replayed from the start ===$' "$GEN/logs/1-engine.log"
+    grep -q 'end 1-engine' "$EVENTS"
+}
+
+@test "a finished run nobody read, of the same script: reported as the result of the phase and consumed, not run again" {
+    prepare
+    record 10.0.0.11 "$(sha256sum "$GEN/easy-cs-ai-1-install-engine.sh" | cut -d' ' -f1)" 3 'the output of the earlier run\n'
+    deliver --phase 1 --only engine --json
+    [ "$status" -eq 1 ]
+    [ "$(state engine 1)" = failed ]
+    [ "$(jq -r '.vms.engine.phases["1"].exit_code' <<<"$output")" = 3 ]
+    ! grep -q '^start 1-engine' "$EVENTS"
+    [ "$(systemd_runs)" = 0 ]
+    grep -q '^the output of the earlier run$' "$GEN/logs/1-engine.log"
+    [ ! -e "$FAKE/fs/10.0.0.11/tmp/easy-cs-ai-deliver/phase1" ]
+    # consumed: the next one runs the script
+    deliver --phase 1 --only engine --json
+    [ "$status" -eq 0 ]
+    grep -q '^start 1-engine' "$EVENTS"
+}
+
+@test "a finished run of another script is discarded and the script runs" {
+    prepare
+    record 10.0.0.11 "$(printf 'x%.0s' $(seq 64))" 3
+    deliver --phase 1 --only engine --json
+    [ "$status" -eq 0 ]
+    [ "$(state engine 1)" = done ]
+    grep -q '^start 1-engine' "$EVENTS"
+    ! grep -q 'earlier output' "$GEN/logs/1-engine.log"
+}
+
+@test "a run interrupted on the VM (no result, no unit: stopped, or the VM restarted) of the same script is reported as a failed script" {
+    prepare
+    record 10.0.0.11 "$(sha256sum "$GEN/easy-cs-ai-1-install-engine.sh" | cut -d' ' -f1)" -
+    deliver --phase 1 --only engine --json
+    [ "$status" -eq 1 ]
+    [ "$(state engine 1)" = failed ]
+    [ "$(jq -r '.vms.engine.phases["1"].error' <<<"$output")" = script ]
+    [[ "$(jq -r '.vms.engine.phases["1"].message' <<<"$output")" == *"interrupted on the VM"* ]]
+    ! grep -q '^start 1-engine' "$EVENTS"
+}
+
+@test "an unit still running another script: the phase is blocked (exit 4) with how to stop it, nothing is copied or started" {
+    prepare
+    mkdir -p "$FAKE/fs/10.0.0.11/units/easy-cs-ai-phase1"
+    echo running >"$FAKE/fs/10.0.0.11/units/easy-cs-ai-phase1/sub"
+    echo 1 >"$FAKE/fs/10.0.0.11/units/easy-cs-ai-phase1/pid"
+    record 10.0.0.11 "$(printf 'y%.0s' $(seq 64))" -
+    deliver --phase 1 --only engine --json
+    [ "$status" -eq 4 ]
+    [ "$(state engine 1)" = blocked ]
+    [[ "$(jq -r '.vms.engine.phases["1"].waits_for' <<<"$output")" == *"systemctl stop easy-cs-ai-phase1"* ]]
+    ! grep -q '^scp' "$CALLS"
+    [ "$(systemd_runs)" = 0 ]
+}
+
+@test "a VM without systemd as init or systemd-run is refused before anything is copied (exit 4, with the cause)" {
+    prepare
+    export FAKE_NO_SYSTEMD=1
+    deliver --phase 1 --only db --json
+    [ "$status" -eq 4 ]
+    [ "$(state db 1)" = failed ]
+    [ "$(jq -r '.vms.db.phases["1"].error' <<<"$output")" = unreachable ]
+    [[ "$(jq -r '.vms.db.phases["1"].message' <<<"$output")" == *"no systemd"* ]]
+    ! grep -q '^scp' "$CALLS"
+    ! grep -q 'mkdir' "$CALLS"
+}
+
+@test "a root user: no sudo anywhere in the detached run" {
+    prepare
+    jq '.ssh.user = "root"' "$HOSTS" >"$HOSTS.x" && mv "$HOSTS.x" "$HOSTS"
+    deliver --phase 1 --only engine
+    [ "$status" -eq 0 ]
+    ! grep -q '^sudo' "$CALLS"
+    [ "$(systemd_runs)" = 1 ]
 }
 
 # --- Options, plan, result ------------------------------------------------------------------------
@@ -700,7 +958,7 @@ state() { jq -r --arg v "$1" --arg p "$2" '.vms[$v].phases[$p].state' <<<"$outpu
     [ ! -s "$CALLS" ]
     [ ! -e "$GEN/logs" ]
     [ ! -e "$EASY_CS_AI_KNOWN_HOSTS" ]
-    [[ "$stderr" == *"copy easy-cs-ai-1-install-engine.sh to a private folder (0700) of the VM, run it as root with sudo"* ]]
+    [[ "$stderr" == *"copy easy-cs-ai-1-install-engine.sh to /tmp/easy-cs-ai-deliver/phase1 (0700) of the VM, run it as root with sudo in the transient unit easy-cs-ai-phase1"* ]]
     [[ "$stderr" == *"fetch the link file of engine"*"easy-cs-ai-2-link-web.sh"* ]]
     [ "$(jq -r .dry_run <<<"$output")" = true ]
     [ "$(state web 1)" = planned ]

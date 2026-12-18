@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted (developer, 2026-12-18: option C and the five other answers, [below](#questions-for-the-developer)), **not implemented yet**. Nothing is written: this is the point of [spec: deliver](spec-deliver.md#rules-of-the-connection) and of the [TODO](../TODO.md) "the run under `systemd-run --wait`, to decide with the first real run". It is specified before the first real run, because the choice changes what has to be checked in it.
+**Status:** accepted (developer, 2026-12-18: option C and the five other answers, [below](#questions-for-the-developer)), **implemented 2026-12-18** (`vm_script/lib/deliver.sh`, unit-tested with a fake `ssh`/`systemd-run`/`systemctl`, **never run on a VM**: [as implemented](spec-deliver.md#the-detached-run-as-implemented), with what the decision left open). It was specified before the first real run, because the choice changes what has to be checked in it; the points below are still to verify on a real VM.
 
 ## Problem
 
@@ -121,4 +121,4 @@ Without any of these, C is a design, not a fact. In this order; no VM is started
 5. **The fixed folder**: `/tmp/easy-cs-ai-deliver/phase<N>` (as today, cleaned at reboot) is proposed; the alternative `/var/tmp` survives a reboot, which is not wanted here since the unit does not. **Answer (developer, 2026-12-18): `/tmp/easy-cs-ai-deliver/phase<N>`.**
 6. **A `--no-detach` option** to keep the foreground run for debugging (a script one wants to see die with the connection), or none (fewer modes to test)? Recommended: none. **Answer (developer, 2026-12-18): none, a single mode.**
 
-The spec of [deliver](spec-deliver.md) holds these answers (the rules of the connection, the result, the tests, the points to verify) and the [TODO](../TODO.md) line says what is left to write. Implementation is a separate pull request.
+The spec of [deliver](spec-deliver.md) holds these answers (the rules of the connection, the result, the tests, the points to verify) and the [TODO](../TODO.md) line says what is left to write. The implementation is in the same file as the spec; the choices it had to make where this document is silent are listed in [as implemented](spec-deliver.md#the-detached-run-as-implemented).

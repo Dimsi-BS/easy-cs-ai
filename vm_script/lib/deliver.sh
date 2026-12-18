@@ -93,6 +93,7 @@ DELIVER_VMS=()           # the VMs of the configuration, in file order
 DELIVER_LINKS='[]'       # [{from_vm, to_vm}] of the configuration
 DELIVER_WARNINGS='[]'
 DELIVER_RUN="" DELIVER_KH=""
+DELIVER_PIDS=()          # the background runs, one per VM and phase
 
 deliver_usage() {
     cat <<'EOF'
@@ -431,66 +432,271 @@ deliver_error_result() {
     log_error "$2: $DELIVER_REASON"
 }
 
-# --- Running a script ----------------------------------------------------------------------------
+# --- Running a script: the detached run ----------------------------------------------------------
+# (docs/decision-deliver-detached-run.md, option C). A script is not run in the SSH session: it is
+# started as a transient systemd unit (easy-cs-ai-phase<N>) in a fixed folder of the VM and `deliver`
+# only follows its log. A lost connection stops the following, never the install; a later `deliver`
+# finds the unit again.
 
-# deliver_log_file <phase> <vm>: the log of the phase, created 0600.
+# the unit and the folder of a phase, fixed so that a later deliver can find a run
+deliver_unit() { printf 'easy-cs-ai-phase%s' "$1"; }
+deliver_remote_dir() { printf '%s/phase%s' "$DELIVER_REMOTE_TMP" "$1"; }
+# deliver_sudo: the prefix of a command that needs root on the VM
+deliver_sudo() { deliver_is_root || printf 'sudo '; }
+
+# deliver_sha256 <file>
+deliver_sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+# deliver_log_file <phase> <vm>: the log of the phase.
 deliver_log_file() {
     local f="$DELIVER_GEN_DIR/logs/$1-$2.log"
     printf '%s' "$f"
 }
 
-# deliver_remote_run <phase> <vm> <script> [<files to copy>...] -- [<script args>...]: copy the script (and
-# the files) into a private folder of the VM, run it as root with its output streamed to the log of the VM
-# and to the screen, and remove the folder. Sets DELIVER_RC to the exit code of the script, 255 when the
-# connection broke. Returns 5 when something could not be copied, 0 otherwise.
+# deliver_probe <vm> <phase>: what the VM holds for the phase, in DELIVER_P: systemd (yes|no: systemd as
+# init and systemd-run), the unit's ActiveState, SubState, MainPID, Result and ExecMainStatus, and from the
+# folder sha (of the script), rc (the exit code written by the wrapper) and dir (yes|no). Returns 1 when
+# the connection failed.
+declare -A DELIVER_P=()
+deliver_probe() {
+    local vm="$1" phase="$2" d u snippet out k v
+    d="$(deliver_remote_dir "$phase")"
+    u="$(deliver_unit "$phase")"
+    DELIVER_P=([systemd]=no [ActiveState]=inactive [SubState]=dead [MainPID]=0 [Result]="" [ExecMainStatus]="" [sha]="" [rc]="" [dir]=no)
+    snippet="u=$u; d=$d; if [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1; then echo systemd=yes; else echo systemd=no; fi"
+    snippet+="; systemctl show -p ActiveState -p SubState -p MainPID -p Result -p ExecMainStatus \"\$u\" 2>/dev/null"
+    snippet+="; [ -f \"\$d/sha\" ] && echo \"sha=\$(cat \"\$d/sha\")\"; [ -f \"\$d/rc\" ] && echo \"rc=\$(cat \"\$d/rc\")\"; [ -d \"\$d\" ] && echo dir=yes; true"
+    out="$(deliver_ssh "$vm" "$(deliver_sudo)bash -c '$snippet'" 2>/dev/null)" || return 1
+    while IFS='=' read -r k v; do
+        case "$k" in
+        systemd | ActiveState | SubState | MainPID | Result | ExecMainStatus | sha | rc | dir) DELIVER_P[$k]="$v" ;;
+        esac
+    done <<<"$out"
+    return 0
+}
+
+# deliver_is_running: the last probe shows a unit that has not ended (no rc, and the unit alive)
+deliver_is_running() {
+    [[ -z "${DELIVER_P[rc]}" ]] || return 1
+    case "${DELIVER_P[ActiveState]}" in active | activating | reloading) return 0 ;; esac
+    return 1
+}
+
+# deliver_remote_clean <vm> <phase>: stop and forget the unit, remove the folder (script, link files, log).
+deliver_remote_clean() {
+    local vm="$1" phase="$2" u d
+    u="$(deliver_unit "$phase")"
+    d="$(deliver_remote_dir "$phase")"
+    deliver_ssh "$vm" "$(deliver_sudo)bash -c 'systemctl stop $u >/dev/null 2>&1; systemctl reset-failed $u >/dev/null 2>&1; rm -rf $d'" >/dev/null 2>&1
+}
+
+# deliver_stream <vm> <phase> <tail options>: the log of the VM from the byte already received, appended to
+# the log of the phase and, prefixed, shown. Returns the status of ssh.
+deliver_stream() {
+    local vm="$1" phase="$2" opts="$3" log recv off rc
+    log="$(deliver_log_file "$phase" "$vm")"
+    recv="$DELIVER_RUN/recv-$phase-$vm"
+    off="$(($(wc -c <"$recv")))"
+    deliver_ssh "$vm" "$(deliver_sudo)tail -c +$((off + 1)) $opts $(deliver_remote_dir "$phase")/run.log" 2>/dev/null |
+        tee -a "$log" "$recv" | awk -v p="[$vm] " '{ print p $0; fflush() }' >&2
+    rc="${PIPESTATUS[0]}"
+    return "$rc"
+}
+
+# deliver_follow <vm> <phase>: follow the unit of the phase to its end, reconnecting when the connection
+# drops. Returns 0 when it ended (DELIVER_RC the exit code of the script, DELIVER_NOTE what else is known),
+# 4 when the connection could not be re-established (DELIVER_KIND and DELIVER_REASON; the install goes on
+# on the VM).
+DELIVER_NOTE=""
+deliver_follow() {
+    local vm="$1" phase="$2" pid result status
+    : >"$DELIVER_RUN/recv-$phase-$vm"
+    printf '%s %s\n' "$vm" "$phase" >"$DELIVER_RUN/running-$phase-$vm"
+    while :; do
+        if ! deliver_probe "$vm" "$phase"; then
+            if ! deliver_ready "$vm"; then
+                DELIVER_REASON="the connection to $vm was lost and could not be re-established: $DELIVER_REASON. The phase $phase goes on on the VM: run deliver again to re-attach to it"
+                DELIVER_KIND=unreachable
+                : >"$DELIVER_RUN/still-$phase-$vm"
+                rm -f "$DELIVER_RUN/running-$phase-$vm"
+                return 4
+            fi
+            continue
+        fi
+        if ! deliver_is_running; then
+            # ended: what was not read yet (a failure of the connection here is a loop again)
+            deliver_stream "$vm" "$phase" "" || continue
+            break
+        fi
+        pid="${DELIVER_P[MainPID]}"
+        if [[ "$pid" =~ ^[0-9]+$ ]] && ((pid > 0)); then
+            deliver_stream "$vm" "$phase" "-F --pid=$pid" || sleep "${EASY_CS_AI_DELIVER_RETRY_DELAY:-3}"
+        else
+            sleep "${EASY_CS_AI_DELIVER_RETRY_DELAY:-3}"
+        fi
+    done
+    rm -f "$DELIVER_RUN/running-$phase-$vm"
+    deliver_read_result
+}
+
+# deliver_read_result: the exit code of the last probe's run: rc (written by the wrapper), then the
+# ExecMainStatus of the unit; neither means the run was interrupted. Sets DELIVER_RC and DELIVER_NOTE.
+deliver_read_result() {
+    local result="${DELIVER_P[Result]}" status="${DELIVER_P[ExecMainStatus]}"
+    DELIVER_NOTE=""
+    if [[ "${DELIVER_P[rc]}" =~ ^[0-9]+$ ]]; then
+        DELIVER_RC="${DELIVER_P[rc]}"
+    elif [[ "$status" =~ ^[0-9]+$ && "$status" != 0 ]]; then
+        DELIVER_RC="$status"
+    else
+        DELIVER_RC=1
+        DELIVER_NOTE="the run was interrupted on the VM (the unit ended without writing a result: it was stopped, or the VM restarted); run it again"
+    fi
+    if ((DELIVER_RC != 0)) && [[ -n "$result" && "$result" != success ]]; then
+        DELIVER_NOTE="${DELIVER_NOTE:+$DELIVER_NOTE; }the unit's result is $result"
+    fi
+    return 0
+}
+
+# deliver_log_header <phase> <vm> [<what>]
+deliver_log_header() {
+    local log
+    log="$(deliver_log_file "$1" "$2")"
+    (
+        umask 077
+        mkdir -p "$DELIVER_GEN_DIR/logs"
+        printf '=== %s: phase %s on %s%s ===\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "${3:+, $3}" >>"$log"
+    )
+    chmod 600 "$log"
+}
+
+# deliver_remote_run <phase> <vm> <script> [<files to copy>...] -- [<script args>...]: run the script on the
+# VM in its transient unit and follow it to the end (docs/spec-deliver.md#rules-of-the-connection).
+# What the VM already holds for the phase decides: a unit still running (the same script) is re-attached to,
+# an ended one nobody read (the same script) is reported and consumed, anything else is discarded and the
+# script is copied and started. Returns
+#   0 the run ended: DELIVER_RC is the exit code of the script, DELIVER_NOTE what else is known;
+#   4 DELIVER_KIND (unreachable) and DELIVER_REASON: the VM cannot be used (the connection lost, no systemd);
+#   5 something could not be copied or started (DELIVER_REASON);
+#   6 blocked: another script is still running there (DELIVER_REASON).
 DELIVER_RC=0
 deliver_remote_run() {
-    local phase="$1" vm="$2" script="$3" dir name log cmd rc=0 file
+    local phase="$1" vm="$2" script="$3" d u name sha out file runner cmd
     local -a files=() sargs=()
     shift 3
     while [[ $# -gt 0 && "$1" != -- ]]; do files+=("$1"); shift; done
     [[ "${1:-}" != -- ]] || shift
     sargs=("$@")
-    log="$(deliver_log_file "$phase" "$vm")"
+    d="$(deliver_remote_dir "$phase")"
+    u="$(deliver_unit "$phase")"
     name="${script##*/}"
-    dir="$(deliver_ssh "$vm" "umask 077 && mktemp -d $DELIVER_REMOTE_TMP.XXXXXX" 2>/dev/null)" || {
-        DELIVER_REASON="cannot create a folder on $vm"
+    sha="$(deliver_sha256 "$script")"
+    if ! deliver_probe "$vm" "$phase"; then
+        DELIVER_KIND=unreachable DELIVER_REASON="the connection to $vm failed before anything was copied"
+        return 4
+    fi
+    if [[ "${DELIVER_P[systemd]}" != yes ]]; then
+        DELIVER_KIND=unreachable
+        DELIVER_REASON="$vm has no systemd as init or no systemd-run: deliver runs each script in a transient systemd unit, and the scripts need systemd anyway. Nothing was copied"
+        return 4
+    fi
+    if deliver_is_running; then
+        if [[ "${DELIVER_P[sha]}" != "$sha" ]]; then
+            DELIVER_REASON="a run of another script is still active on $vm (unit $u): wait for it, or stop it with: ssh $(deliver_target "$vm" ssh) $(deliver_sudo)systemctl stop $u"
+            return 6
+        fi
+        log_info "$vm: phase $phase is still running there: re-attaching"
+        deliver_log_header "$phase" "$vm" "re-attached, output replayed from the start"
+        deliver_follow "$vm" "$phase" || return $?
+        deliver_remote_clean "$vm" "$phase" || log_warn "$vm: could not remove $d (the copy of the script and the log of the run)"
+        return 0
+    fi
+    if [[ "${DELIVER_P[dir]}" == yes || -n "${DELIVER_P[rc]}" ]]; then
+        if [[ "${DELIVER_P[sha]}" == "$sha" ]]; then
+            log_info "$vm: phase $phase already ran there and nobody read its result: reported, not run again"
+            deliver_log_header "$phase" "$vm" "result of an earlier run, output replayed from the start"
+            : >"$DELIVER_RUN/recv-$phase-$vm"
+            deliver_stream "$vm" "$phase" "" || {
+                DELIVER_KIND=unreachable DELIVER_REASON="the connection to $vm was lost while reading the result of the earlier run (it is kept there: run deliver again)"
+                return 4
+            }
+            deliver_read_result
+            deliver_remote_clean "$vm" "$phase" || log_warn "$vm: could not remove $d"
+            return 0
+        fi
+        log_info "$vm: discarding what an earlier run of another script left in $d"
+    fi
+    # a fresh run: the private folder (0700, ours until the unit starts), the script, the files, the wrapper
+    out="$(deliver_ssh "$vm" "umask 077 && mkdir -p $DELIVER_REMOTE_TMP && [ \"\$(stat -c %u:%a $DELIVER_REMOTE_TMP)\" = \"\$(id -u):700\" ] && $(deliver_sudo)bash -c 'systemctl stop $u >/dev/null 2>&1; systemctl reset-failed $u >/dev/null 2>&1; rm -rf $d' && mkdir -m 700 $d" 2>&1)" || {
+        DELIVER_REASON="cannot create $d on $vm (it must be in a folder $DELIVER_REMOTE_TMP that this user owns, 0700)${out:+: ${out##*$'\n'}}"
         return 5
     }
-    dir="${dir%%$'\n'*}"
-    if [[ ! "$dir" =~ ^$DELIVER_REMOTE_TMP\.[A-Za-z0-9]+$ ]]; then
-        DELIVER_REASON="$vm answered an unexpected folder name"
-        return 5
-    fi
-    if ! deliver_scp "$vm" "$script" "$dir/$name" 2>/dev/null; then
-        deliver_ssh "$vm" "rm -rf $dir" >/dev/null 2>&1 || true
+    runner="$DELIVER_RUN/run-$phase-$vm.sh"
+    # shellcheck disable=SC2016  # the wrapper expands its own variables on the VM
+    {
+        printf '#!/usr/bin/env bash\n'
+        printf 'dir="$(cd "$(dirname "$0")" && pwd)"\ncd "$dir" || exit 1\n'
+        printf 'bash "$dir"/%q' "$name"
+        for file in "${sargs[@]}"; do printf ' %q' "$file"; done
+        for file in "${files[@]}"; do printf ' "$dir"/%q' "${file##*/}"; done
+        printf '\nrc=$?\n'
+        printf 'printf "%%s\\n" "$rc" >"$dir/rc.tmp" && mv "$dir/rc.tmp" "$dir/rc"\nexit "$rc"\n'
+    } >"$runner"
+    if ! deliver_scp "$vm" "$script" "$d/$name" 2>/dev/null; then
+        deliver_remote_clean "$vm" "$phase" >/dev/null 2>&1 || true
         DELIVER_REASON="cannot copy $name to $vm"
         return 5
     fi
     for file in "${files[@]}"; do
-        if ! deliver_scp "$vm" "$file" "$dir/${file##*/}" 2>/dev/null; then
-            deliver_ssh "$vm" "rm -rf $dir" >/dev/null 2>&1 || true
+        if ! deliver_scp "$vm" "$file" "$d/${file##*/}" 2>/dev/null; then
+            deliver_remote_clean "$vm" "$phase" >/dev/null 2>&1 || true
             DELIVER_REASON="cannot copy a file to $vm"
             return 5
         fi
     done
-    cmd="cd $dir"
-    for file in "${files[@]}"; do cmd+=" && chmod 600 $dir/${file##*/}"; done
-    cmd+=" && $(deliver_is_root || printf 'sudo ')bash $dir/$name"
-    for file in "${sargs[@]}"; do cmd+=" $(printf '%q' "$file")"; done
-    for file in "${files[@]}"; do cmd+=" $dir/${file##*/}"; done
-    (
-        umask 077
-        mkdir -p "$DELIVER_GEN_DIR/logs"
-        printf '=== %s: phase %s on %s ===\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$phase" "$vm" >>"$log"
-    )
-    chmod 600 "$log"
-    # the script's own output, line by line: to the log and, prefixed, to the screen
-    deliver_ssh "$vm" "$cmd" 2>&1 | tee -a "$log" | awk -v p="[$vm] " '{ print p $0; fflush() }' >&2
-    rc="${PIPESTATUS[0]}"
-    deliver_ssh "$vm" "rm -rf $dir" >/dev/null 2>&1 || log_warn "$vm: could not remove $dir (a copy of the script, no secret)"
-    DELIVER_RC="$rc"
+    if ! deliver_scp "$vm" "$runner" "$d/run.sh" 2>/dev/null; then
+        deliver_remote_clean "$vm" "$phase" >/dev/null 2>&1 || true
+        DELIVER_REASON="cannot copy the wrapper of $name to $vm"
+        return 5
+    fi
+    cmd="chmod 600"
+    for file in "${files[@]}"; do cmd+=" $d/${file##*/}"; done
+    [[ ${#files[@]} -gt 0 ]] || cmd=true
+    # the folder becomes root's, the log is created 0600, then the unit starts (it returns at once)
+    out="$(deliver_ssh "$vm" "$cmd && printf '%s\n' $sha >$d/sha && $(deliver_sudo)bash -c 'chown -R root:root $d && umask 077 && : >$d/run.log && systemd-run --quiet --unit=$u --remain-after-exit -p StandardInput=null -p StandardOutput=append:$d/run.log -p StandardError=inherit -p WorkingDirectory=$d -- bash $d/run.sh'" 2>&1)" || {
+        deliver_remote_clean "$vm" "$phase" >/dev/null 2>&1 || true
+        DELIVER_REASON="cannot start the unit $u on $vm${out:+: ${out##*$'\n'}}"
+        return 5
+    }
+    deliver_log_header "$phase" "$vm"
+    deliver_follow "$vm" "$phase" || return $?
+    deliver_remote_clean "$vm" "$phase" || log_warn "$vm: could not remove $d (the copy of the script and the log of the run, no secret)"
     return 0
+}
+
+# deliver_record_run <phase> <vm> <rc>: the outcome of deliver_remote_run in the result of the phase.
+deliver_record_run() {
+    local phase="$1" vm="$2" rc="$3" log
+    log="$(deliver_log_file "$phase" "$vm")"
+    case "$rc" in
+    4) deliver_error_result "$phase" "$vm" ;;
+    5)
+        deliver_result "$phase" "$vm" "$(jq -nc --arg m "$DELIVER_REASON" '{state: "failed", error: "transfer", exit_code: 5, message: $m}')"
+        log_error "$vm: $DELIVER_REASON"
+        ;;
+    6) deliver_blocked "$phase" "$vm" "$DELIVER_REASON" ;;
+    *)
+        if ((DELIVER_RC == 0)); then
+            deliver_result "$phase" "$vm" "$(jq -nc --arg l "$log" '{state: "done", exit_code: 0, log: $l}')"
+            log_info "$vm: phase $phase done"
+        else
+            deliver_result "$phase" "$vm" "$(jq -nc --argjson c "$DELIVER_RC" --arg l "$log" --arg n "$DELIVER_NOTE" '{state: "failed", error: "script", exit_code: $c, log: $l} + (if $n == "" then {} else {message: $n} end)')"
+            log_error "$vm: phase $phase failed (exit $DELIVER_RC${DELIVER_NOTE:+, $DELIVER_NOTE}), the log is $log; run it again after fixing the cause"
+        fi
+        ;;
+    esac
 }
 
 # deliver_phase1 <vm>: the install script of a VM.
@@ -503,16 +709,7 @@ deliver_phase1() {
     fi
     log_info "$vm: phase 1, running $(basename "$(deliver_script_path 1 "$vm")")"
     deliver_remote_run 1 "$vm" "$(deliver_script_path 1 "$vm")" -- || rc=$?
-    if ((rc != 0)); then
-        deliver_result 1 "$vm" "$(jq -nc --arg m "$DELIVER_REASON" '{state: "failed", error: "transfer", exit_code: 5, message: $m}')"
-        log_error "$vm: $DELIVER_REASON"
-    elif ((DELIVER_RC == 0)); then
-        deliver_result 1 "$vm" "$(jq -nc --arg l "$(deliver_log_file 1 "$vm")" '{state: "done", exit_code: 0, log: $l}')"
-        log_info "$vm: phase 1 done"
-    else
-        deliver_result 1 "$vm" "$(jq -nc --argjson c "$DELIVER_RC" --arg l "$(deliver_log_file 1 "$vm")" '{state: "failed", error: "script", exit_code: $c, log: $l}')"
-        log_error "$vm: phase 1 failed (exit $DELIVER_RC), the log is $(deliver_log_file 1 "$vm"); run it again after fixing the cause"
-    fi
+    deliver_record_run 1 "$vm" "$rc"
 }
 
 # deliver_blocked <phase> <vm> <message>: record a phase that cannot be done, and what it waits for.
@@ -532,7 +729,11 @@ deliver_phase2() {
         while [[ ! -f "$DELIVER_RUN/res-1-$need.json" ]]; do sleep 0.1; done
         state="$(deliver_state_of 1 "$need")"
         if [[ "$state" != "done" ]]; then
-            deliver_blocked 2 "$vm" "the phase 1 of $need, which did not succeed in this run"
+            if [[ -f "$DELIVER_RUN/still-1-$need" ]]; then
+                deliver_blocked 2 "$vm" "the phase 1 of $need, which is still running there: run deliver again to re-attach to it"
+            else
+                deliver_blocked 2 "$vm" "the phase 1 of $need, which did not succeed in this run"
+            fi
             return 0
         fi
     done
@@ -570,16 +771,7 @@ deliver_phase2() {
     log_info "$vm: phase 2, running $(basename "$(deliver_script_path 2 "$vm")") with the link file of ${engines[*]}"
     deliver_remote_run 2 "$vm" "$(deliver_script_path 2 "$vm")" "${tmp[@]}" -- "${hostargs[@]}" || rc=$?
     rm -rf "$DELIVER_RUN/link-$vm"
-    if ((rc != 0)); then
-        deliver_result 2 "$vm" "$(jq -nc --arg m "$DELIVER_REASON" '{state: "failed", error: "transfer", exit_code: 5, message: $m}')"
-        log_error "$vm: $DELIVER_REASON"
-    elif ((DELIVER_RC == 0)); then
-        deliver_result 2 "$vm" "$(jq -nc --arg l "$(deliver_log_file 2 "$vm")" '{state: "done", exit_code: 0, log: $l}')"
-        log_info "$vm: phase 2 done"
-    else
-        deliver_result 2 "$vm" "$(jq -nc --argjson c "$DELIVER_RC" --arg l "$(deliver_log_file 2 "$vm")" '{state: "failed", error: "script", exit_code: $c, log: $l}')"
-        log_error "$vm: phase 2 failed (exit $DELIVER_RC), the log is $(deliver_log_file 2 "$vm"); run it again after fixing the cause"
-    fi
+    deliver_record_run 2 "$vm" "$rc"
 }
 
 # --- The plan and the result ---------------------------------------------------------------------
@@ -611,7 +803,7 @@ deliver_print_plan() {
             printf '  %s  %s port %s, host key: %s\n' "$vm" "$(deliver_vm_field "$vm" address)" "$(deliver_port "$vm")" \
                 "$(if [[ "$(deliver_mode_of "$vm")" == fingerprint ]]; then printf 'pinned to %s' "$(deliver_vm_field "$vm" host_key_fingerprint)"; else printf 'trust on first use (a changed key is refused)'; fi)"
             if deliver_runs_phase 1; then
-                printf '      phase 1: copy easy-cs-ai-1-install-%s.sh to a private folder (0700) of the VM, run it %s, remove the copy\n' "$vm" "$(deliver_is_root && printf 'as root' || printf 'as root with sudo')"
+                printf '      phase 1: copy easy-cs-ai-1-install-%s.sh to /tmp/easy-cs-ai-deliver/phase1 (0700) of the VM, run it %s in the transient unit easy-cs-ai-phase1 (it goes on if the connection drops), follow its log, remove the folder\n' "$vm" "$(deliver_is_root && printf 'as root' || printf 'as root with sudo')"
             fi
             if deliver_runs_phase 2 && deliver_has_phase2 "$vm"; then
                 p2=1
@@ -620,6 +812,7 @@ deliver_print_plan() {
             fi
         done
         ((!p2)) || printf 'The API key of an engine VM transits through a private temporary folder (0700) of this machine, removed at the end in every case; nothing prints it.\n'
+        printf 'The scripts run detached: Ctrl-C or a lost connection leaves the install running; run deliver again to re-attach to it.\n'
         printf 'Logs: <generation>/logs/<phase>-<vm>.log (0600)\n'
     } >&2
 }
@@ -669,6 +862,22 @@ deliver_cleanup() {
     DELIVER_RUN=""
 }
 
+# deliver_detach <exit>: an interruption of deliver (Ctrl-C, TERM) only stops the following: the runs on the
+# VMs go on, and the message says how to re-attach to them and how to stop them.
+deliver_detach() {
+    local f vm phase u opts=""
+    for f in "$DELIVER_RUN"/running-*; do
+        [[ -f "$f" ]] || continue
+        read -r vm phase <"$f"
+        u="$(deliver_unit "$phase")"
+        [[ "$(deliver_port "$vm")" == 22 ]] || opts="-p $(deliver_port "$vm") "
+        log_warn "$vm: interrupted, but the phase $phase goes on there (it is not stopped). Run deliver again to re-attach to it; to stop it: ssh $opts$(deliver_target "$vm" ssh) $(deliver_sudo)systemctl stop $u"
+    done
+    [[ ${#DELIVER_PIDS[@]} -eq 0 ]] || kill "${DELIVER_PIDS[@]}" 2>/dev/null || true
+    deliver_cleanup
+    exit "$1"
+}
+
 deliver_main() {
     deliver_parse_args "$@"
     _require_jq
@@ -693,8 +902,8 @@ deliver_main() {
         deliver_fail "$EXIT_ERROR" "cannot create a private temporary folder"
     chmod 700 "$DELIVER_RUN"
     trap 'deliver_cleanup' EXIT
-    trap 'deliver_cleanup; exit 130' INT
-    trap 'deliver_cleanup; exit 143' TERM
+    trap 'deliver_detach 130' INT
+    trap 'deliver_detach 143' TERM
     deliver_print_plan
     if ((DELIVER_DRY)); then
         log_info "dry run: nothing connected, nothing copied, nothing written"
@@ -715,22 +924,21 @@ deliver_main() {
     if ! mkdir -p "$DELIVER_GEN_DIR/logs" || ! chmod 700 "$DELIVER_GEN_DIR/logs"; then
         deliver_fail "$EXIT_ERROR" "cannot write in $DELIVER_GEN_DIR"
     fi
-    local pids=()
     if deliver_runs_phase 1; then
         for vm in "${DELIVER_VMS[@]}"; do
             deliver_selected "$vm" || continue
             deliver_phase1 "$vm" &
-            pids+=("$!")
+            DELIVER_PIDS+=("$!")
         done
     fi
     if deliver_runs_phase 2; then
         for vm in "${DELIVER_VMS[@]}"; do
             { deliver_selected "$vm" && deliver_has_phase2 "$vm"; } || continue
             deliver_phase2 "$vm" &
-            pids+=("$!")
+            DELIVER_PIDS+=("$!")
         done
     fi
-    for o in "${pids[@]}"; do wait "$o" || true; done
+    for o in "${DELIVER_PIDS[@]}"; do wait "$o" || true; done
     rc="$(deliver_exit_code)"
     if ((DELIVER_JSON)); then deliver_document "$rc"; fi
     deliver_summary "$rc"
