@@ -30,7 +30,7 @@ An integration is **the creation of the VMs, followed by one call to `deliver`**
 ## The command
 
 ```text
-easy-cs-ai deliver <config> --hosts <hosts-file> [--generation <folder>] [--phase 1|2] [--only <vm>]... [--timeout <s>] [--yes]
+easy-cs-ai deliver <config> --hosts <hosts-file> [--generation <folder>] [--phase 1|2] [--only <vm>]... [--timeout-s <s>] [--yes]
 ```
 
 It runs **the scripts of a generation on machines it reaches by SSH**. It takes the configuration (and reads the existing generation named by `--generation`, so that what is run is what the administrator reviewed, or without it generates a new one in the current folder), and a **hosts document** that says where each VM of the configuration is.
@@ -56,7 +56,7 @@ An integration builds this document from its own target file and from the addres
 
 For each VM and each phase, it does what a person does today, and nothing more:
 
-1. **Wait for SSH**: `ssh` with a short connect timeout, retried until the VM answers or `--timeout` (exit 4, naming the VM, its address and the port to open).
+1. **Wait for SSH**: `ssh` with a short connect timeout, retried until the VM answers or `--timeout-s` (exit 4, naming the VM, its address and the port to open).
 2. **Copy** the script (`scp`) into a private folder of the VM, mode `0700`, created by the command.
 3. **Run it as root** (`sudo bash <script>` for a user other than root), with the output streamed to the log of the VM (`<generation folder>/logs/<phase>-<vm>.log`, mode `0600`) and the exit code of the script kept. The scripts are re-runnable and print the `[LEVEL]` logs and the failure block described in [spec: several VMs](spec-multi-vm.md#when-a-script-fails), which the command shows as they are.
 4. **Remove** the copied script (it holds no secret, but a stale script is noise).

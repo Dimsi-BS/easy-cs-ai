@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, waiting for the developer's answer (2026-12-18). Nothing here is implemented: once the three points are answered, the specs named under each one are updated and the implementation becomes a line of [TODO.md](../TODO.md).
+**Status:** points 1 and 2 **accepted** (developer, 2026-12-18) and written in the specs; point 3 proposed, waiting for the answer. Nothing here is implemented: the implementation is a line of [TODO.md](../TODO.md).
 
 ## Context
 
@@ -25,7 +25,7 @@ The shared library of the integrations (`vm_script/lib/integration.sh`, [spec](s
 - `gpu_memory_gb` is not compared (`kvm` refuses it, exit 2; for `cloudstack` the offering holds no GPU memory figure): one line says it is for the administrator to check.
 - The warning is printed in `plan` and again before the confirmation of `apply`, changes no exit code, and never blocks.
 
-Specs to update on approval: [spec: integration commands](spec-integration-commands.md#the-contract-as-written-in-the-library) (the hook, the `warnings` of the document), [spec: KVM](spec-kvm.md) and [spec: CloudStack API](spec-cloudstack-api.md) (the source of the size).
+**Accepted: B, with these rules** (developer, 2026-12-18). Specs updated: [spec: integration commands](spec-integration-commands.md#commands), [spec: CloudStack API](spec-cloudstack-api.md#the-target-file). Still to write with the implementation, in [spec: KVM](spec-kvm.md) and [spec: CloudStack API](spec-cloudstack-api.md) (the source of the size).
 
 ## 2. The `--timeout`
 
@@ -39,7 +39,7 @@ Specs to update on approval: [spec: integration commands](spec-integration-comma
 
 **Recommendation: A**, and **the rename of the ACS job timeout in every case** (the clash exists whatever is chosen for the two other waits). C stays available later without breaking A: it only adds an option.
 
-Specs to update on approval: [spec: integration commands](spec-integration-commands.md#the-target-file) (`wait_s`: "each wait"), [spec: CloudStack API](spec-cloudstack-api.md#commands) (`--job-timeout`), [spec: KVM](spec-kvm.md).
+**Accepted: A, and the rename** (developer, 2026-12-18), with one addition: **the unit is in the name**. `--timeout` becomes `--timeout-s` everywhere (`deliver`, the integrations), the ACS job option is `--job-timeout-s` (target key `job_timeout_s`, next to `wait_s`), and messages and help say seconds. Specs updated: [spec: deliver](spec-deliver.md#the-command), [spec: integration commands](spec-integration-commands.md#the-target-file), [spec: CloudStack API](spec-cloudstack-api.md#commands), [CLI commands](cli-commands.md).
 
 ## 3. The next steps after an `apply`
 
@@ -57,6 +57,6 @@ Specs to update on approval: [spec: integration commands](spec-integration-comma
 
 ## Questions for the developer
 
-1. **Warning**: option B (the library compares, hook `<int>_size`, `warnings` in `--json`)? Is "strictly smaller, no tolerance" right, and the "not checked" line for an unknown figure?
-2. **Timeout**: option A (one value per wait, said plainly) or C (two values)? And do you accept renaming the ACS job option `--job-timeout`?
-3. **Next steps**: option C (remaining steps from the marks, in text and in `--json`)? Is keeping `allow-network` until phase 2 of its pair succeeds the right rule?
+1. ~~Warning~~: **B accepted.**
+2. ~~Timeout~~: **A accepted, options renamed with the unit** (`--timeout-s`, `--job-timeout-s`).
+3. **Open:** **Next steps**: option C (remaining steps from the marks, in text and in `--json`)? Is keeping `allow-network` until phase 2 of its pair succeeds the right rule?
