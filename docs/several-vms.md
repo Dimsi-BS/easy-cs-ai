@@ -8,7 +8,7 @@ What was run: the scenario of several VMs, on three libvirt VMs (one engine VM, 
 
 ## 1. Describe the VMs: `config new`
 
-Install the CLI on **your own machine** (step 1 of [Getting started](getting-started.md#1-install-the-cli)), then:
+Install the CLI on **your own machine** (step 1 of [Getting started](getting-started.md#1-install-the-cli); `config new` and `script` are not in `v0.1.0-rc3`, see the note there), then:
 
 ```bash
 easy-cs-ai config new
@@ -19,10 +19,11 @@ The session asks, for each VM, its **role** (`engine`, `web`, or `custom`) and i
 ## 2. Generate the scripts: `script`
 
 ```bash
+mkdir -p scripts
 easy-cs-ai script my-stack.json --output ./scripts
 ```
 
-It never prompts. It writes **one new folder** `easy-cs-ai-<date-time>` in `./scripts` (all or nothing, an older folder is never touched) and prints the scripts and the steps left to do. For the engine VM `gpu` and the web VM `web`:
+It never prompts. It writes **one new folder** `easy-cs-ai-<date-time>` in `./scripts` (`--output` must be an existing folder) (all or nothing, an older folder is never touched) and prints the scripts and the steps left to do. For the engine VM `gpu` and the web VM `web`:
 
 ```text
 easy-cs-ai-20261204-103000/
@@ -66,4 +67,4 @@ A script that fails prints what to do. In short:
 
 ## And then
 
-Use the stack and look after it: see [getting started](getting-started.md#3-use-it) for the chat and the API, and [`status`](cli-commands.md) on each VM. Updating and maintaining a running stack is not covered by a page yet ([rc4](rc4.md)).
+Use the stack and look after it: see [getting started](getting-started.md#3-use-it) for the chat and the API, and [`status`](cli-commands.md) on each VM. Updating and maintaining a running stack (add or remove a model, rotate the API key, update to a newer package, replace the engine VM, remove everything) is [maintenance](maintenance.md), task by task, with what ran on a VM and what did not. What this release does not do is in the [known limits](../README.md#known-limits) of the README.
