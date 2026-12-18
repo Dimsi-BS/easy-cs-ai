@@ -202,6 +202,8 @@ TARGET_RAM="" TARGET_VRAM="" TARGET_CORES=""    # the specs of the VM, kept to b
 LLMFIT_NOTICE_GIVEN=0
 MODELS_ORDER=h         # h: the models that fit the hardware, m: the hardware the models need
 SESSION_PLAN=""        # the text of `llmfit plan` for the models named in the m order, shown as it is
+SESSION_PLAN_DOC=""    # the same plan as a document (--save-json), where the figures of `resources` are copied from
+SESSION_RES=""         # the `resources` of the VM of the pass, a JSON object, "" for none
 
 # _llmfit_ready: the llmfit script is shipped and installed, working, on this machine.
 _llmfit_ready() {
@@ -340,6 +342,66 @@ _component_args() {
     done
 }
 
+# _run_plan <script> <quiet> <plan arguments…>: `provisioning llmfit plan`, its text in SESSION_PLAN
+# and its document in SESSION_PLAN_DOC (asked with --save-json). A script that writes no document
+# (a package whose plan is older) leaves it empty: the VM then gets no `resources`. <quiet> 1 keeps
+# the announcements of the action off the screen. Returns the exit code of the action.
+_run_plan() {
+    local script="$1" quiet="$2" file rc=0
+    shift 2
+    SESSION_PLAN="" SESSION_PLAN_DOC="" SESSION_RES=""
+    file="$(mktemp)"
+    if ((quiet)); then
+        SESSION_PLAN="$(bash "$script" plan "$@" --save-json "$file" 2>/dev/null)" || rc=$?
+    else
+        SESSION_PLAN="$(bash "$script" plan "$@" --save-json "$file")" || rc=$?
+    fi
+    if ((rc)); then
+        SESSION_PLAN=""
+    elif jq -e . "$file" >/dev/null 2>&1; then
+        SESSION_PLAN_DOC="$(jq -c . "$file")"
+    fi
+    rm -f "$file"
+    return "$rc"
+}
+
+# _ask_resources: when a VM is confirmed, the `resources` of its recommendation, copied from the
+# document of `plan` (docs/spec-model-fit.md#recommended-vm): two short questions when models were
+# sized (the quantisation, then a VM without or with a GPU), none for a VM sized from its
+# components alone. A VM with no recommendation gets none. The figures are never computed here.
+_ask_resources() {
+    local quant=default gpu=false
+    SESSION_RES=""
+    [[ -n "$SESSION_PLAN_DOC" ]] || return 0
+    if [[ "$(jq -r '.quantisations != null' <<<"$SESSION_PLAN_DOC")" == true ]]; then
+        while :; do
+            _read "Size the VM for the best or the default quantisation? (best/default)" default
+            case "$REPLY" in best | default) quant="$REPLY"; break ;; esac
+            log_warn "'$REPLY' is not valid: best or default"
+        done
+        while :; do
+            _read "A VM with a GPU? (y/n)" n
+            case "$REPLY" in y | Y) gpu=true; break ;; n | N) break ;; esac
+            log_warn "'$REPLY' is not valid: y or n"
+        done
+    fi
+    SESSION_RES="$(jq -c --arg q "$quant" --argjson gpu "$gpu" '
+        (if .quantisations != null then .quantisations[$q] as $x
+           | {ram: (if $gpu then $x.gpu_ram.total_mb else $x.ram_no_gpu.total_mb end), disk: $x.disk.total_gb, gpu: (if $gpu then $x.gpu_memory.total_gb else null end)}
+         elif .stack != null then {ram: .stack.ram_no_gpu.total_mb, disk: .stack.disk.total_gb, gpu: null}
+         else null end) as $r
+        | if $r == null then empty
+          else {memory_mb: $r.ram, disk_gb: $r.disk}
+               + (if $r.gpu != null then {gpu_memory_gb: $r.gpu} else {} end)
+               + (if .vcpu != null then {vcpus: .vcpu} else {} end) end' <<<"$SESSION_PLAN_DOC")"
+}
+
+# _confirm_resources: a VM was confirmed: ask what `resources` needs and rebuild the file of the pass with it.
+_confirm_resources() {
+    _ask_resources
+    PASS_CONFIG="$(session_config)"
+}
+
 # _plan_stack: a VM that ends with no model is sized from its components alone, from the same
 # action (docs/spec-model-fit.md#a-stack-with-no-model). llmfit itself is not needed, only its
 # script: a package that ships none has no recommendation, and says so.
@@ -355,10 +417,7 @@ _plan_stack() {
         return 0
     fi
     [[ -z "$TARGET_CORES" ]] || args+=(--target-cpu-cores "$TARGET_CORES")
-    SESSION_PLAN="$(bash "$script" plan "${args[@]}" 2>/dev/null)" || {
-        log_warn "the components could not be sized, no VM recommendation"
-        SESSION_PLAN=""
-    }
+    _run_plan "$script" 1 "${args[@]}" || log_warn "the components could not be sized, no VM recommendation"
 }
 
 # _plan_models <script>: what the VM needs for the models of the session, from
@@ -366,17 +425,14 @@ _plan_stack() {
 # only prints them). The action announces each model on stderr, which llmfit's slowness needs.
 _plan_models() {
     local script="$1" args=() m line
-    SESSION_PLAN=""
+    SESSION_PLAN="" SESSION_PLAN_DOC="" SESSION_RES=""
     ((${#SESSION_MODELS[@]})) || return 0
     # each model with the engine it goes to, and the components of the VM: their declared resources
     # make the margin
     for m in "${SESSION_MODELS[@]}"; do args+=("$m@${SEL[engine]}"); done
     while IFS= read -r line; do args+=("$line"); done < <(_component_args)
     [[ -z "$TARGET_CORES" ]] || args+=(--target-cpu-cores "$TARGET_CORES")
-    SESSION_PLAN="$(bash "$script" plan "${args[@]}")" || {
-        log_warn "llmfit could not size the models, no VM recommendation"
-        SESSION_PLAN=""
-    }
+    _run_plan "$script" 0 "${args[@]}" || log_warn "llmfit could not size the models, no VM recommendation"
 }
 
 # _print_vm_recommendation: the characteristics to ask for when creating the VM, on stderr
@@ -532,8 +588,9 @@ session_config() {
             '. + [{component: $k} + (if ($o | length) > 0 then {options: $o} else {} end)
                   + (if $t == "engine" and ($m | length) > 0 then {models: $m} else {} end)]' <<<"$comps")"
     done
-    jq -n --argjson c "$comps" --arg v "$PASS_VM" \
-        '{schema_version: '"$APPLY_SCHEMA_VERSION"', vms: [(if $v == "" then {} else {name: $v} end) + {components: $c}]}'
+    jq -n --argjson c "$comps" --arg v "$PASS_VM" --arg r "${SESSION_RES:-}" \
+        '{schema_version: '"$APPLY_SCHEMA_VERSION"', vms: [(if $v == "" then {} else {name: $v} end) + {components: $c}
+            + (if $r == "" then {} else {resources: ($r | fromjson)} end)]}'
 }
 
 # summary_warnings <config> <describe-map>: the warnings of the options whose effective
@@ -600,7 +657,7 @@ VM_NAMES=()       # the names given so far, in order
 # _assemble_done: the file of every pass in PASS_DONE, one VM each, no link yet.
 _assemble_done() {
     jq -n --argjson parts "$PASS_DONE" '
-        {schema_version: '"$APPLY_SCHEMA_VERSION"', vms: [$parts[] | {name: .vm, components: .config.vms[0].components}]}'
+        {schema_version: '"$APPLY_SCHEMA_VERSION"', vms: [$parts[] | {name: .vm, components: .config.vms[0].components} + (if .config.vms[0].resources then {resources: .config.vms[0].resources} else {} end)]}'
 }
 
 # _vm_ok <name>: the shape of spec-config.md#several-vms.
@@ -732,7 +789,7 @@ run_pass() {
     esac
     if [[ -n "$vm" ]]; then
         SEL=() OPTV=()
-        SESSION_MODELS=() SESSION_FIT_WARN=() SESSION_PLAN="" SUGGESTIONS=()
+        SESSION_MODELS=() SESSION_FIT_WARN=() SESSION_PLAN="" SESSION_PLAN_DOC="" SESSION_RES="" SUGGESTIONS=()
         printf '\nVM %s\n' "$vm" >&2
     fi
     while :; do
@@ -758,6 +815,7 @@ run_pass() {
                 if ((SUMMARY_ERRORS)); then
                     log_warn "this configuration cannot finish, redo a step or cancel"
                 else
+                    _confirm_resources
                     return 0
                 fi
                 ;;
@@ -1080,7 +1138,7 @@ _editor_summary() {
 # offers its current content as the defaults (docs/spec-multi-vm.md#editing).
 _editor_seed() {
     local slice="$1" t name opts
-    SEL=() OPTV=() SESSION_MODELS=()
+    SEL=() OPTV=() SESSION_MODELS=() SESSION_PLAN="" SESSION_PLAN_DOC="" SESSION_RES=""
     for t in "${TYPES[@]}"; do
         name="$(jq -r --arg t "$t" '[.vms[0].components[]? | select((.component // "") | startswith($t + "/"))][0].component // empty | split("/")[1]' <<<"$slice")"
         [[ -n "$name" ]] || continue
@@ -1193,7 +1251,7 @@ _editor_run_pass() {
             _read "Confirm (y), cancel (n) or redo a step: components (c), options (o), models (m)" y
             answer="$REPLY"
             case "$answer" in
-            y | Y) return 0 ;;
+            y | Y) _confirm_resources; return 0 ;;
             n | N) return 1 ;;
             c | C) step=1 ;;
             o | O) step=3 ;;
@@ -1214,6 +1272,7 @@ _editor_set_vm_slice() {
         ($s.vms[0].components) as $new
         | (.vms | to_entries | map(select(if $v == "" then .key == 0 else .value.name == $v end))[0].key) as $i
         | (.vms[$i].components // []) as $old
+        | (if $s.vms[0].resources then .vms[$i].resources = $s.vms[0].resources else . end)
         | .vms[$i].components = (
             [$new[] | . as $c | (([$old[] | select(.component == $c.component)][0]) // {}) as $o
               | ($o + $c)
@@ -1274,7 +1333,7 @@ _editor_add_vm() {
     _ask_vm_name "$(_default_vm_name "$role")"
     name="$REPLY"
     run_pass "$role" "$name" || return 0
-    EDIT_CONFIG="$(jq -c --arg v "$name" --argjson p "$PASS_CONFIG" '.vms += [{name: $v, components: $p.vms[0].components}]' <<<"$EDIT_CONFIG")"
+    EDIT_CONFIG="$(jq -c --arg v "$name" --argjson p "$PASS_CONFIG" '.vms += [{name: $v, components: $p.vms[0].components} + (if $p.vms[0].resources then {resources: $p.vms[0].resources} else {} end)]' <<<"$EDIT_CONFIG")"
     mapfile -t targets < <(_link_targets "$EDIT_CONFIG" "$name")
     if [[ "$(jq -r --arg v "$name" 'any(.vms[] | select(.name == $v) | .components[]; .component | startswith("chat-interface/"))' <<<"$EDIT_CONFIG")" == true ]]; then
         mapfile -t -O "${#targets[@]}" targets < <(_link_targets_unlinked "$EDIT_CONFIG" | grep -vF "$(printf '%s\t' "$name")" || true)
@@ -1322,6 +1381,7 @@ _editor_redo_models() {
     print_summary "$PASS_CONFIG"
     _read "Confirm (y) or cancel (n)" y
     if [[ "$REPLY" == y || "$REPLY" == Y ]]; then
+        _confirm_resources
         EDIT_CONFIG="$(_editor_set_vm_slice "$EDIT_CONFIG" "$vm" "$PASS_CONFIG")"
         _editor_prune_links
         mapfile -t targets < <(_link_targets "$EDIT_CONFIG" "$vm")
