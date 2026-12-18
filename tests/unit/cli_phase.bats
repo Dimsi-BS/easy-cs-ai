@@ -150,7 +150,7 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
     cli run-phase install "$BUNDLE"
     [ "$status" -eq 0 ]
     [ -f "$STATE/eng.json" ] && [ -f "$STATE/prox.json" ]
-    grep -q "^prox export-link --vm gpu --generation easy-cs-ai-20261204-103000 --links -$" "$CALLS"
+    grep -q "^prox export-link --vm gpu --scripts easy-cs-ai-20261204-103000 --links -$" "$CALLS"
     stdin="$(grep '^stdin=' "$CALLS")"
     [ "$(jq -c '.[0].endpoint' <<<"${stdin#stdin=}")" = '"web-eng-m1"' ]
     # the export comes after apply
@@ -170,7 +170,7 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
     jq '.vm = null | .slice.vms[0] |= del(.name)' "$BUNDLE" >"$BUNDLE.2" && mv "$BUNDLE.2" "$BUNDLE"
     cli run-phase install "$BUNDLE"
     [ "$status" -eq 0 ]
-    grep -q "^prox export-link --generation easy-cs-ai-20261204-103000 --links -$" "$CALLS"
+    grep -q "^prox export-link --scripts easy-cs-ai-20261204-103000 --links -$" "$CALLS"
 }
 
 @test "install: a failure of apply writes no link file and keeps the exit code of the step" {

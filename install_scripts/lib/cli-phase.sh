@@ -80,7 +80,7 @@ phase_install() {
     record_step "apply" "$rc"
     ((rc == 0)) || exit "$rc"
     ((nlinks > 0)) || return 0
-    local flags=(--generation "$gen" --links -)
+    local flags=(--scripts "$gen" --links -)
     [[ -z "$vm" ]] || flags=(--vm "$vm" "${flags[@]}")
     printf '%s\n' "$links" | phase_cli component proxy "$proxy" export-link "${flags[@]}" >/dev/null || rc=$?
     record_step "export-link" "$rc"
