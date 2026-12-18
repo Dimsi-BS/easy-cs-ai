@@ -66,7 +66,6 @@ readonly INT_SECRET_KEYS='apikey secretkey password token secret'
 
 INT_NAME="" INT_VERB="" INT_CONFIG="" INT_TARGET=""
 INT_YES=0 INT_CREATE_ONLY=0 INT_JSON=0 INT_DRY=0 INT_TIMEOUT=300
-INT_ONLY=()
 INT_SCRIPT_ARGS=()   # package options handed to `script` when it generates (--package-version, ...)
 INT_CONSUMED=0
 INT_TMP=""
@@ -137,7 +136,6 @@ Usage: $INT_NAME <plan|apply|status|destroy> <config> --target <target-file> [op
   --target <file>        the target file (the place: names, SSH), required
   --yes                  apply, destroy: do not ask for confirmation
   --create-only          apply: create and mark the VMs, run nothing on them
-  --only <vm>            apply: restrict every step to this VM (repeatable)
   --timeout <s>          wait for an address and for SSH (default 300)
   --dry-run --json --verbose --help
 EOF
@@ -145,7 +143,7 @@ EOF
 
 _int_parse_args() {
     local arg
-    INT_ONLY=() INT_CONSUMED=0
+    INT_CONSUMED=0
     while [[ $# -gt 0 ]]; do
         arg="$1"
         shift
@@ -159,11 +157,10 @@ _int_parse_args() {
         --generation)
             _int_fail "$EXIT_USAGE" "--generation is not an option of $INT_VERB: it finds its generation from the marks (the scripts of a reviewed generation are run with: easy-cs-ai deliver <config> --hosts <file> --generation <folder>)"
             ;;
-        --target | --only | --timeout)
+        --target | --timeout)
             [[ $# -gt 0 ]] || _int_fail "$EXIT_USAGE" "$arg needs a value"
             case "$arg" in
             --target) INT_TARGET="$1" ;;
-            --only) INT_ONLY+=("$1") ;;
             --timeout)
                 [[ "$1" =~ ^[0-9]+$ ]] || _int_fail "$EXIT_USAGE" "--timeout needs a number of seconds"
                 INT_TIMEOUT="$1"
@@ -191,7 +188,7 @@ _int_parse_args() {
     [[ -r "$INT_CONFIG" ]] || _int_fail "$EXIT_USAGE" "cannot read the configuration $INT_CONFIG"
     [[ -r "$INT_TARGET" ]] || _int_fail "$EXIT_USAGE" "cannot read the target file $INT_TARGET"
     if [[ "$INT_VERB" != apply ]]; then
-        if ((INT_CREATE_ONLY || ${#INT_ONLY[@]} > 0)); then _int_fail "$EXIT_USAGE" "--create-only and --only are options of apply"; fi
+        if ((INT_CREATE_ONLY)); then _int_fail "$EXIT_USAGE" "--create-only is an option of apply"; fi
     fi
     if [[ "$INT_VERB" == plan ]]; then
         ((!INT_YES)) || _int_fail "$EXIT_USAGE" "--yes is an option of apply and destroy"
@@ -557,12 +554,6 @@ _int_fail_step() {
     _int_raise "$3"
 }
 
-_int_wanted() {
-    # <vm>: in the selection of --only (all when there is none)
-    ((${#INT_ONLY[@]} == 0)) && return 0
-    printf '%s\n' "${INT_ONLY[@]}" | grep -qxF -- "$1"
-}
-
 # _int_set_addresses: the address of every existing VM (the target's wins), without waiting.
 _int_resolve_address() {
     local vm="$1" id addr
@@ -742,7 +733,6 @@ _int_mark() {
 _int_create_vms() {
     local vm id rc full entry
     for vm in "${INT_VM_NAMES[@]}"; do
-        _int_wanted "$vm" || continue
         [[ "$(_int_vm_get "$vm" .steps.create)" == "to do" ]] || continue
         full="$(_int_full_name "$vm")"
         entry="$(_int_entry "$vm")"
@@ -772,7 +762,6 @@ _int_create_vms() {
 _int_run_phase() {
     local phase="$1" vm set=() hosts dep res state code err cause marked ok soft rc
     for vm in "${INT_VM_NAMES[@]}"; do
-        _int_wanted "$vm" || continue
         [[ "$(_int_vm_get "$vm" .steps.create)" == "done" ]] || {
             # blocked, not failed again: the failure of the creation is already counted (exit 1)
             if [[ "$(_int_vm_get "$vm" .steps.phase"$phase")" == "to do" ]]; then _int_block "$vm" "phase$phase" "the VM does not exist (its creation failed or was not asked)"; fi
@@ -850,14 +839,10 @@ _int_run_phase() {
 }
 
 cmd_apply() {
-    local vm
     if ((INT_DRY)); then
         cmd_plan
         return
     fi
-    for vm in "${INT_ONLY[@]}"; do
-        printf '%s\n' "${INT_VM_NAMES[@]}" | grep -qxF -- "$vm" || _int_fail "$EXIT_USAGE" "--only $vm: no VM of the configuration has that name"
-    done
     _int_prepare_plan
     _int_render
     if ! _int_to_do; then
