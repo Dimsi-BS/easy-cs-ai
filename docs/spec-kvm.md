@@ -177,4 +177,5 @@ A first check by hand of points 1 to 4 and 6 above, on Ubuntu 24.04 under WSL2 (
 
 ## Open questions
 
+- **The order of the VMs after a reboot of the hypervisor.** libvirt starts the autostart domains in an order nobody controls ([run of 2026-12-18](#run-of-2026-12-18-on-wsl2), point 6), so the web VM can be up before the engine VM. Does the stack cope (the web VM's endpoint waits for the engine), or must the web side wait for it, or must `kvm` do something? To settle on the first real reboot.
 - **DNS names** of the VMs (libvirt's dnsmasq resolves them on a NAT network) as an alternative to addresses, with the certificate's names, to look at after the first real run ([decision 10](#decisions)).
