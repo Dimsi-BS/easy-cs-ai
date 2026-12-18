@@ -27,6 +27,7 @@ This directory contains design decisions and write-ups about the project, comple
 - [Decision: explicit native tool commands](decision-explicit-native-commands.md) — `easy-cs-ai exec <type> <name> <command>` runs a component's own program; a word that is no action of the contract is an error, not a fallback
 - [Decision: an `integration` command](decision-integration-command.md) — `easy-cs-ai integration <name> <verb>` for the integrations (`kvm`, `cloudstack`…), which are a layer above the configuration, not components; no word of the root each (proposed)
 - [Decision: a `component` command](decision-component-command.md) — `easy-cs-ai component <type> <name> <action>` for the commands of a component; the types are no longer commands of the root
+- [Decision: three open points of the integration library](decision-integration-open-points.md) — the warning when a VM is smaller than its `resources`, the `--timeout`, the next steps after an `apply` (proposed, waiting for an answer)
 - [Spec: script contract](spec-script-contract.md) — actions, parameters, secrets, output, exit codes and idempotence rules shared by all install scripts
 - [Spec: state format](spec-state-format.md) — layout and JSON schema of `/var/lib/easy-cs-ai/`, feeding `status` and the defaults of `add`
 - [Spec: CLI](spec-cli.md) — dispatch, `status`, `install`, `uninstall`, `add` orchestration with rollback, CLI exit codes
