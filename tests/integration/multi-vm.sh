@@ -325,6 +325,8 @@ linkout="$(W link "$CONFIG" --vm web "${host_args[@]}" "$LINKFILE" 2>&1)"
 rc=$?
 # what the script says (it never prints the key) is shown when it fails
 ((rc == 0)) || printf '%s\n' "$linkout" | tail -30 | sed 's/^/    | /'
+printf '  note  the link script said:\n%s\n' "$(tail -8 <<<"$linkout" | sed 's/^/    | /')"
+printf '  note  api container of the web VM: %s\n' "$(out W 'sudo docker inspect -f "started={{.State.StartedAt}}" easy-cs-ai-librechat-api-1')"
 expect "the link script exits 0" 0 "$rc"
 check "LibreChat is ready again" wait_ready W
 expect "link script: the endpoint is marked as created by the link script" link-script "$(created_by_of "$LINK_ENDPOINT")"
