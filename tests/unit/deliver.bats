@@ -810,7 +810,7 @@ systemd_runs() { grep -c '^systemd-run ' "$CALLS" || true; }
 @test "a connection that cannot be re-established: failed unreachable (exit 4), the install goes on there, the next deliver reports its result without running it again" {
     prepare
     export FAKE_DROP_AFTER=10 FAKE_DROP_ADDR=10.0.0.11 FAKE_DROP_DOWN=1 STUB_SLEEP_engine=1
-    deliver --json --timeout 1
+    deliver --json --timeout-s 1
     [ "$status" -eq 4 ]
     [ "$(state engine 1)" = failed ]
     [ "$(jq -r '.vms.engine.phases["1"].error' <<<"$output")" = unreachable ]
