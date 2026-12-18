@@ -563,7 +563,9 @@ make_llmfit() {
     printf 'provisioning llmfit\n' >>"$EASY_CS_AI_HOME/ranks.conf"
     cat >"$EASY_CS_AI_HOME/provisioning/llmfit.sh" <<'FAKE'
 #!/usr/bin/env bash
-echo "$*" >>"$CALLS"
+# the arguments are recorded without the --save-json the session adds (a file of its own each time)
+all="$*"
+echo "${all%% --save-json *}" >>"$CALLS"
 case "$1" in
 describe) jq -n '{name: "llmfit", type: "provisioning", component_version: "9.9", requires: [], platforms: ["debian","ubuntu"], options: []}' ;;
 status)
@@ -581,16 +583,19 @@ suggest)
 # generator must not compute or format anything of it
 plan)
     shift
-    chat=no cores=none names=()
+    chat=no cores=none names=() save=""
     while (($#)); do
         case "$1" in
         --component) [[ "$2" == chat-interface/* ]] && chat=yes; shift ;;
         --target-cpu-cores) cores="$2"; shift ;;
+        --save-json) save="$2"; shift ;;
         *) names+=("${1%%@*}") ;;
         esac
         shift
     done
     echo "fake: sizing ${names[*]}" >&2
+    # FAKE_PLAN_DOC: the document the real action saves with --save-json
+    [[ -z "${FAKE_PLAN_DOC:-}" || -z "$save" ]] || printf '%s\n' "$FAKE_PLAN_DOC" >"$save"
     printf '\nFAKE RECOMMENDATION for %s (chat interface: %s, vcpu: %s)\n  with a margin that is the fake'"'"'s own\n' "${names[*]}" "$chat" "$cores" ;;
 check)
     case "$2" in
@@ -803,6 +808,49 @@ FAKE
     grep -qx 'plan m1@ollama unknown@ollama --component provisioning/llmfit --component proxy/prox --component engine/ollama --target-cpu-cores 4' "$CALLS"
     [[ "$stderr" == *"vcpu: 4"* ]]
     [ "$(jq -c '[.vms[0].components[].models[]?.model]' cfg.json)" = '["m1","unknown"]' ]
+}
+
+# the document of a plan (the keys the session copies from), for FAKE_PLAN_DOC
+plan_doc_models() {
+    printf '%s' '{"vcpu":4,"quantisations":{"best":{"ram_no_gpu":{"total_mb":15360},"gpu_ram":{"total_mb":5120},"gpu_memory":{"total_gb":13},"disk":{"total_gb":27}},"default":{"ram_no_gpu":{"total_mb":11264},"gpu_ram":{"total_mb":5120},"gpu_memory":{"total_gb":9},"disk":{"total_gb":22}}},"stack":null}'
+}
+
+@test "resources: the VM gets the figures of the quantisation and the mode picked, copied from the plan" {
+    make_llmfit
+    GEN_ARGS=(); OUTFILE=cfg.json
+    FAKE_PLAN_DOC="$(plan_doc_models)" ask "" none ollama none m m1 y y default n
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '.vms[0].resources' cfg.json)" = '{"memory_mb":11264,"disk_gb":22,"vcpus":4}' ]
+    [[ "$stderr" == *"best or the default quantisation"* && "$stderr" == *"A VM with a GPU?"* ]]
+    FAKE_PLAN_DOC="$(plan_doc_models)" ask "" none ollama none m m1 y y best y
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '.vms[0].resources' cfg.json)" = '{"memory_mb":5120,"disk_gb":27,"gpu_memory_gb":13,"vcpus":4}' ]
+}
+
+@test "resources: an answer that is not one of the two is asked again" {
+    make_llmfit
+    GEN_ARGS=(); OUTFILE=cfg.json
+    FAKE_PLAN_DOC="$(plan_doc_models)" ask "" none ollama none m m1 y y maybe default perhaps n
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"'maybe' is not valid"* && "$stderr" == *"'perhaps' is not valid"* ]]
+    [ "$(jq -c '.vms[0].resources.memory_mb' cfg.json)" = 11264 ]
+}
+
+@test "resources: a VM sized from its components alone gets their figures, with no question" {
+    make_llmfit
+    GEN_ARGS=(); OUTFILE=cfg.json
+    FAKE_PLAN_DOC='{"vcpu":null,"quantisations":null,"stack":{"ram_no_gpu":{"total_mb":6144},"disk":{"total_gb":22}}}' ask "" none ollama none m "" y
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '.vms[0].resources' cfg.json)" = '{"memory_mb":6144,"disk_gb":22}' ]
+    [[ "$stderr" != *"quantisation? (best/default)"* ]]
+}
+
+@test "resources: a plan that saves no document, or a VM with no plan, gives none" {
+    make_llmfit
+    GEN_ARGS=(); OUTFILE=cfg.json
+    ask "" none ollama none m m1 y y
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '.vms[0] | has("resources")' cfg.json)" = false ]
 }
 
 @test "models first: no model, the stack is sized from its components alone" {

@@ -64,7 +64,9 @@ FAKE
 make_llmfit() {
     cat >"$EASY_CS_AI_HOME/provisioning/llmfit.sh" <<'FAKE'
 #!/usr/bin/env bash
-echo "$*" >>"$CALLS"
+# the arguments are recorded without the --save-json the session adds (a file of its own each time)
+all="$*"
+echo "${all%% --save-json *}" >>"$CALLS"
 case "$1" in
 describe) jq -n '{name: "llmfit", type: "provisioning", component_version: "9.9", requires: [], platforms: ["debian","ubuntu"], options: []}' ;;
 status)

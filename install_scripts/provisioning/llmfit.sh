@@ -34,6 +34,7 @@ COUNT=$SUGGEST_COUNT    # suggest: how many models to list
 PLAN_CORES=""           # plan: the vCPU of the VM, reported as given
 CHAT_INTERFACE=0        # plan: a chat interface is in the stack (shorthand of --component chat-interface/librechat)
 PLAN_COMPONENTS=()      # plan: the components of the VM, as <type>/<name>
+PLAN_SAVE_JSON=""       # plan: a file that also receives the document (the --json one), whatever is printed
 
 usage() {
     cat <<EOF
@@ -62,6 +63,7 @@ Options of plan:
                           a component of the VM (repeatable): its declared resources join
                           the margin
   --chat-interface        shorthand of --component chat-interface/librechat
+  --save-json <file>      also write the document of --json in that file (the text is printed as usual)
 
 Options:
   --version <x.y.z>       llmfit version (default $DEFAULT_VERSION, EASY_CS_AI_LLMFIT_VERSION)
@@ -163,6 +165,19 @@ parse_args() {
             [[ "$ACTION" == plan ]] || die "$EXIT_USAGE" "--chat-interface only applies to plan"
             CHAT_INTERFACE=1
             ;;
+        --save-json | --save-json=*)
+            once_only --save-json
+            [[ "$ACTION" == plan ]] || die "$EXIT_USAGE" "--save-json only applies to plan"
+            if [[ "$opt" == *=* ]]; then
+                value="${opt#*=}"
+            else
+                [[ $# -gt 0 ]] || die "$EXIT_USAGE" "--save-json needs a file"
+                value="$1"
+                shift
+            fi
+            [[ -n "$value" ]] || die "$EXIT_USAGE" "--save-json needs a file"
+            PLAN_SAVE_JSON="$value"
+            ;;
         --component | --component=*)
             [[ "$ACTION" == plan ]] || die "$EXIT_USAGE" "--component only applies to plan"
             if [[ "$opt" == *=* ]]; then
@@ -223,7 +238,8 @@ describe() {
           plan: [
             { name: "target-cpu-cores", type: "integer", min: 1, description: "vCPU of the VM, reported as given: llmfit does not size them" },
             { name: "component", type: "string", repeatable: true, description: "A component of the VM, as <type>/<name>: its declared resources join the estimated margin" },
-            { name: "chat-interface", type: "boolean", description: "Shorthand of --component chat-interface/librechat" }
+            { name: "chat-interface", type: "boolean", description: "Shorthand of --component chat-interface/librechat" },
+            { name: "save-json", type: "string", description: "A file that also receives the document of --json, the text being printed as usual" }
           ],
           check: [
             { name: "target-ram", type: "integer", min: 1, description: "RAM in GB of the machine to size for, instead of this one" },
@@ -731,6 +747,7 @@ cmd_plan() {
     doc="$(jq -n --argjson sized "$sized" --argjson unsized "$unsized" --argjson comps "$comps" --arg cores "$PLAN_CORES" \
         --argjson modelsnamed "$( ((${#names[@]})) && printf true || printf false)" \
         --argjson sys_ram "$PLAN_SYSTEM_RAM_GB" --argjson sys_disk "$PLAN_SYSTEM_DISK_GB" "$PLAN_JQ")"
+    [[ -z "$PLAN_SAVE_JSON" ]] || printf '%s\n' "$doc" >"$PLAN_SAVE_JSON" || die "$EXIT_ERROR" "cannot write $PLAN_SAVE_JSON"
     if wants_json; then
         printf '%s\n' "$doc"
     else

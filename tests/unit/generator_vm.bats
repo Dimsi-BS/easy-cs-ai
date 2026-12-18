@@ -689,12 +689,15 @@ JSON
 make_llmfit() {
     cat >"$EASY_CS_AI_HOME/provisioning/llmfit.sh" <<'FAKE'
 #!/usr/bin/env bash
-echo "$*" >>"$CALLS"
+# the arguments are recorded without the --save-json the session adds (a file of its own each time)
+all="$*"
+args="${all%% --save-json *}"
+echo "$args" >>"$CALLS"
 case "$1" in
 describe) jq -n '{name: "llmfit", type: "provisioning", component_version: "9.9", requires: [], platforms: ["debian","ubuntu"], options: []}' ;;
 status) echo '{"installed":true,"running":true,"healthy":true}' ;;
 suggest) printf '   1) m1:1b   Good, needs 1 GB\n' ;;
-plan) printf '\nFAKE PLAN of %s\n' "$*" ;;
+plan) printf '\nFAKE PLAN of %s\n' "$args" ;;
 esac
 FAKE
     chmod +x "$EASY_CS_AI_HOME/provisioning/llmfit.sh"

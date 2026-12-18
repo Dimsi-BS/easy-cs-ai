@@ -364,7 +364,7 @@ FAKE
     run jq -r '(.action_options.suggest | map(.name) | join(" ")), (.action_options.check | map(.name) | join(" ")), (.action_options.plan | map(.name) | join(" ")), (.options | map(.name) | join(" ")), (.action_options | has("recommend") | tostring)' <<<"$output"
     [ "${lines[0]}" = "target-ram target-vram target-cpu-cores n" ]
     [ "${lines[1]}" = "target-ram target-vram target-cpu-cores" ]
-    [ "${lines[2]}" = "target-cpu-cores component chat-interface" ]
+    [ "${lines[2]}" = "target-cpu-cores component chat-interface save-json" ]
     [[ "${lines[3]}" != *target* ]]
     [ "${lines[4]}" = "false" ]
 }
@@ -428,6 +428,28 @@ fake_component() {
     local f="$BATS_TEST_TMPDIR/tree/$1/$2.sh" r="${3:-null}"
     [[ -n "$3" ]] || r=null
     printf '#!/usr/bin/env bash\n[[ "$1" == describe ]] && echo '"'"'{"name":"%s","type":"%s","resources":%s}'"'"'\n' "$2" "$1" "$r" >"$f"
+}
+
+@test "plan --save-json writes the document of --json in a file and prints the text as usual" {
+    llmfit install
+    make_planning_llmfit
+    make_tree
+    llmfit plan hf/m --component engine/one --json
+    [ "$status" -eq 0 ]
+    expected="$output"
+    llmfit plan hf/m --component engine/one --save-json "$BATS_TEST_TMPDIR/plan.json"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Recommended VM"* ]]
+    [ "$(jq -S . "$BATS_TEST_TMPDIR/plan.json")" = "$(jq -S . <<<"$expected")" ]
+    llmfit plan hf/m --component engine/one --save-json "$BATS_TEST_TMPDIR/plan2.json" --json
+    [ "$(jq -S . "$BATS_TEST_TMPDIR/plan2.json")" = "$(jq -S . <<<"$expected")" ]
+}
+
+@test "plan --save-json needs a file, once, and only applies to plan" {
+    llmfit plan hf/m --save-json
+    [ "$status" -eq 2 ]
+    llmfit suggest --save-json "$BATS_TEST_TMPDIR/x.json"
+    [ "$status" -eq 2 ]
 }
 
 @test "plan: the margin is the system plus what the components declare, for both quantisations" {
