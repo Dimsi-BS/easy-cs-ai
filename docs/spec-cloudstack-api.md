@@ -70,7 +70,7 @@ JSON, `schema_version` 1, a human-written file kept next to the configuration. I
   "network": "guest-net",
   "keypair": "ops-key",
   "ssh": { "user": "ubuntu", "identity_file": "~/.ssh/ops-key", "port": 22 },
-  "defaults": { "template": "Ubuntu 24.04", "service_offering": "medium" },
+  "vm_defaults": { "template": "Ubuntu 24.04", "service_offering": "medium" },
   "vms": {
     "engine": { "service_offering": "gpu-large", "root_disk_gb": 200 },
     "web":    { "address": "203.0.113.20" }
@@ -79,7 +79,7 @@ JSON, `schema_version` 1, a human-written file kept next to the configuration. I
 ```
 
 - `endpoint`: the URL of `/client/api` (the management server, or a reverse proxy in front of it). `https` only unless `--insecure-http` is given for a lab.
-- `topology`, `ssh`, `defaults` and `vms` are the [common fields of the target file](spec-integration-commands.md#the-target-file) (with the optional `name_prefix`, [decision 5](#decisions)), with the `address`, `ssh_port` and `host_key_fingerprint` of a VM (the last is optional and [not filled by `cloudstack`](#the-hosts-document)); here `topology` also names the **instance group** and the tag `easy-cs-ai.topology`.
+- `topology`, `ssh`, `vm_defaults` and `vms` are the [common fields of the target file](spec-integration-commands.md#the-target-file) (with the optional `name_prefix`, [decision 5](#decisions)), with the `address`, `ssh_port` and `host_key_fingerprint` of a VM (the last is optional and [not filled by `cloudstack`](#the-hosts-document)); here `topology` also names the **instance group** and the tag `easy-cs-ai.topology`.
 - In `vms.<name>`, `template` and `service_offering` are **names** (resolved by `listTemplates` with `templatefilter=executable` and `listServiceOfferings`; an id is accepted when written `id:<uuid>`). `root_disk_gb` maps to `rootdisksize`; without it, the `disk_gb` of the [`resources`](spec-config.md#resources) of the VM in the configuration is used, when it has one.
 - `keypair`: an existing ACS key pair, given to `deployVirtualMachine` (`keypairs`); it is how the template puts the public key in the VM. `ssh.identity_file` is the matching private key. `ssh.user` is the user the template creates (it varies by template); the plan checks that it has `sudo` without a password.
 - `vms.<name>.address` and `ssh_port` are what the [common file](spec-integration-commands.md#the-target-file) says; in CloudStack the typical case is a public IP in front of an isolated network with a port forwarding. Without `address` the command uses the address of the VM's default NIC as ACS gives it.

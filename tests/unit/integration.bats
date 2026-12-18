@@ -84,12 +84,13 @@ gdir() { ls -d "$PWD"/easy-cs-ai-* | tail -1; }
 
 # --- the size: the resources of the configuration, the target wins ------------------------------
 
-@test "the entry given to create holds the resources of the VM, the target overriding them field by field" {
+@test "the entry given to create holds the resources of the VM over the defaults, the entry of the VM over both, field by field" {
     jq '.vms[0].resources = {vcpus: 8, memory_mb: 16384, disk_gb: 60, bogus: 1}' "$CFG" >"$CFG.2" && mv "$CFG.2" "$CFG"
-    write_target '.vms.engine.memory_mb = 8192 | .defaults.disk_gb = 40'
+    write_target '.vms.engine.memory_mb = 8192 | .defaults.disk_gb = 40 | .defaults.gpu_memory_gb = 4'
     yes_drive apply --create-only
     [ "$status" -eq 0 ]
-    [ "$(sed -n 's/^entry engine //p' "$FAKE_LOG" | jq -c '{vcpus, memory_mb, disk_gb, bogus}')" = '{"vcpus":8,"memory_mb":8192,"disk_gb":40,"bogus":null}' ]
+    [ "$(sed -n 's/^entry engine //p' "$FAKE_LOG" | jq -c '{vcpus, memory_mb, disk_gb, bogus}')" = '{"vcpus":8,"memory_mb":8192,"disk_gb":60,"bogus":null}' ]
+    [ "$(sed -n 's/^entry engine //p' "$FAKE_LOG" | jq -c '.gpu_memory_gb')" = 4 ]
     # a VM with no resources gets only what the target gives
     [ "$(sed -n 's/^entry web //p' "$FAKE_LOG" | jq -c '{vcpus, memory_mb, disk_gb}')" = '{"vcpus":null,"memory_mb":null,"disk_gb":40}' ]
 }

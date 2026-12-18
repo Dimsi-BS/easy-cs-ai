@@ -329,11 +329,11 @@ _int_vm_resources() {
         | with_entries(select(.key | IN("vcpus", "memory_mb", "disk_gb", "gpu_memory_gb")))' "$INT_CONFIG" 2>/dev/null || printf '{}\n'
 }
 
-# _int_entry <vm>: the entry of a VM: the `resources` of the configuration (the size, not specific to a
-# place), overridden field by field by the `defaults` of the target and then by the entry of the VM,
-# which wins (docs/spec-integration-commands.md#the-target-file).
+# _int_entry <vm>: the entry of a VM, field by field: the `defaults` of the target, overridden by the
+# `resources` of the configuration (the size, not specific to a place), overridden by the entry of the
+# VM, which wins (docs/spec-integration-commands.md#the-target-file, docs/spec-kvm.md decision 5).
 _int_entry() {
-    jq -c --arg v "$1" --argjson r "$(_int_vm_resources "$1")" '$r + (.defaults // {}) + ((.vms // {})[$v] // {})' <<<"$INT_TARGET_JSON"
+    jq -c --arg v "$1" --argjson r "$(_int_vm_resources "$1")" '(.defaults // {}) + $r + ((.vms // {})[$v] // {})' <<<"$INT_TARGET_JSON"
 }
 
 # --- Outside world, isolated ---------------------------------------------------------------
