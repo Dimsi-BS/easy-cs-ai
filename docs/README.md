@@ -25,6 +25,7 @@ This directory contains design decisions and write-ups about the project, comple
 - [Spec: LibreChat options for e-mail verification and domain sign-up](spec-librechat-mail-options.md) — SMTP relay, `public-url`, `registration-domains`, the relay check and `test-mail` (proposed, not implemented)
 - [Decision: VM script generator](decision-vm-generator.md) — one interactive generator for the VM script, none for layer 1; package downloaded from a pinned source, not embedded
 - [Decision: explicit native tool commands](decision-explicit-native-commands.md) — `easy-cs-ai exec <type> <name> <command>` runs a component's own program; a word that is no action of the contract is an error, not a fallback
+- [Decision: a script run by `deliver` survives a lost connection](decision-deliver-detached-run.md) — a transient `systemd-run` unit with a fixed name and a log on the VM, followed and re-attached by `deliver` (accepted, not implemented)
 - [Decision: an `integration` command](decision-integration-command.md) — `easy-cs-ai integration <name> <verb>` for the integrations (`kvm`, `cloudstack`…), which are a layer above the configuration, not components; no word of the root each (proposed)
 - [Decision: a `component` command](decision-component-command.md) — `easy-cs-ai component <type> <name> <action>` for the commands of a component; the types are no longer commands of the root
 - [Spec: script contract](spec-script-contract.md) — actions, parameters, secrets, output, exit codes and idempotence rules shared by all install scripts
