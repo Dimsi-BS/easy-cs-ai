@@ -66,6 +66,7 @@ Procedure
         "script" runs the entry of "scripts" with that phase, kind and vm
         (every script of the phase when vm_ref is null; run-link is the link script). Give the user each
         "text" with the file names; do not run them, never read or copy a link file.
+      - or the VMs themselves, with the user's explicit agreement: easy-cs-ai integration (list), NAME plan|apply FILE --target FILE
       - or the change on this machine, only with the user's explicit
         agreement: sudo easy-cs-ai apply FILE --json
  8. Read the result document of the command and `easy-cs-ai status --json`,
