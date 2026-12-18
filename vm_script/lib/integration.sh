@@ -22,7 +22,7 @@
 #                                      "foreign<TAB><name>" for each given full name that exists in
 #                                      the place WITHOUT the mark.
 #   <int>_create <topology> <vm> <full-name> <entry-json>
-#                                      Create the VM (the entry is `defaults` + `vms.<vm>` of the
+#                                      Create the VM (the entry is `vm_defaults` + `vms.<vm>` of the
 #                                      target), print its id on stdout. Non-zero on failure (1, 4, 5).
 #   <int>_address <id>                 Print the address the place reports, nothing when it has none.
 #   <int>_mark_write <id> <key> <value>
@@ -273,10 +273,15 @@ _int_load_target() {
         _int_port_ok "$port" || _int_fail "$EXIT_USAGE" "$INT_TARGET: ssh.port must be a port number"
     fi
 
-    # defaults: nothing that belongs to one machine
+    # the old key is refused, not ignored: a stale file would otherwise lose its values in silence
+    if jq -e 'has("defaults")' >/dev/null <<<"$INT_TARGET_JSON"; then
+        _int_fail "$EXIT_USAGE" "$INT_TARGET: defaults is not read any more, rename it vm_defaults"
+    fi
+
+    # vm_defaults: nothing that belongs to one machine
     for key in address host_key_fingerprint; do
-        if jq -e --arg k "$key" '(.defaults // {}) | has($k)' >/dev/null <<<"$INT_TARGET_JSON"; then
-            _int_fail "$EXIT_USAGE" "$INT_TARGET: defaults cannot give $key, which belongs to one machine"
+        if jq -e --arg k "$key" '(.vm_defaults // {}) | has($k)' >/dev/null <<<"$INT_TARGET_JSON"; then
+            _int_fail "$EXIT_USAGE" "$INT_TARGET: vm_defaults cannot give $key, which belongs to one machine"
         fi
     done
 
@@ -326,11 +331,11 @@ _int_vm_resources() {
         | with_entries(select(.key | IN("vcpus", "memory_mb", "disk_gb", "gpu_memory_gb")))' "$INT_CONFIG" 2>/dev/null || printf '{}\n'
 }
 
-# _int_entry <vm>: the entry of a VM, field by field: the `defaults` of the target, overridden by the
+# _int_entry <vm>: the entry of a VM, field by field: the `vm_defaults` of the target, overridden by the
 # `resources` of the configuration (the size, not specific to a place), overridden by the entry of the
 # VM, which wins (docs/spec-integration-commands.md#the-target-file, docs/spec-kvm.md decision 5).
 _int_entry() {
-    jq -c --arg v "$1" --argjson r "$(_int_vm_resources "$1")" '(.defaults // {}) + $r + ((.vms // {})[$v] // {})' <<<"$INT_TARGET_JSON"
+    jq -c --arg v "$1" --argjson r "$(_int_vm_resources "$1")" '(.vm_defaults // {}) + $r + ((.vms // {})[$v] // {})' <<<"$INT_TARGET_JSON"
 }
 
 # --- Outside world, isolated ---------------------------------------------------------------
@@ -561,7 +566,7 @@ _int_wanted() {
 # _int_set_addresses: the address of every existing VM (the target's wins), without waiting.
 _int_resolve_address() {
     local vm="$1" id addr
-    addr="$(jq -r --arg v "$vm" '((.defaults // {}) + ((.vms // {})[$v] // {})).address // empty' <<<"$INT_TARGET_JSON")"
+    addr="$(jq -r --arg v "$vm" '((.vm_defaults // {}) + ((.vms // {})[$v] // {})).address // empty' <<<"$INT_TARGET_JSON")"
     if [[ -z "$addr" ]]; then
         id="$(_int_vm_get "$vm" .id)"
         [[ -z "$id" ]] || addr="$(_int_call address "$id" 2>/dev/null || true)"
