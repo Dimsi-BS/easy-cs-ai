@@ -14,8 +14,10 @@ Unless the task is a well-defined TODO, do not start implementing right away: se
 
 ## Branches and pull requests
 
-- Start from up-to-date remote refs: run `git fetch --all --prune` and base the work on `origin/main`, never on a stale local branch.
-- One branch and one pull request per task. Work on a branch, never directly on `main`.
+- `main` holds only what is delivered (tagged), and no work is developed on it. The version in progress has an integration branch `rc<N>` (currently `rc5`): see [the decision](docs/decision-branching.md).
+- Start from up-to-date remote refs: run `git fetch --all --prune` and base the work on `origin/rc<N>`, never on a stale local branch.
+- One branch and one pull request per task, targeting `rc<N>`. Work on a branch, never directly on `main` or `rc<N>`.
+- A fix of a delivered version goes on `hotfix/<version>`, created from the tag, and is merged back into `rc<N>`.
 - Open the pull request on the first push, as a draft while the work is not ready. The developer decides when it is merged.
 - Once the pull request exists, the name of the working session (the agent or contributor session tied to the branch) must start with the pull request number, for example `#57 Short description`. Rename the session right after opening the pull request.
 - Do not stack unrelated changes on a branch: a fix that does not need the current context gets its own branch and pull request, or a line in [TODO.md](TODO.md).
@@ -27,10 +29,10 @@ Unless the task is a well-defined TODO, do not start implementing right away: se
 Merges are squash merges, so a merged branch is not an ancestor of `main` and `git branch --merged` or `git cherry` cannot tell whether it is merged. Before deleting a branch:
 
 1. `git fetch --all --prune`
-2. `git diff origin/main <branch>` must be empty. If not, keep the branch and report what is missing.
+2. `git diff origin/rc<N> <branch>` must be empty. If not, keep the branch and report what is missing.
 3. Only then remove the worktree (`git worktree remove .worktrees/<name>`) and delete the remote branch (`git push origin --delete <branch>`).
 
-Once a pull request is merged, also update the main checkout (the repository's primary working directory, where `main` is checked out) so that it does not stay behind `origin/main`. This keeps AGENTS.md up to date in the place where agents and contributors actually read it: a stale checkout would serve outdated rules. From that directory, run `git fetch --all --prune` then `git merge --ff-only origin/main`. If the fast-forward fails or the checkout has uncommitted changes, do not force it: report it to the developer.
+Once a pull request is merged, also update the main checkout (the repository's primary working directory, where `rc<N>` is checked out) so that it does not stay behind `origin/rc<N>`. This keeps AGENTS.md up to date in the place where agents and contributors actually read it: a stale checkout would serve outdated rules. From that directory, run `git fetch --all --prune` then `git merge --ff-only origin/rc<N>`. If the fast-forward fails or the checkout has uncommitted changes, do not force it: report it to the developer.
 
 ## Reporting
 
