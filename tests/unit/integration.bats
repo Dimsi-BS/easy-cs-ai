@@ -1123,6 +1123,7 @@ JSON
     ! jq -e 'has("next_steps")' <<<"$output"
     yes_drive apply --json
     jq -e '.next_steps == []' <<<"$output"
+}
 
 # --- the ssh and vm fields of the target are tested by deliver, before the place is read ----------------
 
