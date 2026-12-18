@@ -35,7 +35,7 @@ An integration is a value of the command `integration`, never a command of the r
 
 ```text
 easy-cs-ai integration <name> plan    <config> --target <target-file>
-easy-cs-ai integration <name> apply   <config> --target <target-file> [--yes] [--create-only] [--only <vm>]...
+easy-cs-ai integration <name> apply   <config> --target <target-file> [--yes] [--create-only]
 easy-cs-ai integration <name> status  <config> --target <target-file>
 easy-cs-ai integration <name> destroy <config> --target <target-file> [--yes]
 ```
@@ -50,7 +50,7 @@ All accept `--json` and `--dry-run` like the other commands ([rule](decision-jso
   4. **Mark** each VM with the phase that `deliver` reports successful for it (its `--json`).
   5. Prints the [next steps](spec-multi-vm.md#next-steps) that remain (none when everything succeeded), as `script` does, and, after a failure, says that the same command resumes.
 
-  `--create-only` stops after step 2 (the VMs exist, nothing runs on them); `--only <vm>` restricts every step to the named VMs. `apply` itself decides what is *blocked* ([below](#what-apply-asks-of-deliver)).
+  `--create-only` stops after step 2 (the VMs exist, nothing runs on them); `apply` has no `--only` (removed 2026-12-18: the marks already make a re-run do only what is left, and a subset of a topology leaves it half linked; `deliver --only` stays, on VMs that exist, and is what `apply` itself uses). `apply` itself decides what is *blocked* ([below](#what-apply-asks-of-deliver)).
 - **`status`** lists the VMs of the topology (name, state as the place reports it, address, size), what is missing, and the progress marks. It says what the place knows and **does not look inside a VM** (`easy-cs-ai status` on the VM, or `ssh`, stays the way).
 - **`destroy`** lists the marked VMs, asks, then removes them and the `known_hosts` line of each ([host keys](spec-deliver.md#rules-of-the-connection)): the line of the address and port the place still reports; for a VM it no longer gives one (stopped, lease gone), the command prints the line to remove by hand (a warning, not an error). `status` and `destroy` take **every resource carrying the topology mark** of the target, **including a VM that the configuration no longer names**, listed apart (*not in the configuration*): it is ours by its mark. **What happens to the disks is the integration's decision**, stated in the listing so that the administrator knows what remains: models and accounts live on them. It touches **only marked resources**.
 
@@ -114,7 +114,7 @@ The place keeps, on each VM it made, the marks below: **tags** in CloudStack (`e
 | `phase1` | The identifier of the [generation](spec-multi-vm.md#names) whose phase 1 script ran successfully on the VM |
 | `phase2` | The same for the link script, on a chat-interface VM |
 
-A mark holds no secret. A new generation (the scripts were regenerated) has another identifier, so `apply` runs the new scripts: that is the update path of a topology ([spec: update](spec-update.md)) and it is **strict on purpose**, as the link script already is. `--only` and the marks make a re-run cheap; **removing a mark by hand** makes the command run the phase again, which the scripts allow (they converge). **A resource without the topology mark is not part of the topology.** The configuration is not stored in the place: the file stays with the administrator.
+A mark holds no secret. A new generation (the scripts were regenerated) has another identifier, so `apply` runs the new scripts: that is the update path of a topology ([spec: update](spec-update.md)) and it is **strict on purpose**, as the link script already is. The marks make a re-run cheap; **removing a mark by hand** makes the command run the phase again, which the scripts allow (they converge). **A resource without the topology mark is not part of the topology.** The configuration is not stored in the place: the file stays with the administrator.
 
 ## What an integration provides
 
@@ -130,7 +130,7 @@ A mark holds no secret. A new generation (the scripts were regenerated) has anot
 
 ## Tests
 
-Common to every integration, with a **fake of the place** (a local HTTP server answering from files for CloudStack, stubs of `virsh`, `virt-install`, `qemu-img` and `xorriso` for KVM) and the fake `ssh` and `scp` of [`deliver`](spec-deliver.md#tests): the plan lists exactly what is created and run and nothing that exists; nothing changes before confirmation; a re-run after a failure at each step does only what is missing; a failed step removes nothing and the other VMs go on; a resource without the mark is never touched, nor destroyed; the marks are written from the result of `deliver` and read again; `--only`, `--create-only`; a missing reference or tool is refused before any write; no secret in the requests, the plan, the logs or the marks; `--json` documents; exit codes. **Parity**: the scripts delivered to a VM are byte for byte the ones `script` wrote for it.
+Common to every integration, with a **fake of the place** (a local HTTP server answering from files for CloudStack, stubs of `virsh`, `virt-install`, `qemu-img` and `xorriso` for KVM) and the fake `ssh` and `scp` of [`deliver`](spec-deliver.md#tests): the plan lists exactly what is created and run and nothing that exists; nothing changes before confirmation; a re-run after a failure at each step does only what is missing; a failed step removes nothing and the other VMs go on; a resource without the mark is never touched, nor destroyed; the marks are written from the result of `deliver` and read again; `--create-only`; a missing reference or tool is refused before any write; no secret in the requests, the plan, the logs or the marks; `--json` documents; exit codes. **Parity**: the scripts delivered to a VM are byte for byte the ones `script` wrote for it.
 
 ### The contract as written in the library
 

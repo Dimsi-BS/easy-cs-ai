@@ -47,12 +47,12 @@ The principles of every integration (cloud-agnostic configuration, one way to de
 
 ```text
 easy-cs-ai integration kvm plan    <config> --target <target-file>
-easy-cs-ai integration kvm apply   <config> --target <target-file> [--yes] [--create-only] [--only <vm>]...
+easy-cs-ai integration kvm apply   <config> --target <target-file> [--yes] [--create-only]
 easy-cs-ai integration kvm status  <config> --target <target-file>
 easy-cs-ai integration kvm destroy <config> --target <target-file> [--delete-disks] [--yes]
 ```
 
-The behaviour of the four verbs, the [generation](spec-integration-commands.md#the-generation) (found from the marks, no option), `--json`, `--dry-run`, `--create-only`, `--only`, the exit codes, the target file and the marks is that of [spec: the commands of an integration](spec-integration-commands.md#commands); the delivery is [`deliver`](spec-deliver.md). What KVM adds:
+The behaviour of the four verbs, the [generation](spec-integration-commands.md#the-generation) (found from the marks, no option), `--json`, `--dry-run`, `--create-only`, the exit codes, the target file and the marks is that of [spec: the commands of an integration](spec-integration-commands.md#commands); the delivery is [`deliver`](spec-deliver.md). What KVM adds:
 
 - **`plan`** prints the checks of the hypervisor, the image (cached or to download), and per VM the domain name, vCPU, memory, disk and network. It also **refuses** (exit 4, in `plan` as in `apply`, before anything is created) when the VMs together ask for more memory or disk than the hypervisor has free, naming the figure that does not fit (decided 2026-12-18): no `--force`, a smaller size or a bigger hypervisor is the way out.
 - **`apply`**: its **prepare** step downloads the base image if it is not cached and verifies it ([the image](#the-image)); its **create** step makes, per missing VM and in the order of the configuration, the disk, the seed, the domain, the [marks](#marks), and starts it (**if the creation of a VM fails before its mark is written, `apply` removes what it made for that VM in this run, its volumes and its domain, and nothing made before** (decided 2026-12-18); the exit code is the one of a failed step and the same command resumes; once the mark is written the VM is ours and the re-run takes it as it is); its **deliver** step is the common one, with the addresses libvirt reports ([below](#reaching-the-vms)).
