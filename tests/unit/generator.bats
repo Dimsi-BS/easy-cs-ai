@@ -408,10 +408,10 @@ embedded_config() { slice_of "$1"; }
 
 @test "the deb and the tarball installs refresh the apt lists before installing (a cloud image has none)" {
     valid_config
-    gen cfg.json "${PKG[@]}" --package-format tarball --output out
+    gen cfg.json "${PKG[@]}" --package-format tarball --output-in out
     [ "$status" -eq 0 ]
     grep -q 'then apt_refresh; apt-get install -y -o DPkg::Lock::Timeout=900 jq' "$(inst)"
-    gen cfg.json "${PKG[@]}" --package-format deb --output outa
+    gen cfg.json "${PKG[@]}" --package-format deb --output-in outa
     [ "$status" -eq 0 ]
     grep -q '^apt_refresh() { apt-get update' "$(inst outa)"
     grep -A2 '^    deb)$' "$(inst outa)" | grep -q '^        apt_refresh$'
