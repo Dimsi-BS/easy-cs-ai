@@ -47,7 +47,7 @@ easy-cs-ai integration cloudstack status  <config> --target <target-file>
 easy-cs-ai integration cloudstack destroy <config> --target <target-file> [--expunge] [--delete-data-disks] [--yes]
 ```
 
-Options of CloudStack, on every verb: `--profile <name>` (the [CloudMonkey profile](#credentials)), `--insecure-http` (a lab) and `--timeout <s>` (the ACS jobs, default 30 minutes).
+Options of CloudStack, on every verb: `--profile <name>` (the [CloudMonkey profile](#credentials)), `--insecure-http` (a lab) and `--job-timeout-s <s>` (the ACS jobs, default 1800 seconds; `job_timeout_s` in the target file).
 
 The behaviour of the four verbs, the [generation](spec-integration-commands.md#the-generation) (found from the marks, no option), `--json`, `--dry-run`, `--create-only`, the marks and the exit codes is that of [spec: the commands of an integration](spec-integration-commands.md#commands); the delivery is [`deliver`](spec-deliver.md). What CloudStack adds:
 
@@ -84,7 +84,7 @@ JSON, `schema_version` 1, a human-written file kept next to the configuration. I
 - `keypair`: an existing ACS key pair, given to `deployVirtualMachine` (`keypairs`); it is how the template puts the public key in the VM. `ssh.identity_file` is the matching private key. `ssh.user` is the user the template creates (it varies by template); the plan checks that it has `sudo` without a password.
 - `vms.<name>.address` and `ssh_port` are what the [common file](spec-integration-commands.md#the-target-file) says; in CloudStack the typical case is a public IP in front of an isolated network with a port forwarding. Without `address` the command uses the address of the VM's default NIC as ACS gives it.
 - **No credential in this file**: the [common refusal](spec-integration-commands.md#the-target-file) already covers `apikey` and `secretkey`.
-- The ACS compute offering is the administrator's choice. The command **warns** when it sees that an offering is smaller than the [`resources`](spec-config.md#resources) of that VM in the configuration (the recommended VM of [model fit](spec-model-fit.md)), never blocks on it; sizing in ACS terms (custom offerings, GPU) is the page's job ([not in this version](#not-in-this-version)).
+- The ACS compute offering is the administrator's choice. The command **warns** when it sees that an offering is smaller than the [`resources`](spec-config.md#resources) of that VM in the configuration (the recommended VM of [model fit](spec-model-fit.md)), never blocks on it; the comparison is the [library's](spec-integration-commands.md#commands), the integration only gives the size of the offering through its `_size` hook (an offering with no fixed figure, custom or GPU, gives none and the library says so); sizing in ACS terms (custom offerings, GPU) is the page's job ([not in this version](#not-in-this-version)).
 
 ## Credentials
 
@@ -101,7 +101,7 @@ All from what the [developer guide](https://docs.cloudstack.apache.org/en/4.22.1
 
 - **Request**: `POST <endpoint>` with `command`, `response=json`, `apiKey` and the parameters as a form body (the key never appears in a URL).
 - **Signature**: the parameters (signature excluded) are sorted by name, each value URL-encoded (spaces as `%20`), the whole string lowercased, signed with HMAC-SHA1 under the secret key, base64-encoded, URL-encoded, and sent as `signature`. The guide contradicts itself (values "case-sensitive" yet lowercased in the signed string): the real server is the judge, see [to verify](#to-verify-on-a-real-instance). The implementation is `curl` and `openssl dgst -sha1 -hmac` in bash, with `jq` for the answers, as [the scripting decision](decision-scripting-language.md) asks, and a fake server for the unit tests. The secret key is therefore visible in the process list of the administrator's own machine during a call (an argument of `openssl`): stated as a limit, and the reason why a `cmk` backend is an [open question](#open-questions).
-- **Asynchronous commands** (`deployVirtualMachine`, `destroyVirtualMachine`) return a `jobid`; the command polls `queryAsyncJobResult` (`jobstatus` 0 in progress, 1 done, 2 failed with `jobresultcode` and `jobresult`) every few seconds up to `--timeout` (default 30 minutes), and prints the error as ACS gives it. The guide gives no polling interval or timeout: the values are ours.
+- **Asynchronous commands** (`deployVirtualMachine`, `destroyVirtualMachine`) return a `jobid`; the command polls `queryAsyncJobResult` (`jobstatus` 0 in progress, 1 done, 2 failed with `jobresultcode` and `jobresult`) every few seconds up to `--job-timeout-s` (default 1800 seconds), and prints the error as ACS gives it. The guide gives no polling interval or timeout: the values are ours.
 - **Throttling**: ACS can limit the calls (`api.throttling.*`, off by default, not shared between management servers). A refused call is retried with a growing delay, three times, then exit 5.
 - **Pagination**: every `list*` call is read whole (`page`, `pagesize`).
 - **Errors**: HTTP 401 (bad signature, missing key, missing right) is exit 5 with the message of ACS; any other error text is printed as given.
