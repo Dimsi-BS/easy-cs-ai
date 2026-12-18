@@ -717,7 +717,7 @@ state() { jq -r --arg v "$1" --arg p "$2" '.vms[$v].phases[$p].state' <<<"$outpu
 @test "a VM that does not answer: exit 4 naming the VM, its address and the port to open, after the timeout; the others go on" {
     prepare
     touch "$FAKE/down/10.0.0.13"
-    deliver --phase 1 --timeout 1 --json
+    deliver --phase 1 --timeout-s 1 --json
     [ "$status" -eq 4 ]
     [ "$(state db 1)" = failed ]
     [ "$(jq -r '.vms.db.phases["1"].error' <<<"$output")" = unreachable ]
@@ -729,7 +729,7 @@ state() { jq -r --arg v "$1" --arg p "$2" '.vms[$v].phases[$p].state' <<<"$outpu
     prepare
     touch "$FAKE/down/10.0.0.13"
     ( sleep 1; rm -f "$FAKE/down/10.0.0.13" ) &
-    deliver --phase 1 --only db --timeout 20
+    deliver --phase 1 --only db --timeout-s 20
     [ "$status" -eq 0 ]
     [ "$(grep -c '^ssh 10.0.0.13' "$CALLS")" -ge 2 ]
 }
@@ -810,7 +810,7 @@ systemd_runs() { grep -c '^systemd-run ' "$CALLS" || true; }
 @test "a connection that cannot be re-established: failed unreachable (exit 4), the install goes on there, the next deliver reports its result without running it again" {
     prepare
     export FAKE_DROP_AFTER=10 FAKE_DROP_ADDR=10.0.0.11 FAKE_DROP_DOWN=1 STUB_SLEEP_engine=1
-    deliver --json --timeout 1
+    deliver --json --timeout-s 1
     [ "$status" -eq 4 ]
     [ "$(state engine 1)" = failed ]
     [ "$(jq -r '.vms.engine.phases["1"].error' <<<"$output")" = unreachable ]
@@ -1075,3 +1075,13 @@ JSON
     [ "$(stat -c %a "$dir/logs/1-gpu.log")" = 600 ]
 }
 
+
+@test "--timeout was renamed --timeout-s (exit 2), and --timeout-s needs a number of seconds" {
+    prepare
+    deliver --phase 1 --timeout 5
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"renamed --timeout-s"* ]]
+    deliver --phase 1 --timeout-s soon
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"--timeout-s needs a number of seconds"* ]]
+}

@@ -30,7 +30,11 @@
 #   <int>_destroy <id> <vm>            Remove the VM; non-zero on failure.
 # Optional:
 #   <int>_secret_keys                  Extra key names refused in the target (one per line).
-#   <int>_notes <target-file>          Lines for the plan: what the administrator must do, warnings.
+#   <int>_notes <target-file>          Lines for the plan: what the administrator must do (not a size).
+#   <int>_size <vm> <entry-json>       Print, as JSON, the size the place will give the VM:
+#                                      {"vcpus", "memory_mb", "disk_gb"}, a field left out when unknown
+#                                      (a custom offering, a disk taken from the template). The library
+#                                      compares it with the `resources` of the configuration (warnings).
 #   <int>_destroy_note                 One line: what happens to the disks.
 #   <int>_parse_option <args...>       Own option: set INT_CONSUMED to the number of arguments used
 #                                      (0 when it is not its own).
@@ -43,7 +47,8 @@
 #   { command, topology, name_prefix, generation: {id, directory, action: "new"|"resume"} | null, checks: [{ok, text}],
 #     vms: [{ name, full_name, state, address, marks: {..},
 #             steps: {create, phase1, phase2}, causes: {<step>: text}, failures: [..] }],
-#     not_in_configuration: [..], warnings: [..], exit_code }
+#     not_in_configuration: [..], warnings: [{kind, text, vm?, field?, have?, wanted?}],
+#     next_steps (apply only): [{id, vm_ref, script, link, text}], exit_code }
 # steps are "done", "to do", "blocked" or "failed"; phase2 is null for a VM with no link script.
 
 if [[ -z "${EASY_CS_AI_COMMON_LOADED:-}" ]]; then
@@ -75,6 +80,7 @@ INT_PREFIX="" INT_TOPOLOGY="" INT_VM_NAMES=() INT_LINKS='[]'
 INT_GEN_ID="" INT_GEN_DIR="" INT_GEN_NEW=0 INT_GEN_WHY="" INT_VERSION=""
 INT_VMS='[]' INT_CHECKS='[]' INT_WARNINGS='[]' INT_NOT_IN_CONFIG='[]'
 INT_CODE=0
+INT_NEXT_STEPS=""
 INT_DELIVER_JSON="" INT_DELIVER_RC=0 INT_DELIVER_MESSAGE=""
 INT_IDENTITY=""
 
@@ -99,7 +105,13 @@ _int_say() { ((INT_JSON)) || printf '%s\n' "$*"; }
 
 _int_warn() {
     log_warn "$1"
-    INT_WARNINGS="$(jq -c --arg w "$1" '. + [$w]' <<<"$INT_WARNINGS")"
+    INT_WARNINGS="$(jq -c --arg w "$1" '. + [{kind: "warning", text: $w}]' <<<"$INT_WARNINGS")"
+}
+
+# _int_size_warn <kind> <vm> <field> <have|null> <wanted|null> <text>: a warning about a size, an object a
+# program can read (not logged: the plan prints it, see _int_render_sizes).
+_int_size_warn() {
+    INT_WARNINGS="$(jq -c --arg k "$1" --arg v "$2" --arg f "$3" --argjson h "$4" --argjson w "$5" --arg t "$6" '. + [{kind: $k, text: $t, vm: $v, field: $f, have: $h, wanted: $w}]' <<<"$INT_WARNINGS")"
 }
 
 # _int_worse <a> <b>: the more serious of two exit codes (5 place unreachable, 2 invalid, 4
@@ -138,7 +150,8 @@ Usage: $INT_NAME <plan|apply|status|destroy> <config> --target <target-file> [op
   --target <file>        the target file (the place: names, SSH), required
   --yes                  apply, destroy: do not ask for confirmation
   --create-only          apply: create and mark the VMs, run nothing on them
-  --timeout <s>          wait for an address and for SSH (default 300)
+  --timeout-s <s>        seconds to wait for each of two steps: the address of a new VM, then its SSH
+                         (default 300, ssh.wait_s of the target; a new VM may wait up to twice)
   --dry-run --json --verbose --help
 EOF
 }
@@ -159,12 +172,15 @@ _int_parse_args() {
         --generation)
             _int_fail "$EXIT_USAGE" "--generation is not an option of $INT_VERB: it finds its generation from the marks (the scripts of a reviewed generation are run with: easy-cs-ai deliver <config> --hosts <file> --generation <folder>)"
             ;;
-        --target | --timeout)
+        --timeout)
+            _int_fail "$EXIT_USAGE" "--timeout was renamed --timeout-s (the unit is in the name)"
+            ;;
+        --target | --timeout-s)
             [[ $# -gt 0 ]] || _int_fail "$EXIT_USAGE" "$arg needs a value"
             case "$arg" in
             --target) INT_TARGET="$1" ;;
-            --timeout)
-                [[ "$1" =~ ^[0-9]+$ ]] || _int_fail "$EXIT_USAGE" "--timeout needs a number of seconds"
+            --timeout-s)
+                [[ "$1" =~ ^[0-9]+$ ]] || _int_fail "$EXIT_USAGE" "--timeout-s needs a number of seconds"
                 INT_TIMEOUT="$1" INT_TIMEOUT_GIVEN=1
                 ;;
             esac
@@ -274,7 +290,7 @@ _int_load_target() {
         _int_port_ok "$(jq -c '.ssh.port' <<<"$INT_TARGET_JSON")" || _int_fail "$EXIT_USAGE" "$INT_TARGET: ssh.port must be a port number"
     fi
 
-    # ssh.wait_s: how long to wait for an address and for SSH; --timeout wins
+    # ssh.wait_s: how long to wait for each of the two steps (the address, then SSH); --timeout-s wins
     if jq -e '.ssh | has("wait_s")' >/dev/null <<<"$INT_TARGET_JSON"; then
         local wait_s
         wait_s="$(jq -r '.ssh.wait_s | if type == "number" and . >= 0 and . == floor then tostring else "bad" end' <<<"$INT_TARGET_JSON")"
@@ -348,6 +364,51 @@ _int_entry() {
     jq -c --arg v "$1" --argjson r "$(_int_vm_resources "$1")" '(.vm_defaults // {}) + $r + ((.vms // {})[$v] // {})' <<<"$INT_TARGET_JSON"
 }
 
+# --- The size: the library compares ----------------------------------------------------------
+
+# _int_check_sizes: compare, for each VM, the size the place will give (hook <int>_size) with the
+# `resources` of the configuration (docs/spec-integration-commands.md#commands). A field is compared only
+# when both give it; strictly smaller warns; an unknown figure says so; gpu_memory_gb is never compared.
+# Warnings only: no exit code, nothing blocks.
+_int_check_sizes() {
+    local vm res have field wanted got
+    for vm in "${INT_VM_NAMES[@]}"; do
+        res="$(_int_vm_resources "$vm")"
+        [[ "$res" != '{}' ]] || continue
+        if ! _int_fn size; then
+            _int_size_warn size_not_checked "$vm" "" null null "size of $vm not checked: the integration $INT_NAME does not say what size the place gives"
+            continue
+        fi
+        have="$(_int_call size "$vm" "$(_int_entry "$vm")" 2>/dev/null)" || have=""
+        if ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$have"; then
+            _int_size_warn size_not_checked "$vm" "" null null "size of $vm not checked: the integration $INT_NAME could not tell the size the place gives"
+            continue
+        fi
+        for field in vcpus memory_mb disk_gb; do
+            wanted="$(jq -c --arg f "$field" '.[$f] // empty | select(type == "number")' <<<"$res")"
+            [[ -n "$wanted" ]] || continue
+            got="$(jq -c --arg f "$field" '.[$f] // empty | select(type == "number")' <<<"$have")"
+            if [[ -z "$got" ]]; then
+                _int_size_warn size_unknown "$vm" "$field" null "$wanted" "size of $vm not checked: $field unknown"
+            elif jq -e -n --argjson h "$got" --argjson w "$wanted" '$h < $w' >/dev/null; then
+                _int_size_warn size_smaller "$vm" "$field" "$got" "$wanted" "$vm: $field is $got, smaller than the $wanted of the configuration (resources, the recommended size)"
+            fi
+        done
+        wanted="$(jq -c '.gpu_memory_gb // empty' <<<"$res")"
+        if [[ -n "$wanted" ]]; then
+            _int_size_warn gpu_memory_not_checked "$vm" gpu_memory_gb null "$wanted" "$vm: gpu_memory_gb ($wanted) is not compared: the administrator checks the GPU memory"
+        fi
+    done
+}
+
+# _int_render_sizes: the warnings about a size, in the text of plan and of apply (before its confirmation)
+_int_render_sizes() {
+    local row
+    while IFS= read -r row; do
+        [[ -z "$row" ]] || _int_say "Warning: $row"
+    done < <(jq -r '.[] | select(.kind | startswith("size_") or . == "gpu_memory_not_checked") | .text' <<<"$INT_WARNINGS")
+}
+
 # --- Outside world, isolated ---------------------------------------------------------------
 
 # _int_generate <parent>: what `easy-cs-ai script <config> --output-in <parent>` does; prints the folder
@@ -359,6 +420,9 @@ _int_generate() {
         _int_fail "$rc" "script could not write the scripts of $INT_CONFIG (exit $rc)"
     fi
     dir="$(jq -r '.directory // empty' <<<"$out" 2>/dev/null)"
+    # the steps of the configuration, kept for the end of apply (the same for every generation of it); this
+    # function runs in a subshell, so a file, not a variable
+    jq -c '.next_steps // []' <<<"$out" >"$INT_TMP/next-steps.json" 2>/dev/null || true
     [[ -n "$dir" && -d "$dir" ]] || _int_fail "$EXIT_ERROR" "script did not report the folder of the generation"
     (cd "$dir" && pwd)
 }
@@ -389,7 +453,7 @@ _int_validate_hosts() {
 _int_deliver() {
     local phase="$1" hosts="$2" vm
     shift 2
-    local args=(deliver "$INT_CONFIG" --hosts "$hosts" --generation "$INT_GEN_DIR" --phase "$phase" --timeout "$INT_TIMEOUT" --yes --json)
+    local args=(deliver "$INT_CONFIG" --hosts "$hosts" --generation "$INT_GEN_DIR" --phase "$phase" --timeout-s "$INT_TIMEOUT" --yes --json)
     for vm in "$@"; do args+=(--only "$vm"); done
     INT_DELIVER_RC=0
     INT_DELIVER_JSON="$("$(_int_bin)" "${args[@]}" 2>>"${INT_TMP:-/dev/null}/deliver.err")" || INT_DELIVER_RC=$?
@@ -657,13 +721,13 @@ _int_render() {
 _int_json_doc() {
     jq -nc --arg cmd "$INT_VERB" --arg topo "$INT_TOPOLOGY" --arg prefix "$INT_PREFIX" --arg gid "$INT_GEN_ID" --arg gdir "$INT_GEN_DIR" --argjson new "$INT_GEN_NEW" \
         --argjson checks "$INT_CHECKS" --argjson vms "$INT_VMS" --argjson nic "$INT_NOT_IN_CONFIG" \
-        --argjson warnings "$INT_WARNINGS" --argjson code "$INT_CODE" '{
+        --argjson warnings "$INT_WARNINGS" --argjson code "$INT_CODE" --argjson ns "${INT_NEXT_STEPS:-null}" '{
         command: $cmd, topology: $topo, name_prefix: $prefix,
         generation: (if $gid == "" then null else {id: $gid, directory: $gdir, action: (if $new == 1 then "new" else "resume" end)} end),
         checks: $checks,
         vms: [$vms[] | {name, full_name, state, address, marks, steps, causes, failures}],
         not_in_configuration: [$nic[] | {name, state, marks}],
-        warnings: $warnings, exit_code: $code}'
+        warnings: $warnings, exit_code: $code} + (if $ns == null then {} else {next_steps: $ns} end)'
 }
 
 _int_finish() {
@@ -714,6 +778,7 @@ _int_prepare_plan() {
     _int_read_place
     _int_prepare_generation
     _int_compute_steps
+    _int_check_sizes
     _int_validate_hosts_early
 }
 
@@ -765,6 +830,7 @@ _int_build_hosts() {
 cmd_plan() {
     _int_prepare_plan
     _int_render
+    _int_render_sizes
     _int_finish
 }
 
@@ -832,9 +898,9 @@ _int_run_phase() {
         }
         [[ "$(_int_vm_get "$vm" .steps.phase"$phase")" == "to do" ]] || continue
         if [[ -z "$(_int_vm_get "$vm" .address)" ]]; then
-            log_info "waiting for the address of $vm"
+            log_info "waiting for the address of $vm (up to ${INT_TIMEOUT}s, --timeout-s)"
             if ! _int_wait_address "$vm"; then
-                _int_block "$vm" "phase$phase" "no address after ${INT_TIMEOUT}s: the place reports none and the target gives none"
+                _int_block "$vm" "phase$phase" "no address: the wait for the address ended after ${INT_TIMEOUT}s (--timeout-s, ssh.wait_s), the place reports none and the target gives none"
                 _int_raise "$EXIT_PRECONDITION"
                 continue
             fi
@@ -920,8 +986,10 @@ cmd_apply() {
     INT_LOCK=1
     _int_prepare_plan
     _int_render
+    _int_render_sizes
     if ! _int_to_do; then
         log_info "nothing to do"
+        INT_NEXT_STEPS="$(_int_remaining_steps)"
         _int_finish
     fi
     if ! _int_confirm "Apply this plan?"; then
@@ -938,12 +1006,48 @@ cmd_apply() {
     _int_finish
 }
 
+# --- The next steps ------------------------------------------------------------------------
+
+# _int_remaining_steps: the `next_steps` of the generation (those of `script --json`, objects) that are
+# not done, from the marks (docs/spec-multi-vm.md#next-steps): `run-install` when the phase 1 of some VM is
+# not done; `copy-link-file`, `run-link` and `allow-network` until the phase 2 of the chat-interface VM of
+# their link is done (allow-network could not have succeeded with the port closed). Prints a JSON array.
+_int_remaining_steps() {
+    local steps='[]'
+    [[ ! -f "$INT_TMP/next-steps.json" ]] || steps="$(cat "$INT_TMP/next-steps.json")"
+    jq -c --argjson vms "$INT_VMS" '
+        def p2done($vm): any($vms[]; .name == $vm and .steps.phase2 == "done");
+        [.[] | select(
+            if .id == "run-install" then any($vms[]; .steps.phase1 != "done")
+            elif .id == "run-link" then (p2done(.vm_ref) | not)
+            elif .link != null then (p2done(.link.to) | not)
+            else true end)]' <<<"$steps" 2>/dev/null || printf '[]'
+}
+
+# _int_render_next_steps <steps-json>: the title and the numbering are renumbered over what remains
+_int_render_next_steps() {
+    local n i line first
+    n="$(jq 'length' <<<"$1")"
+    ((n > 0)) || return 0
+    _int_say ""
+    _int_say "What is left to do:"
+    for ((i = 0; i < n; i++)); do
+        first=1
+        while IFS= read -r line; do
+            if ((first)); then _int_say "  $((i + 1)). $line"; first=0; else _int_say "     $line"; fi
+        done < <(jq -r --argjson i "$i" '.[$i].text' <<<"$1")
+    done
+}
+
 _int_after_apply() {
-    local failed
+    local failed rest
+    rest="$(_int_remaining_steps)"
+    INT_NEXT_STEPS="$rest"
     _int_say ""
     _int_render
     failed="$(jq -r '[.[] | select(.steps.create == "failed" or .steps.phase1 == "failed" or .steps.phase2 == "failed"
         or .steps.phase1 == "blocked" or .steps.phase2 == "blocked")] | length' <<<"$INT_VMS")"
+    _int_render_next_steps "$rest"
     if ((INT_CODE != 0 || failed > 0)); then
         log_error "not everything succeeded; resume with: $INT_NAME apply $INT_CONFIG --target $INT_TARGET (from $PWD, the folder of the generation $INT_GEN_ID)"
         ((INT_CODE != 0)) || INT_CODE=1

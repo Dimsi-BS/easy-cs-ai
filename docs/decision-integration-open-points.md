@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** the three points **accepted** (developer, 2026-12-18) and written in the specs. Nothing here is implemented: the implementation is a line of [TODO.md](../TODO.md).
+**Status:** the three points **accepted** (developer, 2026-12-18) and written in the specs. **Implemented in the library** (`vm_script/lib/integration.sh`: the size comparison and the optional hook `_size`, the `warnings` objects, `--timeout-s`, the `next_steps` of `apply`) **and in `deliver`** (`--timeout-s`), unit-tested with the fake integration. **Left**: the hook `_size` of `kvm` and `cloudstack`, and `--job-timeout-s` / `job_timeout_s` of `cloudstack`, which are not written ([TODO.md](../TODO.md)).
 
 ## Context
 

@@ -54,7 +54,7 @@ The run is **started and followed separately**, which is what makes it survive a
 4. clean   remove the unit and <dir> once the result is read
 ```
 
-The connection holds **nothing but the reading**: if it drops, `deliver` reconnects (the same wait and `--timeout` as at the start, [what it does](spec-deliver.md#what-it-does)) and goes on from the byte it had reached; if it cannot, the phase is `failed unreachable` and the install **goes on on the VM**.
+The connection holds **nothing but the reading**: if it drops, `deliver` reconnects (the same wait and `--timeout-s` as at the start, [what it does](spec-deliver.md#what-it-does)) and goes on from the byte it had reached; if it cannot, the phase is `failed unreachable` and the install **goes on on the VM**.
 
 - **Names.** One unit and one folder per phase and VM, **fixed** (`easy-cs-ai-phase<N>` and `/tmp/easy-cs-ai-deliver/phase<N>`, 0700 root, instead of the `mktemp` of today): that is what lets a later `deliver` find the run. The folder holds the script, its copied files (the link files of phase 2, 0600), `run.log`, `rc` and the sha-256 of the script.
 - **Exit code.** The script's own, read from `rc` (written by the wrapper, which also covers a script killed: `128+n`), with `ExecMainStatus` as the second source and `Result` (`oom-kill`, `timeout`, `signal`) in the message. Mapping to `deliver`'s codes unchanged: 0 done; the script's code `failed script` (exit 1 of the command). **New**: a connection that cannot be re-established is `failed unreachable` (exit 4), no longer a 255 taken for the script's code.
