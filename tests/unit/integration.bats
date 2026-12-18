@@ -15,7 +15,7 @@ setup() {
     export EASY_CS_AI_KNOWN_HOSTS="$BATS_TEST_TMPDIR/known_hosts"
     export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
     export EASY_CS_AI_WAIT_INTERVAL=0 EASY_CS_AI_CHARSET=ascii
-    unset STUB_UNREACHABLE_P1 STUB_UNREACHABLE_P2 STUB_GEN STUB_VALIDATE_RC STUB_HOSTS_RC STUB_FAIL_P1 STUB_FAIL_P2 STUB_BLOCK_P1 STUB_BLOCK_P2 STUB_DELIVER_RAW STUB_DELIVER_RC
+    unset STUB_UNREACHABLE_P1 STUB_UNREACHABLE_P2 STUB_GEN STUB_SCRIPT_RC STUB_HOSTS_RC DRIVER_SCRIPT_ARGS STUB_FAIL_P1 STUB_FAIL_P2 STUB_BLOCK_P1 STUB_BLOCK_P2 STUB_DELIVER_RAW STUB_DELIVER_RC
     unset FAKE_CHECK_FAIL FAKE_FAIL_CREATE FAKE_FAIL_MARK FAKE_NO_ADDRESS FAKE_FAIL_DESTROY EASY_CS_AI_BIN
     mkdir -p "$BATS_TEST_TMPDIR/bin" "$FAKE_PLACE/vms" "$BATS_TEST_TMPDIR/work"
     cp "$T/easy-cs-ai" "$BATS_TEST_TMPDIR/bin/easy-cs-ai"
@@ -554,9 +554,56 @@ fake_gen() {
     [ -z "$(mark engine phase1)" ]
     [ -n "$(mark web phase1)" ]
     [[ "$output" == *"no address"* ]]
-    # left out of the hosts document and of --only
-    [ "$(jq -r '.vms | has("engine")' "$STUB_LOG.hosts.1")" = false ]
+    # left out of --only, but in the hosts document with a placeholder: deliver wants every VM of the
+    # configuration in it (it exits 2 for the VM that is missing, and delivers nothing)
+    [ "$(jq -r '.vms.engine.address' "$STUB_LOG.hosts.1")" = 192.0.2.1 ]
     ! grep -q -- '--only engine' "$STUB_LOG"
+}
+
+@test "a phase 2 alone (the phase 1 done by an earlier run) puts the address of the engine VM in the hosts document" {
+    yes_drive apply --create-only
+    for v in engine web; do printf 'phase1=%s\n' "$(gdir | xargs basename)" >>"$FAKE_PLACE/vms/ecsai-chat-prod-$v/marks"; done
+    : >"$STUB_LOG"
+    yes_drive apply
+    [ "$status" -eq 0 ]
+    [ "$(stub_calls 'deliver .*--phase 1')" -eq 0 ]
+    [ "$(jq -r .vms.engine.address "$STUB_LOG.hosts.2")" = "$(cat "$FAKE_PLACE/vms/ecsai-chat-prod-engine/address")" ]
+    [ -n "$(mark web phase2)" ]
+}
+
+@test "a phase 2 whose engine VM has no address any more is blocked, not sent to deliver with a placeholder to wait on" {
+    yes_drive apply --create-only
+    for v in engine web; do printf 'phase1=%s\n' "$(gdir | xargs basename)" >>"$FAKE_PLACE/vms/ecsai-chat-prod-$v/marks"; done
+    : >"$STUB_LOG"
+    FAKE_NO_ADDRESS=engine yes_drive apply
+    [ "$status" -eq 4 ]
+    [ "$(stub_calls 'deliver .*--phase')" -eq 0 ]
+    [ -z "$(mark web phase2)" ]
+    [[ "$stderr$output" == *"has no address"* ]]
+}
+
+@test "the configuration is validated by script and deliver: the library never runs config validate, and the errors of script are shown" {
+    STUB_SCRIPT_RC=2 drive plan
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"unknown engine"* ]]
+    yes_drive apply
+    [ "$status" -eq 0 ]
+    ! grep -q '^config' "$STUB_LOG"
+}
+
+@test "what deliver refuses of the hosts document is shown: its message and its problems, exit 2, nothing created" {
+    write_target '.vms.web.ssh_port = "2222"'
+    yes_drive apply
+    [ "$status" -eq 2 ]
+    [ "$(writes)" -eq 0 ]
+    [[ "$stderr" == *"vms.web.ssh_port must be a port number"* ]]
+    [[ "$stderr" == *"the hosts document is not valid"* ]]
+}
+
+@test "a refusal of deliver at the run is the cause of the phase of each VM, not a mere 'nothing reported'" {
+    STUB_DELIVER_RAW='{"schema_version":1,"command":"deliver","ok":false,"exit":2,"message":"the hosts document is not valid (see above)"}' STUB_DELIVER_RC=2 yes_drive apply --json
+    [ "$status" -eq 2 ]
+    jq -e '.vms[0].causes.phase1 | contains("the hosts document is not valid")' <<<"$output"
 }
 
 @test "the exit code is that of the most serious problem: a creation that fails (1) and a VM with no address (4) give 4" {
@@ -855,3 +902,84 @@ release_lock() { kill "${HOLDER:-0}" 2>/dev/null || true; }
 }
 
 skip_without_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
+
+# --- against the real script and deliver (no VM, nothing connects: --dry-run) ----------------------------
+
+# the real command, a real configuration (ollama, nginx, librechat: the stubs of the other tests would not pass
+# `config validate`) and the real scripts of the package, with a made-up checksum (nothing is downloaded)
+real_setup() {
+    local root="${BATS_TEST_DIRNAME}/../.."
+    export EASY_CS_AI_BIN="$root/package/bin/easy-cs-ai" EASY_CS_AI_HOME="$root/install_scripts"
+    export EASY_CS_AI_GENERATION_TIME=20261211-101010
+    export DRIVER_SCRIPT_ARGS="--package-sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    cat >"$CFG" <<'JSON'
+{"schema_version":2,"vms":[
+ {"name":"engine","components":[{"component":"proxy/nginx"},{"component":"engine/ollama","name":"ollama","models":[{"model":"m1","name":"m1","force":true}]}]},
+ {"name":"web","components":[{"component":"proxy/nginx"},{"component":"chat-interface/librechat","name":"chat"}]}],
+ "links":[{"model":{"vm_ref":"engine","component_ref":"ollama","model_ref":"m1"},"chat_interface":{"vm_ref":"web","component_ref":"chat"}}]}
+JSON
+}
+
+@test "real script and deliver: plan writes the scripts, the hosts document with placeholders passes the validator of deliver (dry run)" {
+    real_setup
+    drive plan --json
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.generation.id' <<<"$output")" = easy-cs-ai-20261211-101010 ]
+    [ "$(writes)" -eq 0 ]
+}
+
+@test "real deliver: a fingerprint that is not SHA256:<43 characters> is refused by the target test and by deliver alike" {
+    real_setup
+    write_target '.vms.web.host_key_fingerprint = "SHA256:short"'
+    drive plan
+    [ "$status" -eq 2 ]
+    write_target '.vms.web.host_key_fingerprint = "SHA256:Zk3mQ0o1l5q8n2X7r9tVbYd4cHjUeWfA6sLpGxN1iR0"'
+    drive plan
+    [ "$status" -eq 0 ]
+    # the validator of deliver, on its own and with no generation: what the target test could be replaced by
+    jq -n --arg id "$BATS_TEST_TMPDIR/id_key" '{schema_version:1, ssh:{user:"ubuntu", identity_file:$id}, vms:{engine:{address:"192.0.2.1"}, web:{address:"192.0.2.1", host_key_fingerprint:"SHA256:short"}}}' >"$BATS_TEST_TMPDIR/hosts.json"
+    run --separate-stderr "$EASY_CS_AI_BIN" deliver "$CFG" --hosts "$BATS_TEST_TMPDIR/hosts.json" --dry-run --json
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"vms.web.host_key_fingerprint must be SHA256:"* ]]
+    jq '.vms.web.host_key_fingerprint = "SHA256:Zk3mQ0o1l5q8n2X7r9tVbYd4cHjUeWfA6sLpGxN1iR0"' "$BATS_TEST_TMPDIR/hosts.json" >"$BATS_TEST_TMPDIR/hosts2.json"
+    run --separate-stderr "$EASY_CS_AI_BIN" deliver "$CFG" --hosts "$BATS_TEST_TMPDIR/hosts2.json" --dry-run --json
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.vms.web.phases["1"].state, .vms.engine.phases["2"].state, .vms.engine.phases["2"].reason' <<<"$output" | tr '\n' ' ')" = "planned skipped no phase 2 for this VM " ]
+}
+
+@test "real deliver: a port as a string passes the test of the target and is refused by deliver, with its message" {
+    real_setup
+    write_target '.vms.web.ssh_port = "2222"'
+    drive plan
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"vms.web.ssh_port must be a port number"* ]]
+}
+
+@test "real script: an invalid configuration is refused by script (exit 2) before anything is created, its errors shown" {
+    real_setup
+    printf '%s' '{"schema_version":2,"vms":[{"name":"engine","components":[{"component":"engine/nope"}]},{"name":"web","components":[]}]}' >"$CFG"
+    yes_drive apply
+    [ "$status" -eq 2 ]
+    [ "$(writes)" -eq 0 ]
+    [[ "$stderr" == *"unknown engine"* ]]
+}
+
+@test "the result of a VM is read from the document of the real deliver: planned, skipped with its reason, done, blocked, failed" {
+    run bash -c '
+        source "'"$BATS_TEST_DIRNAME"'/../../install_scripts/lib/common.sh"
+        source "'"$BATS_TEST_DIRNAME"'/../../vm_script/lib/integration.sh"
+        INT_DELIVER_JSON='"'"'{"vms":{
+          "a":{"phases":{"1":{"state":"planned"},"2":{"state":"skipped","reason":"no phase 2 for this VM"}}},
+          "b":{"phases":{"1":{"state":"done","exit_code":0,"log":"l"},"2":{"state":"blocked","error":"blocked","exit_code":4,"waits_for":"the phase 1 of a"}}},
+          "c":{"phases":{"1":{"state":"failed","error":"script","exit_code":7,"log":"l"},"2":{"state":"failed","error":"unreachable","exit_code":4,"message":"no answer"}}},
+          "d":{"phases":{"1":{"state":"failed","error":"transfer","exit_code":5,"message":"scp failed"}}}}}'"'"'
+        for q in "a 1" "a 2" "b 1" "b 2" "c 1" "c 2" "d 1" "e 1"; do printf "%s=%s|\n" "$q" "$(_int_deliver_result $q)"; done'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"a 1=planned"$'\t'"0"$'\t'"-"$'\t'"|"* ]]
+    [[ "$output" == *"a 2=skipped"$'\t'"0"$'\t'"-"$'\t'"no phase 2 for this VM|"* ]]
+    [[ "$output" == *"b 2=blocked"$'\t'"4"$'\t'"blocked"$'\t'"the phase 1 of a|"* ]]
+    [[ "$output" == *"c 1=failed"$'\t'"7"$'\t'"script"$'\t'"|"* ]]
+    [[ "$output" == *"c 2=failed"$'\t'"4"$'\t'"unreachable"$'\t'"no answer|"* ]]
+    [[ "$output" == *"d 1=failed"$'\t'"5"$'\t'"transfer"$'\t'"scp failed|"* ]]
+    [[ "$output" == *"e 1=|"* ]]
+}
