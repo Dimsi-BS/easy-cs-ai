@@ -26,7 +26,7 @@ The command is `easy-cs-ai`, and `ecsai` (**e**asy-**cs**-**ai**) is installed n
 
 ## 2. Install the default stack and a first model
 
-llmfit, nginx, Ollama, LibreChat, then `llama3.2:3b` (about 2 GB to download):
+llmfit, nginx, Ollama, LibreChat, then `qwen2.5:1.5b-instruct-q8_0` (about 1.6 GB to download):
 
 ```bash
 sudo easy-cs-ai install --defaults
@@ -36,11 +36,11 @@ easy-cs-ai status
 ## 3. Use it
 
 - Chat: open `https://<hostname>:8443` (the site is on port 8443 and the certificate is self-signed, so the browser warns once). **Registration is open: the first account becomes the administrator.** Close it afterwards by running the install of the chat interface again with registration off: `sudo easy-cs-ai install chat-interface librechat --keep-options --allow-registration false` (`install` can be run again at any time, and `--keep-options` keeps the other options you set).
-- API: the models are served under `https://<hostname>/ollama-llama3.2-3b/v1` with the key of the proxy, which is created at install:
+- API: the models are served under `https://<hostname>/ollama-qwen2.5-1.5b-instruct-q8-0/v1` with the key of the proxy, which is created at install:
 
 ```bash
 KEY="$(sudo easy-cs-ai component proxy nginx show-key)"
-curl -k -H "Authorization: Bearer $KEY" "https://$(hostname)/ollama-llama3.2-3b/v1/models"
+curl -k -H "Authorization: Bearer $KEY" "https://$(hostname)/ollama-qwen2.5-1.5b-instruct-q8-0/v1/models"
 ```
 
 - Another model: `sudo easy-cs-ai add <model>` (llmfit checks that it fits the machine, then the model is served and offered in the chat). `sudo easy-cs-ai remove <model>` takes it away.

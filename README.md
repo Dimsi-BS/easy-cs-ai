@@ -24,17 +24,17 @@ curl -fsSLO "https://github.com/Dimsi-BS/easy-cs-ai/releases/download/v$VERSION/
 sha256sum -c "easy-cs-ai_${VERSION}_all.deb.sha256"
 sudo apt install "./easy-cs-ai_${VERSION}_all.deb"
 
-sudo easy-cs-ai install --defaults   # llmfit, nginx, Ollama, LibreChat, then llama3.2:3b (about 2 GB)
+sudo easy-cs-ai install --defaults   # llmfit, nginx, Ollama, LibreChat, then qwen2.5:1.5b-instruct-q8_0 (about 1.6 GB)
 easy-cs-ai status
 ```
 
 Open `https://<hostname>:8443` (the certificate is self-signed, so the browser warns once). **Registration is open: the first account becomes the administrator.** Close it afterwards by running the install of the chat interface again with registration off: `sudo easy-cs-ai install chat-interface librechat --keep-options --allow-registration false` (`install` can be run again at any time, and `--keep-options` keeps the other options you set).
 
-The API is under `https://<hostname>/ollama-llama3.2-3b/v1`, with the key of the proxy:
+The API is under `https://<hostname>/ollama-qwen2.5-1.5b-instruct-q8-0/v1`, with the key of the proxy:
 
 ```bash
 KEY="$(sudo easy-cs-ai component proxy nginx show-key)"
-curl -k -H "Authorization: Bearer $KEY" "https://$(hostname)/ollama-llama3.2-3b/v1/models"
+curl -k -H "Authorization: Bearer $KEY" "https://$(hostname)/ollama-qwen2.5-1.5b-instruct-q8-0/v1/models"
 ```
 
 `sudo easy-cs-ai add <model>` serves another model, `sudo easy-cs-ai remove <model>` takes it away, and `sudo easy-cs-ai uninstall --all` removes everything (add `--purge` to delete the data too). The `.rpm` and the `.tar.gz` are published next to the `.deb`, and `ecsai` is installed as a short name for `easy-cs-ai`.
