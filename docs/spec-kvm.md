@@ -96,19 +96,19 @@ The same tools as `vm.sh`, so that what runs in the tests is what runs for the a
 | --- | --- | --- |
 | Check | `virsh` (`list`, `net-info`, `pool-info`, `nodeinfo`, `pool-dumpxml`), the presence of `/dev/kvm` | Network and pool exist and are active, KVM is usable, free memory and disk of the pool |
 | Find existing | `virsh dominfo`, `virsh metadata` | A domain of the name that has no topology mark is exit 2 |
-| Disk | `qemu-img create -b <image> -F qcow2` or a resized copy, `virsh vol-create-as`, `vol-upload` | In the pool, named `<domain>.qcow2`; the cached base image is never modified |
+| Disk | A resized copy of the cached image made with `qemu-img` (`resize`), then `virsh vol-create-as` and `vol-upload` | In the pool, named `<domain>.qcow2`; the cached base image is never modified. **A full copy, not a backing file**: libvirt deletes a volume that other disks depend on without a word, so a base volume in the pool would break them |
 | Seed | `xorriso` (a `cidata` ISO of `user-data` and `meta-data`), `vol-upload` | `<domain>-seed.iso`: hostname, user, public key, nothing else |
-| Create | `virt-install --import` | `--cpu host-passthrough`, `--osinfo` of the image, the network, the two disks, `--noautoconsole` |
+| Create | `virt-install --import` | `--cpu host-passthrough`, `--osinfo` of the image **when the host's osinfo-db knows it, otherwise `detect=off,require=off`** (as `vm.sh` does), the network, the two disks, `--noautoconsole` |
 | Mark | `virsh metadata --config` | [Below](#marks) |
 | Autostart | `virsh autostart` | When `autostart` is on |
-| Address | `virsh domifaddr --source lease` (`agent` or `arp` as fallbacks) | The address on the network, read again after the VM runs |
+| Address | `virsh domifaddr --source lease` (`agent` as a fallback if the guest agent is there; `arp` is not relied on) | The address on the network, read again after the VM runs |
 | Destroy | `virsh shutdown` then `destroy`, `undefine --nvram`, `vol-delete` | Only marked domains and their own volumes |
 
 The tools (`virsh`, `virt-install`, `qemu-img`, `xorriso`, `ssh`, `curl`, `jq`) are **needed only by `kvm`**: the command checks them first and exits 4 naming what is missing. The user must be able to use libvirt (group `libvirt`); the command does not need `root`. `qemu:///system` is the default; `--connect <uri>` and the target's `uri` field give another **local** one (for instance `qemu:///session`, with the limits of its networking).
 
 ## The image
 
-The base image is a **cloud image of the targets of the project** (Ubuntu 24.04, Debian), downloaded once, **verified against the published checksums**, and cached in the pool's directory or `~/.cache/easy-cs-ai/images`, as `vm.sh` does for Ubuntu. `image.name` selects a known one; `image.path` plus `image.sha256` gives one the administrator already has (an air-gapped hypervisor). The image must run cloud-init (it reads the seed). A download that fails its checksum is exit 4 and nothing is created. Other distributions are outside the targets of the project ([spec: script contract](spec-script-contract.md)).
+The base image is a **cloud image of the targets of the project** (Ubuntu 24.04, Debian), downloaded once, **verified against the published checksums**, and cached in `~/.cache/easy-cs-ai/images` (as `vm.sh` does for Ubuntu), **never in the pool's directory**: a run on WSL2 showed that `/var/lib/libvirt/images` is not readable by a user of the `libvirt` group, so the command only reaches the pool through `virsh vol-*` ([run of 2026-12-18](#run-of-2026-12-18-on-wsl2)). `image.name` selects a known one; `image.path` plus `image.sha256` gives one the administrator already has (an air-gapped hypervisor). The image must run cloud-init (it reads the seed). A download that fails its checksum is exit 4 and nothing is created. Other distributions are outside the targets of the project ([spec: script contract](spec-script-contract.md)).
 
 ## Marks
 
@@ -150,7 +150,7 @@ In this order, each a change of its own, after the first real run: (0) `vm.sh` s
 
 ## To verify on a real hypervisor
 
-In this order, each can change the design:
+In this order, each can change the design. The [run of 2026-12-18 on WSL2](#run-of-2026-12-18-on-wsl2) did part of points 1 to 4 and 6; what it left is named in each point.
 
 1. **`virsh metadata --config`** keeps the marks across a restart of `libvirtd` and of the domain, and `virsh metadata` is readable by a user of the `libvirt` group on `qemu:///system`.
 2. **`virsh domifaddr --source lease`** gives the address on the networks the target may name (NAT yes, bridged and macvtap no: `agent` or `arp`, which needs the guest agent or traffic); what to do on a network with no lease.
@@ -159,6 +159,19 @@ In this order, each can change the design:
 5. **A user without root** can do all of the above, including `/dev/kvm`, on Ubuntu and Debian with the packages named in the [integration tests](../tests/integration/README.md#what-you-need).
 6. **Autostart** brings the stack back after a reboot of the hypervisor, in the order engine VM first (the link file does not need the engine up at boot, but the web VM's endpoint does).
 7. **Nested KVM** (the hypervisor is itself a VM, WSL2 included): which of the above holds, since the integration tests already run there.
+
+## Run of 2026-12-18 on WSL2
+
+A first check by hand of points 1 to 4 and 6 above, on Ubuntu 24.04 under WSL2 (nested KVM, libvirt 10.0.0, `virt-install` 4.1.0, osinfo-db of May 2024), as a user of the groups `libvirt` and `kvm` without root, with throwaway objects named `spike-kvm-*` (all deleted afterwards; the existing domains were only read). No cloud image was downloaded, no VM was booted from a pool volume.
+
+| Point | Result |
+| --- | --- |
+| 1. Marks | **Holds**, including a restart of `libvirtd` (`systemctl restart libvirtd`: the mark is read back unchanged and the running domain stays up). `virsh metadata --config` is read back as a non-root user, kept after a start and a stop of the domain, shown by `dumpxml --inactive`; a mark set with `--live` is **not** kept, so `--config` is required. A domain with no mark answers `metadata not found`, an error the command can tell from a failure of libvirt. |
+| 2. Address | `domifaddr --source lease` works on a libvirt network (a custom NAT one). `--source agent` fails without the guest agent, `--source arp` fails on WSL2 (`wrong nlmsg len`): **only `lease` is relied on**. Bridged and macvtap networks: not tried. |
+| 3. Disks | `vol-create-as` and `vol-upload` work for a user without root: a plain volume, a resized image (virtual size read with `qemu-img info`, volume made at that size), the `cidata` ISO built with `xorriso`. **Findings:** the pool's directory is not readable by the user (the image cache lives outside it, [the image](#the-image)); libvirt deletes a base volume while another volume has it as backing file, so the disks are **full copies**. Not tried: starting a domain from such a volume (the permissions `qemu` needs). |
+| 4. `--osinfo` | `ubuntu24.04`, `ubuntu22.04`, `debian11` and `debian12` are known; **`debian13` is not** on this osinfo-db, hence the fallback `detect=off,require=off`. |
+| 6. Autostart | The flag is set and cleared by `virsh autostart`; the order after a real reboot of the hypervisor is not tried. |
+| 5 and 7 | A user without root did all of the above; nested KVM (WSL2) works. |
 
 ## Open questions
 
