@@ -63,12 +63,12 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 
 Specification only, nothing written ([spec: KVM](docs/spec-kvm.md)). Pull requests of this subject target the branch `kvm-cloudstack-integration`, not `main`.
 
-- [ ] **Approve the spec** with the developer (the common specifications are accepted; the decisions of 2026-12-05 and the place of the code, `vm_script/lib/integration-kvm.sh`, 2026-12-11, are in the spec; the name prefix `ecsai`, `multi-vm.sh` keeping the creation functions and the scenario `kvm.sh`, 2026-12-11, too; what stays open until the first real run: DNS names) before any code ([AGENTS.md](AGENTS.md)).
+- [ ] **Approve the spec** with the developer (the common specifications are accepted; the decisions of 2026-12-05 and the place of the code, `vm_script/lib/integration-kvm.sh`, 2026-12-11, are in the spec; the name prefix `ecsai`, `multi-vm.sh` keeping its VMs created through `vm.sh` and the scenario `kvm.sh`, 2026-12-11, too; what stays open until the first real run: DNS names) before any code ([AGENTS.md](AGENTS.md)).
 - [ ] **The shared library and `easy-cs-ai deliver`**, dependencies of `kvm`, listed in the [section below](#delivery-shared-by-the-cloudstack-and-kvm-integrations).
 - [ ] **`kvm plan` and `kvm apply --create-only`** (`vm_script/lib/integration-kvm.sh`, on the common library): checks of the hypervisor, image, disk, seed, `virt-install`, marks; unit tests with fake `virsh`, `virt-install`, `qemu-img`, `xorriso`.
 - [ ] **`vm.sh` sources `integration-kvm.sh`** and calls `kvm_create` ([decision 4](docs/spec-kvm.md#decisions)), in a step after the first one; `vm.sh` keeps its network and its `ECSAI_VM_*` variables.
 - [ ] **`kvm apply` with delivery, `status`, `destroy`**, then a run on a real hypervisor ([to verify](docs/spec-kvm.md#to-verify-on-a-real-hypervisor)).
-- [ ] **The scenario `tests/integration/kvm.sh`** ([decision 9](docs/spec-kvm.md#decisions)): `kvm apply` end to end on a small topology (creation, `deliver`, marks, `destroy`), by hand like the other scenarios; `multi-vm.sh` keeps calling the creation functions.
+- [ ] **The scenario `tests/integration/kvm.sh`** ([decision 9](docs/spec-kvm.md#decisions)): `kvm apply` end to end on a small topology (creation, `deliver`, marks, `destroy`), by hand like the other scenarios; `multi-vm.sh` keeps creating its VMs through `vm.sh` and driving the phases one at a time.
 
 ## Sizes in the configuration and the generation of the integrations
 
