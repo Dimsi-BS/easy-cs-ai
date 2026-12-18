@@ -15,8 +15,8 @@ graph TD
         Core["Core in Rust, built for WebAssembly\n(validation, sizing, generation)"]
     end
     subgraph L4["Layer 4: integrations (specified)"]
-        KVM["easy-cs-ai kvm\n(libvirt, on the hypervisor)"]
-        CS["easy-cs-ai cloudstack\n(CloudStack API)"]
+        KVM["easy-cs-ai integration kvm\n(libvirt, on the hypervisor)"]
+        CS["easy-cs-ai integration cloudstack\n(CloudStack API)"]
         Deliver["easy-cs-ai deliver\n(SSH, machines that exist)"]
     end
     subgraph L3["Layer 3: generator"]

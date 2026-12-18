@@ -52,10 +52,13 @@ easy-cs-ai [global options] <command> [arguments…]
 | `exec <type> <name> <command> [arguments…]` | Run the component's own program (`ollama`, `nginx`…) aimed at the instance installed by easy-cs-ai (its address, its Compose file), the tool's arguments untouched, see [Native tool commands](#native-tool-commands) |
 | `component [<type>]` | List the component types and their components, or the components of one type, see [Dispatch](#dispatch) |
 | `component <type> <name> <action> [arguments…]` | Component command: an action of the contract, forwarded to the script |
+| `integration [<name>]` | **Proposed.** List the integrations (a cloud or a hypervisor where the VMs of a configuration are created), or the help of one, see [Integrations](#integrations) |
+| `integration <name> plan\|apply\|status\|destroy <file> --target <file> […]` | **Proposed.** The four verbs of an integration ([spec](spec-integration-commands.md)): create the VMs of a configuration in the place the target file names, then run [`deliver`](spec-deliver.md) |
 
 - `<type>` is one of `engine`, `chat-interface`, `proxy`, `provisioning` (the contract types). `install` accepts all four, since `proxy` and `provisioning` are required by other commands (see [Dependencies](#dependencies)). The types are values of the commands, never commands: see [the decision](decision-component-command.md).
 - **Global options**, accepted before the command: `--help`, `--version`, `--verbose`, `--dry-run`, `--json`. After the command, `status`, `add`, `remove`, `apply`, `config`, `catalog`, `host`, `guide`, `run-phase` and `relink` accept the last three too; for `install` and `uninstall`, `--json` is the CLI's and `--dry-run` goes to the components, which print their own plan; after a component command they are forwarded as they are, since the scripts accept the same ones, and `script` accepts the last three itself (`--json`, `--dry-run`, `--verbose`; `config` takes `--dry-run` and `--verbose`, a session being interactive, `--json` is refused); after `exec` they belong to the tool, so they go **before** `exec`.
-- **General commands and component commands are kept apart.** A component is always addressed by its type followed by its name (`engine ollama`), never by its name alone, and its own commands go through `component`. The first word of the command line is therefore always a general command (`status`, `install`, `uninstall`, `exec`, `component`, `add`, `remove`, `apply`, `config`, `script`, `catalog`, `host`, `guide`, `help`, `version`): this set is the only reserved one. A component type is never the first word, so a new type (or a new component) takes no word of the root, and a new command cannot clash with a type or a component.
+- **General commands and component commands are kept apart.** A component is always addressed by its type followed by its name (`engine ollama`), never by its name alone, and its own commands go through `component`. The first word of the command line is therefore always a general command (`status`, `install`, `uninstall`, `exec`, `component`, `integration`, `add`, `remove`, `apply`, `config`, `script`, `catalog`, `host`, `guide`, `help`, `version`): this set is the only reserved one. A component type is never the first word, so a new type (or a new component) takes no word of the root, and a new command cannot clash with a type or a component. **An integration is not a component** (it creates VMs, it installs nothing in one): it has its own group, `integration`, with the same rule ([decision](decision-integration-command.md)).
+- **An integration is a value of `integration`, never a command.** `easy-cs-ai integration kvm apply …`, not `easy-cs-ai kvm apply …`; a name of integration as the first word is an unknown command (exit 2) whose hint says `integration`.
 - **The old form is gone.** `easy-cs-ai <type> <name> <action>` and `easy-cs-ai <type>` (without `component`) are no longer commands: the first word is an unknown command (exit 2), whose hint says `component` when it is a type (`unknown command 'engine'`, `try: easy-cs-ai component engine …`).
 - Like the scripts, the CLI **never prompts**, with one exception: `config new` and `config edit` (the sessions that create and edit a configuration, see [`config new` and `config edit`](#config-new-and-config-edit-the-sessions)); `script`, `config validate` and `config schema` never prompt. Unknown commands, unknown types, unknown component names and missing arguments are usage errors (exit 2) with a message listing the valid values.
 
@@ -105,6 +108,9 @@ easy-cs-ai
 │   │   └── ollama <action> [arguments]
 │   └── chat-interface
 │       └── librechat <action> [arguments]
+├── integration                                    create the VMs of a configuration in a cloud or on a hypervisor (proposed)
+│   ├── cloudstack plan|apply|status|destroy <file> --target <file> […]
+│   └── kvm plan|apply|status|destroy <file> --target <file> […]
 ├── exec <type> <name> <command> [arguments]       the component's own program
 ├── guide                                          how to use this CLI (AI agent, program)
 ├── catalog                                        what can be installed
@@ -138,6 +144,22 @@ The CLI resolves names against the scripts actually shipped (`<libdir>/<type>/<n
 - `easy-cs-ai component <type> <name> --help` shows the script's help, generated from its `describe`; with no action at all it is the same.
 - `component` with an unknown type or component is a usage error (exit 2) that lists the valid ones, as `install` does. The listing with no component name reads `describe` only and needs no root. It is a human rendering with **no JSON form**: `--json` on `component` or `component <type>` is a usage error (exit 2) whose message points to `catalog --json` (what exists: components, actions and options, see [spec: capabilities](spec-capabilities.md)) and to `status --json` (what is installed), as `exec` refuses `--json` because its output is not the CLI's. On `component <type> <name> <action>`, `--json` is forwarded to the script, which prints its own JSON ([spec: rendering](spec-rendering.md#for-a-program---json)).
 - `component <type> <name> <action>` is valid only if the action is listed in `actions` of the component's `describe` (see the [contract](spec-script-contract.md#describe)), or is an option such as `--help`. The CLI keeps no list of actions of its own for this, so an action added to a script needs no CLI change, like a new component. Any other word is a usage error (exit 2) that lists the actions of the component and points to `exec`: it is never taken for a command of the component's program, see [Native tool commands](#native-tool-commands).
+
+### Integrations
+
+**Proposed, nothing written** ([decision](decision-integration-command.md)). An integration is a layer above the configuration, not a component: `easy-cs-ai integration <name> <verb>` creates the VMs of a configuration where they must live, then hands them to [`deliver`](spec-deliver.md) ([spec: the commands of an integration](spec-integration-commands.md)).
+
+| Command line | Resolved to |
+| --- | --- |
+| `integration` | lists the integrations shipped (`vm_script/lib/integration-<name>.sh`), no call of the place |
+| `integration kvm` | the help of `kvm`: its options and its target file |
+| `integration kvm apply site.json --target kvm.json` | the verb `apply` of `kvm`, run by the [common library](spec-integration-commands.md#decisions) |
+| `integration cloudstack plan site.json --target acs.json` | the verb `plan` of `cloudstack` |
+
+- The integrations are found in the files shipped, never in a list of the CLI, so a new integration needs no change of the dispatcher (as for a component).
+- `integration` with an unknown name, or `integration <name>` with a word that is not `plan`, `apply`, `status` or `destroy`, is a usage error (exit 2) that lists the valid ones. `integration` alone has **no JSON form**: `--json` is a usage error (exit 2), as for `component`.
+- `deliver` and `script` stay at the root: `deliver` also runs on VMs that exist without an integration.
+- The integrations need no root: the place is reached through its own credentials ([principle 7](spec-integration-commands.md#principles)).
 
 ### Native tool commands
 

@@ -1,4 +1,4 @@
-# Spec: a first CloudStack integration through its API (`easy-cs-ai cloudstack`)
+# Spec: a first CloudStack integration through its API (`easy-cs-ai integration cloudstack`)
 
 [← Back to docs](README.md)
 
@@ -9,7 +9,7 @@
 Settled with the developer on 2026-12-05. The host keys, the automated phase 2 and the separate `deliver` command moved to [spec: deliver](spec-deliver.md#decisions), which both integrations share. Specific to CloudStack:
 
 1. **ACS calls are signed by the tool** (`curl`, `openssl`, `jq`); CloudMonkey as a second backend only if a real use asks for it.
-2. **Names**: `easy-cs-ai cloudstack ...` for ACS; the delivery is `easy-cs-ai deliver`, and KVM has its own command (`kvm`).
+2. **Names**: `easy-cs-ai integration cloudstack ...` for ACS; the delivery is `easy-cs-ai deliver`, and KVM is the other integration (`easy-cs-ai integration kvm`). Both are values of the command `integration` ([decision](decision-integration-command.md)).
 3. **`destroy` keeps the data disks** unless `--delete-data-disks` is given, after a listing and a confirmation; the target file has no `destroy` section.
 4. **A VM left untagged is reported, never adopted** (developer, 2026-12-11). `deployVirtualMachine` has no tag parameter, so a `createTags` that keeps failing (three tries) leaves a VM that nothing tells from one made by hand. `apply` reports it (exit 1) with the `createTags` command to run by hand; as long as it has no tag, the next `apply` refuses it (exit 2), by the [common rule](spec-integration-commands.md#principles) that a resource without the mark is not ours. A marker written by the deploy itself (`details`, `displayname`) was considered and left aside: it cannot be verified without a real ACS.
 5. **VMs are named `<name_prefix>-<topology>-<vm>`, default prefix `ecsai`** (developer, 2026-12-11): the optional common field [`name_prefix`](spec-integration-commands.md#the-target-file), the same as in `kvm`. The prefix makes the VMs of the tool easy to tell in the ACS UI and a clash with a VM made by hand less likely; **it is not a mark**, so a VM whose name starts with it is never adopted for that reason (decision 4 stands). The name is also the hostname the VM gets.
@@ -23,7 +23,7 @@ configuration (cloud-agnostic) ──script──► phase 1 and phase 2 scripts
                                                   │
 CloudStack target file (zone, offering, template, network, SSH) ─┤
                                                   ▼
- easy-cs-ai cloudstack apply ──► ACS API : create the VMs, tag them
+ easy-cs-ai integration cloudstack apply ──► ACS API : create the VMs, tag them
                             ──► SSH      : run phase 1 on every VM, carry the link files, run phase 2
 ```
 
@@ -41,10 +41,10 @@ The principles of every integration are in [spec: the commands of an integration
 ## Commands
 
 ```text
-easy-cs-ai cloudstack plan    <config> --target <target-file> [--generation <folder>]
-easy-cs-ai cloudstack apply   <config> --target <target-file> [--generation <folder>] [--yes] [--create-only] [--only <vm>]...
-easy-cs-ai cloudstack status  <config> --target <target-file>
-easy-cs-ai cloudstack destroy <config> --target <target-file> [--expunge] [--delete-data-disks] [--yes]
+easy-cs-ai integration cloudstack plan    <config> --target <target-file> [--generation <folder>]
+easy-cs-ai integration cloudstack apply   <config> --target <target-file> [--generation <folder>] [--yes] [--create-only] [--only <vm>]...
+easy-cs-ai integration cloudstack status  <config> --target <target-file>
+easy-cs-ai integration cloudstack destroy <config> --target <target-file> [--expunge] [--delete-data-disks] [--yes]
 ```
 
 Options of CloudStack, on every verb: `--profile <name>` (the [CloudMonkey profile](#credentials)), `--insecure-http` (a lab) and `--timeout <s>` (the ACS jobs, default 30 minutes).
