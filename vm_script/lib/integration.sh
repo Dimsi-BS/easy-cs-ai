@@ -65,7 +65,7 @@ readonly INT_FINGERPRINT_RE='^SHA256:[A-Za-z0-9+/]{43}$'
 readonly INT_SECRET_KEYS='apikey secretkey password token secret'
 
 INT_NAME="" INT_VERB="" INT_CONFIG="" INT_TARGET=""
-INT_YES=0 INT_CREATE_ONLY=0 INT_JSON=0 INT_DRY=0 INT_TIMEOUT=300
+INT_YES=0 INT_CREATE_ONLY=0 INT_JSON=0 INT_DRY=0 INT_TIMEOUT=300 INT_TIMEOUT_GIVEN=0 INT_LOCK=0 INT_LOCK_FD=""
 INT_SCRIPT_ARGS=()   # package options handed to `script` when it generates (--package-version, ...)
 INT_CONSUMED=0
 INT_TMP=""
@@ -163,7 +163,7 @@ _int_parse_args() {
             --target) INT_TARGET="$1" ;;
             --timeout)
                 [[ "$1" =~ ^[0-9]+$ ]] || _int_fail "$EXIT_USAGE" "--timeout needs a number of seconds"
-                INT_TIMEOUT="$1"
+                INT_TIMEOUT="$1" INT_TIMEOUT_GIVEN=1
                 ;;
             esac
             shift
@@ -268,6 +268,14 @@ _int_load_target() {
     if jq -e '.ssh | has("port")' >/dev/null <<<"$INT_TARGET_JSON"; then
         port="$(jq -r '.ssh.port' <<<"$INT_TARGET_JSON")"
         _int_port_ok "$port" || _int_fail "$EXIT_USAGE" "$INT_TARGET: ssh.port must be a port number"
+    fi
+
+    # ssh.wait_s: how long to wait for an address and for SSH; --timeout wins
+    if jq -e '.ssh | has("wait_s")' >/dev/null <<<"$INT_TARGET_JSON"; then
+        local wait_s
+        wait_s="$(jq -r '.ssh.wait_s | if type == "number" and . >= 0 and . == floor then tostring else "bad" end' <<<"$INT_TARGET_JSON")"
+        [[ "$wait_s" != bad ]] || _int_fail "$EXIT_USAGE" "$INT_TARGET: ssh.wait_s must be a number of seconds (a whole number, 0 or more)"
+        ((INT_TIMEOUT_GIVEN)) || INT_TIMEOUT="$wait_s"
     fi
 
     # the old key is refused, not ignored: a stale file would otherwise lose its values in silence
@@ -659,11 +667,31 @@ _int_confirm() {
     [[ "$answer" == y || "$answer" == Y || "$answer" == yes ]]
 }
 
+# --- The lock per topology -------------------------------------------------------------------
+
+# _int_lock: an exclusive flock on a file of the state directory of the user, named after the
+# integration and the topology (apply and destroy; plan and status take none). A second run exits 4 at
+# once and says who holds it: the holder writes its command and pid in the file once it has the lock.
+_int_lock() {
+    local dir="${XDG_STATE_HOME:-$HOME/.local/state}/easy-cs-ai" file holder
+    command -v flock >/dev/null 2>&1 || _int_fail "$EXIT_PRECONDITION" "flock is needed to run $INT_VERB (util-linux): apt install util-linux"
+    mkdir -p "$dir" 2>/dev/null || _int_fail "$EXIT_ERROR" "cannot create the state directory $dir"
+    file="$dir/$INT_NAME-$INT_TOPOLOGY.lock"
+    exec {INT_LOCK_FD}>>"$file" || _int_fail "$EXIT_ERROR" "cannot open the lock file $file"
+    if ! flock -n "$INT_LOCK_FD"; then
+        holder="$(head -n1 "$file" 2>/dev/null || true)"
+        _int_fail "$EXIT_PRECONDITION" "another run holds the lock of the topology '$INT_TOPOLOGY' (${holder:-holder unknown}): wait for it to end ($file)"
+    fi
+    : >"$file"
+    printf '%s %s (pid %s)\n' "$INT_NAME" "$INT_VERB" "$$" >"$file"
+}
+
 # --- plan ------------------------------------------------------------------------------------
 
 _int_prepare_plan() {
     # everything up to the plan, with no write in the place
     _int_load_target 1
+    ((!INT_LOCK)) || _int_lock
     _int_run_checks || { _int_render; _int_finish; }
     _int_read_place
     _int_prepare_generation
@@ -843,6 +871,7 @@ cmd_apply() {
         cmd_plan
         return
     fi
+    INT_LOCK=1
     _int_prepare_plan
     _int_render
     if ! _int_to_do; then
@@ -901,6 +930,7 @@ cmd_status() {
 cmd_destroy() {
     local row id vm addr port count=0 rc entry ids=() vms=() i
     _int_load_target 0
+    ((INT_DRY)) || _int_lock
     _int_run_checks || { _int_render; _int_finish; }
     _int_read_place
     while IFS=$'\t' read -r vm id; do

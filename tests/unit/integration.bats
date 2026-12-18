@@ -13,6 +13,7 @@ setup() {
     DRIVER="$T/driver.sh"
     export STUB_LOG="$BATS_TEST_TMPDIR/stub.log" FAKE_LOG="$BATS_TEST_TMPDIR/fake.log" FAKE_PLACE="$BATS_TEST_TMPDIR/place"
     export EASY_CS_AI_KNOWN_HOSTS="$BATS_TEST_TMPDIR/known_hosts"
+    export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
     export EASY_CS_AI_WAIT_INTERVAL=0 EASY_CS_AI_CHARSET=ascii
     unset STUB_UNREACHABLE_P1 STUB_UNREACHABLE_P2 STUB_GEN STUB_VALIDATE_RC STUB_HOSTS_RC STUB_FAIL_P1 STUB_FAIL_P2 STUB_BLOCK_P1 STUB_BLOCK_P2 STUB_DELIVER_RAW STUB_DELIVER_RC
     unset FAKE_CHECK_FAIL FAKE_FAIL_CREATE FAKE_FAIL_MARK FAKE_NO_ADDRESS FAKE_FAIL_DESTROY EASY_CS_AI_BIN
@@ -754,3 +755,103 @@ fake_gen() {
 @test "the library holds nothing of the fake place: it only calls the functions of the contract" {
     ! grep -n 'FAKE_\|fake_' "${BATS_TEST_DIRNAME}/../../vm_script/lib/integration.sh"
 }
+
+# --- The lock per topology and ssh.wait_s (decided 2026-12-18) ---------------------------------
+
+# hold_lock [<topology>]: another run holds the lock of the topology until the end of the test.
+hold_lock() {
+    local f="$XDG_STATE_HOME/easy-cs-ai/fake-${1:-chat-prod}.lock"
+    mkdir -p "$(dirname "$f")"
+    printf 'fake apply (pid 4242)\n' >"$f"
+    flock -n "$f" sleep 30 >/dev/null 2>&1 3>&- &
+    HOLDER=$!
+    sleep 0.3
+}
+
+release_lock() { kill "${HOLDER:-0}" 2>/dev/null || true; }
+
+@test "apply and destroy take a lock named after the integration and the topology in the state directory" {
+    skip_without_flock
+    yes_drive apply
+    [ "$status" -eq 0 ]
+    [ -f "$XDG_STATE_HOME/easy-cs-ai/fake-chat-prod.lock" ]
+    yes_drive destroy
+    [ "$status" -eq 0 ]
+}
+
+@test "a second apply on the same topology exits 4 at once and says who holds the lock; nothing is written" {
+    skip_without_flock
+    hold_lock
+    yes_drive apply
+    release_lock
+    [ "$status" -eq 4 ]
+    [[ "$output$stderr" == *"fake apply (pid 4242)"* ]]
+    [ "$(writes)" -eq 0 ]
+    [ "$(stub_calls deliver)" -eq 0 ]
+}
+
+@test "a second destroy on the same topology exits 4 and destroys nothing" {
+    skip_without_flock
+    yes_drive apply
+    hold_lock
+    yes_drive destroy
+    release_lock
+    [ "$status" -eq 4 ]
+    [ "$(fake_calls destroy)" -eq 0 ]
+}
+
+@test "the lock is per topology: another topology is not blocked" {
+    skip_without_flock
+    hold_lock other-topology
+    yes_drive apply
+    release_lock
+    [ "$status" -eq 0 ]
+}
+
+@test "plan, status and apply --dry-run take no lock" {
+    skip_without_flock
+    hold_lock
+    drive plan
+    [ "$status" -eq 0 ]
+    drive status
+    [ "$status" -eq 0 ]
+    drive apply --dry-run
+    release_lock
+    [ "$status" -eq 0 ]
+}
+
+@test "the lock is released when the run ends" {
+    skip_without_flock
+    yes_drive apply
+    [ "$status" -eq 0 ]
+    yes_drive apply
+    [ "$status" -eq 0 ]
+}
+
+@test "ssh.wait_s is the wait handed to deliver (default 300), and --timeout wins" {
+    yes_drive apply
+    grep -q -- '--timeout 300' "$STUB_LOG"
+    : >"$STUB_LOG"
+    yes_drive destroy
+    write_target '.ssh.wait_s = 90'
+    yes_drive apply
+    grep -q -- '--timeout 90' "$STUB_LOG"
+    yes_drive destroy
+    : >"$STUB_LOG"
+    yes_drive apply --timeout 12
+    grep -q -- '--timeout 12' "$STUB_LOG"
+}
+
+@test "ssh.wait_s is validated with the other ssh fields (exit 2)" {
+    for bad in '"x"' '-1' '1.5' 'null' 'true'; do
+        write_target ".ssh.wait_s = $bad"
+        drive plan
+        [ "$status" -eq 2 ]
+        [[ "$output$stderr" == *"ssh.wait_s"* ]]
+    done
+    write_target '.ssh.wait_s = 0'
+    drive plan
+    [ "$status" -eq 0 ]
+}
+
+skip_without_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
