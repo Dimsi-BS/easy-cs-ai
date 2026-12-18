@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# A fake `easy-cs-ai` for the tests of the integration library: `script`, `config validate` and
-# `deliver`. Every call is logged in STUB_LOG. Programmable through the environment:
+# A fake `easy-cs-ai` for the tests of the integration library: `script` and `deliver` (the library
+# never runs `config validate`: `script` and `deliver` validate the configuration themselves). Every call is logged in STUB_LOG.
+# Programmable through the environment:
+#   STUB_SCRIPT_RC=<n>       `script` fails with that code (2: the configuration is invalid, errors on stderr)
 #   STUB_GEN=<id>            the id of the generation `script` writes (default easy-cs-ai-<counter>)
-#   STUB_VALIDATE_RC=<n>     exit code of `config validate`
-#   STUB_HOSTS_RC=<n>        exit code of `deliver --dry-run` (the validator of the hosts document)
+#   STUB_HOSTS_RC=<n>        deliver refuses the hosts document (exit 2) whatever it holds
+#   `deliver` validates its hosts document as the real one does (every VM of the configuration in it, an
+#   address, ports as numbers, a SHA256 fingerprint), the --only and the generation, and answers the
+#   complete document of the real one: every VM, both phases, `skipped` with a reason or `planned`.
 #   STUB_FAIL_P1 / STUB_FAIL_P2    VMs (space separated) whose phase fails (script exit code 7)
 #   STUB_UNREACHABLE_P1 / _P2      VMs whose phase fails as unreachable (exit_code 4)
 # The --json is the real shape of deliver (docs/spec-deliver.md): .vms.<vm>.phases."<n>".
@@ -15,13 +19,13 @@ log() { printf '%s\n' "$*" >>"$STUB_LOG"; }
 cmd="$1"
 shift
 case "$cmd" in
-config)
-    log "config $*"
-    exit "${STUB_VALIDATE_RC:-0}"
-    ;;
 script)
     log "script $*"
     config="$1"
+    if [[ -n "${STUB_SCRIPT_RC:-}" ]]; then
+        printf '[ERROR] $.vms[0].components[0].component: unknown engine "nope" (VM engine)\n' >&2
+        exit "$STUB_SCRIPT_RC"
+    fi
     parent=""
     while [[ $# -gt 0 ]]; do
         case "$1" in --output-in | --output) parent="$2"; shift ;; esac
@@ -42,44 +46,98 @@ script)
     ;;
 deliver)
     log "deliver $*"
-    phase="" dry=0 only=()
-    hosts=""
+    phase="" dry=0 yes=0 only=() hosts="" gen="" config="$1"
+    shift
     while [[ $# -gt 0 ]]; do
         case "$1" in
         --phase) phase="$2"; shift ;;
         --only) only+=("$2"); shift ;;
         --hosts) hosts="$2"; shift ;;
+        --generation) gen="$2"; shift ;;
         --dry-run) dry=1 ;;
+        --yes) yes=1 ;;
         esac
         shift
     done
-    if ((dry)); then
-        exit "${STUB_HOSTS_RC:-0}"
-    fi
-    cp "$hosts" "$STUB_LOG.hosts.$phase"
-    if [[ -n "${STUB_DELIVER_RAW:-}" ]]; then
-        printf '%s\n' "$STUB_DELIVER_RAW"
-        exit "${STUB_DELIVER_RC:-0}"
-    fi
-    failv="STUB_FAIL_P$phase" blockv="STUB_BLOCK_P$phase"
-    rc=0
-    doc='{"vms":{}}'
-    for vm in "${only[@]}"; do
-        unrv="STUB_UNREACHABLE_P$phase"
-        if [[ " ${!unrv:-} " == *" $vm "* ]]; then
-            doc="$(jq -c --arg v "$vm" --arg p "$phase" '.vms[$v].phases[$p] = {state: "failed", error: "unreachable", exit_code: 4, message: "no answer on port 22"}' <<<"$doc")"
-            ((rc == 1)) || rc=4
-        elif [[ " ${!failv:-} " == *" $vm "* ]]; then
-            doc="$(jq -c --arg v "$vm" --arg p "$phase" '.vms[$v].phases[$p] = {state: "failed", error: "script", exit_code: 7, log: "x.log"}' <<<"$doc")"
-            rc=1
-        elif [[ " ${!blockv:-} " == *" $vm "* ]]; then
-            doc="$(jq -c --arg v "$vm" --arg p "$phase" '.vms[$v].phases[$p] = {state: "blocked", error: "blocked", exit_code: 4, waits_for: "waits for something"}' <<<"$doc")"
-            ((rc == 1)) || rc=4
-        else
-            doc="$(jq -c --arg v "$vm" --arg p "$phase" '.vms[$v].phases[$p] = {state: "done", exit_code: 0}' <<<"$doc")"
-        fi
+    # what deliver refuses before any run: exit 2, the problems on stderr, {ok: false, exit, message} on stdout
+    refuse() {
+        printf '{"schema_version":1,"command":"deliver","ok":false,"exit":2,"message":"%s"}\n' "$1"
+        printf '[ERROR] %s (exit 2)\n' "$1" >&2
+        exit 2
+    }
+    [[ "${STUB_HOSTS_RC:-0}" == 0 ]] || refuse "the hosts document is not valid (see above)"
+    vms="$(jq -r '.vms[].name' "$config")"
+    # the validator of the hosts document (vm_script/lib/deliver.sh, deliver_validate_hosts): every VM of the
+    # configuration is in it, an address, a number for the ports, a SHA256 fingerprint of 43 base64 characters
+    problems="$(jq -r '
+        def isport: type == "number" and . == floor and . >= 1 and . <= 65535;
+        [ (if .schema_version != 1 then "schema_version must be 1" else empty end),
+          (if (.ssh.user | type) != "string" then "ssh.user must be a user name" else empty end),
+          (if (.ssh | has("port")) and (.ssh.port | isport | not) then "ssh.port must be a port number (1-65535)" else empty end),
+          (.vms | to_entries[] | .key as $k | .value as $v
+            | (if ($v.address | type) != "string" or ($v.address | test("^[A-Za-z0-9][A-Za-z0-9._:-]*$") | not) then "vms.\($k).address must be a host name or an address" else empty end),
+              (if ($v | has("ssh_port")) and ($v.ssh_port | isport | not) then "vms.\($k).ssh_port must be a port number (1-65535)" else empty end),
+              (if ($v | has("host_key_fingerprint")) and (($v.host_key_fingerprint | type) != "string" or ($v.host_key_fingerprint | test("^SHA256:[A-Za-z0-9+/]{43}$") | not)) then "vms.\($k).host_key_fingerprint must be SHA256: followed by the base64 hash, as ssh-keygen -lf prints it" else empty end))
+        ] | .[]' "$hosts")"
+    for vm in $vms; do
+        jq -e --arg v "$vm" '.vms | has($v)' "$hosts" >/dev/null || problems+="${problems:+$'\n'}the VM '$vm' of the configuration is missing from the hosts document"
     done
-    printf '%s\n' "$doc"
+    if [[ -n "$problems" ]]; then
+        while IFS= read -r line; do printf '[ERROR] hosts document: %s\n' "$line" >&2; done <<<"$problems"
+        refuse "the hosts document is not valid (see above)"
+    fi
+    for o in "${only[@]}"; do
+        grep -qxF -- "$o" <<<"$vms" || refuse "--only $o: not a VM of the configuration"
+    done
+    if [[ -n "$gen" ]]; then
+        [[ -d "$gen" ]] || refuse "--generation must be an existing folder: $gen"
+        for vm in $vms; do
+            [[ -f "$gen/easy-cs-ai-1-install-$vm.sh" ]] || refuse "no install script for $vm in $gen (is it the generation of this configuration?)"
+        done
+    fi
+    ((dry || yes)) || refuse "deliver changes the VMs: confirm with --yes (nothing is asked when it does not run in a terminal)"
+    # the VMs that have a phase 2 (the link of another VM reads from them), as deliver knows them
+    p2vms="$(jq -r '(.links // [])[] | select(.model.vm_ref != .chat_interface.vm_ref) | .chat_interface.vm_ref' "$config" | sort -u)"
+    if ((!dry)); then
+        cp "$hosts" "$STUB_LOG.hosts.$phase"
+        if [[ -n "${STUB_DELIVER_RAW:-}" ]]; then
+            printf '%s\n' "$STUB_DELIVER_RAW"
+            exit "${STUB_DELIVER_RC:-0}"
+        fi
+    fi
+    rc=0
+    doc="$(jq -c '{schema_version: 1, command: "deliver", dry_run: false, vms: (.vms | with_entries(.value |= {address: .address, port: (.ssh_port // 22), host_key: (if has("host_key_fingerprint") then "fingerprint" else "first-use" end), phases: {}}))}' "$hosts")"
+    for vm in $vms; do
+        selected=0
+        ((${#only[@]} == 0)) && selected=1
+        for o in "${only[@]}"; do [[ "$o" == "$vm" ]] && selected=1; done
+        for p in 1 2; do
+            reason=""
+            if ((p == 2)) && ! grep -qxF -- "$vm" <<<"$p2vms"; then reason="no phase 2 for this VM"
+            elif ((!selected)); then reason="not selected (--only)"
+            elif [[ -n "$phase" && "$phase" != "$p" ]]; then reason="not requested (--phase)"; fi
+            if [[ -n "$reason" ]]; then
+                doc="$(jq -c --arg v "$vm" --arg p "$p" --arg r "$reason" '.vms[$v].phases[$p] = {state: "skipped", reason: $r}' <<<"$doc")"
+            elif ((dry)); then
+                doc="$(jq -c --arg v "$vm" --arg p "$p" '.vms[$v].phases[$p] = {state: "planned"}' <<<"$doc")"
+            else
+                failv="STUB_FAIL_P$p" blockv="STUB_BLOCK_P$p" unrv="STUB_UNREACHABLE_P$p"
+                if [[ " ${!unrv:-} " == *" $vm "* ]]; then
+                    doc="$(jq -c --arg v "$vm" --arg p "$p" '.vms[$v].phases[$p] = {state: "failed", error: "unreachable", exit_code: 4, message: "no answer on port 22"}' <<<"$doc")"
+                    ((rc == 1)) || rc=4
+                elif [[ " ${!failv:-} " == *" $vm "* ]]; then
+                    doc="$(jq -c --arg v "$vm" --arg p "$p" '.vms[$v].phases[$p] = {state: "failed", error: "script", exit_code: 7, log: "x.log"}' <<<"$doc")"
+                    rc=1
+                elif [[ " ${!blockv:-} " == *" $vm "* ]]; then
+                    doc="$(jq -c --arg v "$vm" --arg p "$p" '.vms[$v].phases[$p] = {state: "blocked", error: "blocked", exit_code: 4, waits_for: "waits for something"}' <<<"$doc")"
+                    ((rc == 1)) || rc=4
+                else
+                    doc="$(jq -c --arg v "$vm" --arg p "$p" '.vms[$v].phases[$p] = {state: "done", exit_code: 0, log: "x.log"}' <<<"$doc")"
+                fi
+            fi
+        done
+    done
+    jq -c --argjson rc "$rc" --argjson dry "$dry" '. + {ok: ($rc == 0), exit: $rc, dry_run: ($dry == 1), warnings: []}' <<<"$doc"
     exit "$rc"
     ;;
 *)

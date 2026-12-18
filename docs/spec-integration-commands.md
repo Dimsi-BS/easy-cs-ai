@@ -69,7 +69,7 @@ Each `script` run writes a **new generation** (a folder named by date and time, 
 `deliver` keeps no state ([spec: deliver](spec-deliver.md#the-result)): **`apply` decides from the marks and from the result of its own run** what is to do and what is blocked. It calls `deliver --yes --generation <folder>` once per phase: phase 1 with `--only` the VMs that exist and have no `phase1` mark for the generation, then phase 2 with `--only` the VMs with no `phase2` mark whose own phase 1 and those of the engine VMs they read from are marked or just succeeded; a VM whose prerequisites are not met is *blocked* (never passed to `deliver`), and so is a VM that failed to be created or has no address. `apply` has asked for the confirmation, so `deliver` is not asked again.
 
 - **A VM that cannot be created** does not stop the others; `deliver` runs on the VMs that exist, and the phases of the failed one are *blocked* (exit 1).
-- **A VM with no address** after the wait is *blocked* (exit 4), left out of the hosts document by `--only`; the others go on.
+- **A VM with no address** after the wait is *blocked* (exit 4), left out of `--only`; the others go on. It stays in the hosts document, with a placeholder address (`192.0.2.1`): `deliver` exits 2 for a configuration whose VM is missing from the document, even with `--only`, so leaving it out would deliver nothing to the others. The placeholder is never contacted. A phase 2 whose engine VM has no address at that time is *blocked* (exit 4) for the same reason: `deliver` would wait on the placeholder.
 - **A mark that cannot be written** after a success is reported and does not fail the VM: the phase is run again next time, which the scripts allow.
 
 ### Exit codes

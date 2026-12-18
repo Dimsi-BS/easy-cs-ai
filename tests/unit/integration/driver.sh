@@ -9,5 +9,7 @@ source "$ROOT/vm_script/lib/integration.sh"
 # shellcheck source=fake-place.sh
 source "$ROOT/tests/unit/integration/fake-place.sh"
 # shellcheck disable=SC2034  # read by the library
-INT_SCRIPT_ARGS=(--package-version 0.1.0)
+# DRIVER_SCRIPT_ARGS: more package options, for the tests that run the real `script`
+# shellcheck disable=SC2206
+INT_SCRIPT_ARGS=(--package-version 0.1.0 ${DRIVER_SCRIPT_ARGS:-})
 integration_main fake "$@"

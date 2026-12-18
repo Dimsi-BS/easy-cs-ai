@@ -141,3 +141,14 @@ In this order, each can change the design:
 ## Open questions
 
 None for now: what stays to learn comes from a real run ([to verify](#to-verify-on-a-real-run)).
+
+## As checked by the integration library
+
+The [common library of the integrations](spec-integration-commands.md) was run against the real `script` and `deliver --dry-run` on 2026-12-18 (no VM, nothing connected; the tests "real script and deliver" of `tests/unit/integration.bats`). What it showed:
+
+- **`deliver --dry-run --json` is a validator.** With a configuration, a hosts document and no `--generation` it validates both (the configuration as `config validate --target fresh`, when the command is run through `easy-cs-ai`), needs no `--yes`, writes nothing and answers `planned` for the phases it would run and `skipped` (with a `reason`) for the others. A refusal is exit 2, the problems one per line on **stderr** (`[ERROR] hosts document: vms.web.ssh_port must be a port number (1-65535)`) and `{ok: false, exit: 2, message}` on stdout: the message is generic (`the hosts document is not valid (see above)`), the detail is on stderr. With `--generation` the folder must also hold the scripts (exit 2 otherwise).
+- **Every VM of the configuration must be in the hosts document, even with `--only`** (exit 2, `the VM 'web' of the configuration is missing from the hosts document`). A caller that has no address for a VM yet gives a placeholder for it; `--only` keeps `deliver` from connecting to it.
+- **A port is a JSON number**: `"22"` is refused (`ssh.port`, `ssh_port`). A fingerprint is `SHA256:` and 43 base64 characters, the same test as the library's.
+- **The configuration is checked by `deliver`** (`config validate --target fresh`: exit 2, `<file> is not a valid configuration` in the `message`, the hint on stderr) and by `script`; an integration never needs to call `config validate` itself.
+- **The shape of `--json`** read by the library matches: `.vms.<vm>.phases."1"|"2"` with `state` (`planned`; `skipped` + `reason`; `done` + `exit_code` + `log`; `failed` + `error` `script|unreachable|host_key|transfer` + `exit_code` + `log` or `message`; `blocked` + `error: "blocked"` + `exit_code: 4` + `waits_for`). Read from the code and a fake `ssh`, not yet seen from a real run on VMs ([to verify](#to-verify-on-a-real-run)).
+

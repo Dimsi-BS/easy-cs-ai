@@ -62,6 +62,7 @@ readonly INT_SCHEMA_VERSION=1
 readonly INT_DEFAULT_PREFIX=ecsai
 readonly INT_NAME_LIMIT=63
 readonly INT_FINGERPRINT_RE='^SHA256:[A-Za-z0-9+/]{43}$'
+readonly INT_PLACEHOLDER_ADDRESS=192.0.2.1
 readonly INT_SECRET_KEYS='apikey secretkey password token secret'
 
 INT_NAME="" INT_VERB="" INT_CONFIG="" INT_TARGET=""
@@ -74,6 +75,7 @@ INT_PREFIX="" INT_TOPOLOGY="" INT_VM_NAMES=() INT_LINKS='[]'
 INT_GEN_ID="" INT_GEN_DIR="" INT_GEN_NEW=0 INT_GEN_WHY="" INT_VERSION=""
 INT_VMS='[]' INT_CHECKS='[]' INT_WARNINGS='[]' INT_NOT_IN_CONFIG='[]'
 INT_CODE=0
+INT_DELIVER_JSON="" INT_DELIVER_RC=0 INT_DELIVER_MESSAGE=""
 INT_IDENTITY=""
 
 # --- Small helpers -------------------------------------------------------------------------
@@ -359,17 +361,25 @@ _int_generate() {
 }
 
 # _int_validate_hosts <hosts-file>: the validator is the one of deliver, which owns the format.
+# `deliver --dry-run` connects to nothing and writes nothing; it validates the configuration (as
+# `config validate --target fresh` does), the hosts document (every VM of the configuration in it, the
+# fingerprints, the ports) and the folder of the generation. It refuses with exit 2 and, with --json, a
+# document {ok: false, exit, message} on its stdout and the problems, one per line, on its stderr; any
+# other failure is also reported as exit 2 here, since nothing was run.
 _int_validate_hosts() {
-    local out rc=0
-    out="$("$(_int_bin)" deliver "$INT_CONFIG" --hosts "$1" --generation "$INT_GEN_DIR" --dry-run --json 2>&1)" || rc=$?
+    local out err rc=0 msg
+    err="${INT_TMP:-/tmp}/hosts-check.err"
+    out="$("$(_int_bin)" deliver "$INT_CONFIG" --hosts "$1" --generation "$INT_GEN_DIR" --dry-run --json 2>"$err")" || rc=$?
     if ((rc != 0)); then
-        printf '%s\n' "$out" >&2
-        _int_fail "$EXIT_USAGE" "the hosts document is refused by deliver (exit $rc)"
+        msg="$(jq -r '.message // empty' <<<"$out" 2>/dev/null || true)"
+        grep -v '^\[ERROR\] .*(exit [0-9]*)$' "$err" >&2 || true
+        _int_fail "$EXIT_USAGE" "deliver refuses the hosts document or the configuration: ${msg:-no reason given} (exit $rc)"
     fi
 }
 
 # _int_deliver <phase> <hosts-file> <vm>...: run deliver for a phase on some VMs, its --json in
-# INT_DELIVER_JSON, its exit code in INT_DELIVER_RC.
+# INT_DELIVER_JSON, its exit code in INT_DELIVER_RC and, when it refuses before running anything (its
+# document is then {ok: false, exit, message} with no .vms), its reason in INT_DELIVER_MESSAGE.
 _int_deliver() {
     local phase="$1" hosts="$2" vm
     shift 2
@@ -377,16 +387,17 @@ _int_deliver() {
     for vm in "$@"; do args+=(--only "$vm"); done
     INT_DELIVER_RC=0
     INT_DELIVER_JSON="$("$(_int_bin)" "${args[@]}" 2>>"${INT_TMP:-/dev/null}/deliver.err")" || INT_DELIVER_RC=$?
+    INT_DELIVER_MESSAGE="$(jq -r 'select(.ok == false) | .message // empty' <<<"$INT_DELIVER_JSON" 2>/dev/null || true)"
 }
 
 # _int_deliver_result <vm> <phase>: "<state> <exit-code> <error> <cause>" (tab separated, "-" for an
 # empty error) of a VM for the phase of the last call, as the --json of deliver gives it
 # (.vms.<vm>.phases."<n>": state done|failed|blocked|skipped|planned, error script|unreachable|
-# host_key|transfer|blocked, exit_code, message or waits_for); empty when deliver did not report the
-# VM. This is the only place that knows the shape of that document (docs/spec-deliver.md).
+# host_key|transfer|blocked, exit_code, message, waits_for or reason); empty when deliver did not report
+# the VM. This is the only place that knows the shape of that document (docs/spec-deliver.md).
 _int_deliver_result() {
     jq -r --arg v "$1" --arg p "$2" '(.vms[$v].phases[$p] // empty)
-        | [(.state // ""), ((.exit_code // 0) | tostring), (.error // "-"), (.waits_for // .message // "")] | join("\t")' <<<"$INT_DELIVER_JSON" 2>/dev/null || true
+        | [(.state // ""), ((.exit_code // 0) | tostring), (.error // "-"), (.waits_for // .message // .reason // "")] | join("\t")' <<<"$INT_DELIVER_JSON" 2>/dev/null || true
 }
 
 # _int_forget_host <address> <port>: remove the line of the known_hosts of the tool.
@@ -699,27 +710,34 @@ _int_prepare_plan() {
     _int_validate_hosts_early
 }
 
+# _int_known_address <vm>: the address of a VM, asked to the place when it has not been yet (a VM whose
+# phase is already done is not asked by the phase loop); empty when there is none.
+_int_known_address() {
+    local vm="$1"
+    [[ -n "$(_int_vm_get "$vm" .address)" ]] || _int_resolve_address "$vm"
+    _int_vm_get "$vm" .address
+}
+
 # the format of the hosts document is checked by deliver before anything is created: a placeholder
 # stands for an address the place will report.
 _int_validate_hosts_early() {
     local f="$INT_TMP/hosts-check.json"
-    _int_build_hosts "$f" 1
+    _int_build_hosts "$f"
     _int_validate_hosts "$f"
 }
 
-# _int_build_hosts <file> [<placeholder>]: the hosts document, from the ssh section and the entries
-# of the target and the addresses the place reports; a VM without an address is left out (or given
-# a placeholder address for a check of the format).
+# _int_build_hosts <file>: the hosts document, from the ssh section and the entries of the target and the
+# addresses the place reports. deliver wants EVERY VM of the configuration in it, even those a run is not
+# restricted to (`--only`): a VM with no address yet (not created, or the place reports none) is given
+# a placeholder from the documentation range (RFC 5737), which is never contacted since that VM is
+# neither selected nor the engine of a selected VM (a phase 2 is not run when an engine has no address).
 _int_build_hosts() {
-    local file="$1" placeholder="${2:-0}" vm addr entry doc
+    local file="$1" vm addr entry doc
     doc="$(jq -nc --argjson t "$INT_TARGET_JSON" --arg id "$INT_IDENTITY" \
         '{schema_version: 1, ssh: ({user: $t.ssh.user, identity_file: $id} + (if $t.ssh | has("port") then {port: $t.ssh.port} else {} end)), vms: {}}')"
     for vm in "${INT_VM_NAMES[@]}"; do
-        addr="$(_int_vm_get "$vm" .address)"
-        if [[ -z "$addr" ]]; then
-            ((placeholder)) || continue
-            addr="192.0.2.1"
-        fi
+        addr="$(_int_known_address "$vm")"
+        [[ -n "$addr" ]] || addr="$INT_PLACEHOLDER_ADDRESS"
         entry="$(_int_entry "$vm")"
         doc="$(jq -c --arg v "$vm" --arg a "$addr" --argjson e "$entry" \
             '.vms[$v] = ({address: $a} + ($e | with_entries(select(.key == "ssh_port" or .key == "host_key_fingerprint"))))' <<<"$doc")"
@@ -809,7 +827,11 @@ _int_run_phase() {
             [[ "$(_int_vm_get "$vm" .steps.phase1)" == "done" ]] || { ok=0; _int_block "$vm" phase2 "its own phase 1 is not done"; }
             while IFS= read -r dep; do
                 [[ -n "$dep" ]] || continue
-                if [[ "$(_int_vm_get "$dep" .steps.phase1)" != "done" ]]; then
+                if [[ "$(_int_vm_get "$dep" .steps.phase1)" == "done" && -z "$(_int_known_address "$dep")" ]]; then
+                    # deliver fetches its link file from it
+                    ok=0
+                    _int_block "$vm" phase2 "'$dep', which it reads from, has no address now (the place reports none and the target gives none)"
+                elif [[ "$(_int_vm_get "$dep" .steps.phase1)" != "done" ]]; then
                     ok=0
                     [[ "$(_int_vm_get "$dep" .steps.create)" != failed ]] || soft=1
                     _int_block "$vm" phase2 "the phase 1 of '$dep', which it reads from, is not done"
@@ -857,7 +879,14 @@ _int_run_phase() {
             # deliver did not report the VM: its own exit code says what happened
             rc="$INT_DELIVER_RC"
             ((rc != 0)) || rc=1
-            _int_fail_step "$vm" "phase$phase" "$rc" "deliver reported nothing for this VM (exit $INT_DELIVER_RC)"
+            if [[ -n "$INT_DELIVER_MESSAGE" ]]; then
+                cause="deliver refused to run: $INT_DELIVER_MESSAGE (exit $INT_DELIVER_RC)"
+            elif [[ -n "$cause" ]]; then
+                cause="deliver did not run it ($state: $cause)"
+            else
+                cause="deliver reported nothing for this VM (exit $INT_DELIVER_RC)"
+            fi
+            _int_fail_step "$vm" "phase$phase" "$rc" "$cause"
             ;;
         esac
         : "$marked"
