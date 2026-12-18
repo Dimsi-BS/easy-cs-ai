@@ -240,7 +240,7 @@ fake_gen() {
 }
 
 @test "plan resumes the most recent incomplete generation named by the marks, from its folder, and says so" {
-    yes_drive apply --only engine
+    STUB_FAIL_P1=web yes_drive apply
     g="$(basename "$(gdir)")"
     drive plan
     [ "$status" -eq 0 ]
@@ -262,10 +262,10 @@ fake_gen() {
 }
 
 @test "the incomplete generation is not resumed when the scripts of the configuration changed: a new one, the old folder untouched" {
-    yes_drive apply --only engine
+    STUB_FAIL_P1=web yes_drive apply
     old="$(basename "$(gdir)")"
     printf 'something else\n' >>"$old/easy-cs-ai-1-install-engine.sh"
-    yes_drive apply --only engine
+    yes_drive apply
     [ "$status" -eq 0 ]
     [ "$(ls -d easy-cs-ai-* | wc -l)" -eq 2 ]
     [[ "$output" == *"differ from those of the incomplete generation $old"* ]]
@@ -442,42 +442,8 @@ fake_gen() {
     [ "$(stub_calls 'deliver .*--phase')" -eq 0 ]
 }
 
-@test "--only restricts every step to the named VMs" {
-    yes_drive apply --only engine
-    [ "$status" -eq 0 ]
-    [ "$(fake_calls 'create ')" -eq 1 ]
-    [ ! -d "$FAKE_PLACE/vms/ecsai-chat-prod-web" ]
-    grep -q -- '--phase 1 .*--only engine$' "$STUB_LOG"
-    ! grep -q -- '--only web' "$STUB_LOG"
-    [ "$(stub_calls 'deliver .*--phase 2')" -eq 0 ]
-}
-
-@test "--only with an unknown VM is exit 2" {
-    yes_drive apply --only ghost
-    [ "$status" -eq 2 ]
-    [ "$(writes)" -eq 0 ]
-}
-
-@test "--only web without the engine phase 1 blocks the phase 2 of web: it reads from the engine" {
-    yes_drive apply --only web
-    [ "$status" -eq 4 ]
-    [[ "$output" == *"engine"* ]]
-    [ "$(stub_calls 'deliver .*--phase 2')" -eq 0 ]
-    [ -n "$(mark web phase1)" ]
-    [ -z "$(mark web phase2)" ]
-}
-
-@test "--only web is enough when the phase 1 of the engine is already marked for the generation" {
-    yes_drive apply --create-only
-    g="$(gdir)"
-    printf 'phase1=%s\n' "$(basename "$g")" >>"$FAKE_PLACE/vms/ecsai-chat-prod-engine/marks"
-    yes_drive apply --only web
-    [ "$status" -eq 0 ]
-    [ "$(mark web phase2)" = "$(basename "$g")" ]
-}
-
 @test "plan, then apply, run the generation plan showed" {
-    yes_drive apply --only engine
+    STUB_FAIL_P1=web yes_drive apply
     g="$(gdir)"
     drive plan
     [[ "$output" == *"resume $(basename "$g")"* ]]
@@ -756,12 +722,12 @@ fake_gen() {
 
 # --- usage ----------------------------------------------------------------------------------------
 
-@test "usage errors are exit 2: no target, unknown option, --only on plan, --generation on status, unknown verb" {
+@test "usage errors are exit 2: no target, unknown option, --create-only on plan, --generation on status, unknown verb" {
     run --separate-stderr bash "$DRIVER" plan "$CFG"
     [ "$status" -eq 2 ]
     drive plan --bogus
     [ "$status" -eq 2 ]
-    drive plan --only engine
+    drive plan --create-only
     [ "$status" -eq 2 ]
     drive status --generation x
     [ "$status" -eq 2 ]
