@@ -2,13 +2,13 @@
 
 [← Back to docs](README.md)
 
-**Status:** describes `main` on 2026-12-11.
+**Status:** describes `main` on 2026-12-18.
 
 Targeting Ubuntu/Debian, primarily for provisioning fleets of VMs sized with just the necessary resources. Other Linux distributions (`.rpm`, or the tarball with `bash` and `curl`) may work but are not a design target yet. Scripts are written in bash, see [decision-scripting-language](decision-scripting-language.md).
 
 | Distribution | Unit tests (bats, `EASY_CS_AI_ROOT` mode) | Run on a real VM |
 | --- | --- | --- |
-| Ubuntu 24.04 | yes | **yes**: the whole life of the default stack, CPU only |
+| Ubuntu 24.04 | yes | **yes**: the whole life of the default stack, CPU only. On 2026-12-18, with the `.deb` of the release workflow: `lifecycle.sh` (one VM) twice, 131 passed each time, and `multi-vm.sh` (an engine VM and a web VM), see [rc4](rc4.md#exit-criteria) |
 | Debian 12 (bookworm) | yes: detection, Docker's `debian` repository and codename | **no**: scenario written ([tests/integration/debian.sh](../tests/integration/debian.sh)), started once, never completed (see [below](#debian-12-and-13-out-of-rc4)) |
 | Debian 13 (trixie) | yes, as Debian 12 | **no**: same scenario, never run |
 | Other releases (Ubuntu 22.04, Debian 11, testing/unstable) and derivatives (Mint, Raspberry Pi OS…) | detection only | no: the script logs a warning and goes on; Docker's repository needs a release codename, so testing and unstable are refused |

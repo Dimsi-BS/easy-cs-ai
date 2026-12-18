@@ -215,6 +215,14 @@ expect "LibreChat lists the endpoint" true "$(lc_has_endpoint)"
 expect "a chat reaches the model through the API" true "$(api_chat)"
 expect "the model answers a message sent through LibreChat (its chat route, the test account)" reply "$(chat_through_librechat)"
 
+# a message written before the update, to be read again after it (the conversations are in the database of LibreChat,
+# which no update touches): the marker is unique to this run
+MARKER="before-update-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+expect "a message holding a marker is answered through LibreChat, before the update" reply \
+    "$(LIBRECHAT_MESSAGE="Remember $MARKER and say hello." chat_through_librechat)"
+expect "the message is in the conversations of the account, before the update" found \
+    "$(librechat_find_message "$LC_PORT" lifecycle@example.test "$PW" "$MARKER" vm_script)"
+
 # --- 1b. update ---------------------------------------------------------------------------------
 # Written, NOT RUN yet (needs the VM): the proof asked by the exit criterion 3 of docs/rc4.md,
 # docs/spec-update.md#tests. A second package (this tree with its CLI_VERSION raised, see `vm.sh run
@@ -267,6 +275,8 @@ check "LibreChat answers" wait_ready
 expect "the account still logs in" 200 "$(login_code)"
 expect "a chat reaches the model through the API after the update" true "$(api_chat)"
 expect "the model answers through LibreChat, after the update with --upgrade" reply "$(chat_through_librechat)"
+expect "the message written before the update is read again after it" found \
+    "$(librechat_find_message "$LC_PORT" lifecycle@example.test "$PW" "$MARKER" vm_script)"
 
 step "   the script of the old generation, run once more, stops and changes nothing"
 SNAP_UPDATED="$(snapshot)"
