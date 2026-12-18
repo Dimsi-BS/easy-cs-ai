@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** points 1 and 2 **accepted** (developer, 2026-12-18) and written in the specs; point 3 proposed, waiting for the answer. Nothing here is implemented: the implementation is a line of [TODO.md](../TODO.md).
+**Status:** the three points **accepted** (developer, 2026-12-18) and written in the specs. Nothing here is implemented: the implementation is a line of [TODO.md](../TODO.md).
 
 ## Context
 
@@ -53,10 +53,10 @@ The shared library of the integrations (`vm_script/lib/integration.sh`, [spec](s
 
 **Recommendation: C** (B for a person, the same objects in `--json`). `plan` keeps listing what the administrator must do **before** (the ports, a network), as today.
 
-Specs to update on approval: [spec: integration commands](spec-integration-commands.md#commands) (step 5 of `apply`, the document), [spec: several VMs](spec-multi-vm.md#next-steps) (a line saying who prints what after an `apply`).
+**Accepted: C** (developer, 2026-12-18). Specs updated: [spec: integration commands](spec-integration-commands.md#commands) (step 5 of `apply`), [spec: several VMs](spec-multi-vm.md#next-steps).
 
 ## Questions for the developer
 
 1. ~~Warning~~: **B accepted.**
 2. ~~Timeout~~: **A accepted, options renamed with the unit** (`--timeout-s`, `--job-timeout-s`).
-3. **Open:** **Next steps**: option C (remaining steps from the marks, in text and in `--json`)? Is keeping `allow-network` until phase 2 of its pair succeeds the right rule?
+3. ~~Next steps~~: **C accepted** (the rule keeping `allow-network` included).
