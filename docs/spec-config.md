@@ -95,7 +95,7 @@ The size the VM must have for what the file puts on it, written by the session f
 | `vcpus` | no | The number of virtual CPUs: the cores given in the `h` order, else left out (llmfit says nothing of them) |
 | `memory_mb` | no | The RAM, in MB: the recommended figure with its [estimated margin](spec-model-fit.md#estimated-margin), for the quantisation the administrator picked |
 | `disk_gb` | no | The virtual size of the root disk, in GB, which holds the system, the components and the models |
-| `gpu_memory_gb` | no | The GPU memory, only when the administrator chose a VM with a GPU. No integration creates a GPU VM yet (it is [not in this version](spec-kvm.md#not-in-this-version)): it is read by the warning of the plan |
+| `gpu_memory_gb` | no | The GPU memory, only when the administrator chose a VM with a GPU. No integration creates a GPU VM yet (it is [not in this version](spec-kvm.md#not-in-this-version)): `kvm` refuses a VM that has it ([not in this version](spec-kvm.md#not-in-this-version)); it is read by the warning of the plan of the other integrations |
 
 - Each field is a positive integer (`wrong_type`, `invalid_value` otherwise); an unknown key is `unknown_key`. Every field is optional, and a VM with no `resources` is valid: it is the case of a file written by hand and of a VM whose models are not sized ([model fit](spec-model-fit.md#recommended-vm)).
 - They are **estimates, not measurements**: the figures are those of the recommendation, margin included, and the administrator can edit them. A size written for that VM in `vms.<name>` of the [target file of an integration](spec-integration-commands.md#the-target-file) wins over them; `vm_defaults` of the target only fills what they do not give.

@@ -42,14 +42,14 @@ The principles of every integration are in [spec: the commands of an integration
 
 ```text
 easy-cs-ai integration cloudstack plan    <config> --target <target-file>
-easy-cs-ai integration cloudstack apply   <config> --target <target-file> [--yes] [--create-only] [--only <vm>]...
+easy-cs-ai integration cloudstack apply   <config> --target <target-file> [--yes] [--create-only]
 easy-cs-ai integration cloudstack status  <config> --target <target-file>
 easy-cs-ai integration cloudstack destroy <config> --target <target-file> [--expunge] [--delete-data-disks] [--yes]
 ```
 
 Options of CloudStack, on every verb: `--profile <name>` (the [CloudMonkey profile](#credentials)), `--insecure-http` (a lab) and `--timeout <s>` (the ACS jobs, default 30 minutes).
 
-The behaviour of the four verbs, the [generation](spec-integration-commands.md#the-generation) (found from the marks, no option), `--json`, `--dry-run`, `--create-only`, `--only`, the marks and the exit codes is that of [spec: the commands of an integration](spec-integration-commands.md#commands); the delivery is [`deliver`](spec-deliver.md). What CloudStack adds:
+The behaviour of the four verbs, the [generation](spec-integration-commands.md#the-generation) (found from the marks, no option), `--json`, `--dry-run`, `--create-only`, the marks and the exit codes is that of [spec: the commands of an integration](spec-integration-commands.md#commands); the delivery is [`deliver`](spec-deliver.md). What CloudStack adds:
 
 - **`plan`** prints per VM the offering, the template, the zone, the network, the key pair and the name, and for a VM that exists whether SSH answers. It lists the resources it does not create (the ports to open).
 - **`apply`**: its **create** step is `deployVirtualMachine` (no `userdata`, the key pair given), waits for the jobs, then tags; the addresses it reads and the marks it writes are those of [what `apply` calls on ACS](#what-apply-calls-on-acs), and its hosts document is [built as below](#the-hosts-document).
