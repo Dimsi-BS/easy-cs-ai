@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted (developer, 2026-12-11), the code can be written ([AGENTS.md](../AGENTS.md)). **The common library is written and unit-tested** (`vm_script/lib/integration.sh`, `tests/unit/integration.bats`, against a fake integration and a fake `easy-cs-ai`); no integration uses it yet, and the hosts-document validator and the `--json` of `deliver` it relies on are those of `deliver`, still to be merged ([TODO](../TODO.md#delivery-shared-by-the-cloudstack-and-kvm-integrations)). It holds what the **CloudStack integration through its API** (`easy-cs-ai cloudstack`) and the **KVM integration** (`easy-cs-ai kvm`) have in common, taken from their two specifications, where it was written twice. Each of them keeps what only it does and points here for the rest. The delivery of the scripts is [spec: deliver](spec-deliver.md). The work of this subject is done on the branch `kvm-cloudstack-integration`.
+**Status:** accepted (developer, 2026-12-11), the code can be written ([AGENTS.md](../AGENTS.md)). **The common library is written and unit-tested** (`vm_script/lib/integration.sh`, `tests/unit/integration.bats`, against a fake integration and a fake `easy-cs-ai`); no integration uses it yet, and the hosts-document validator and the `--json` of `deliver` it relies on are those of `deliver`, still to be merged ([TODO](../TODO.md#delivery-shared-by-the-cloudstack-and-kvm-integrations)). It holds what the **CloudStack integration through its API** (`easy-cs-ai integration cloudstack`) and the **KVM integration** (`easy-cs-ai integration kvm`) have in common, taken from their two specifications, where it was written twice. Each of them keeps what only it does and points here for the rest. The delivery of the scripts is [spec: deliver](spec-deliver.md). The work of this subject is done on the branch `kvm-cloudstack-integration`.
 
 ## Purpose
 
@@ -13,7 +13,7 @@ configuration (cloud-agnostic) ──script──► phase 1 and phase 2 scripts
                                                   │
 target file (the place: zone, network, pool, image, sizes, SSH) ─┤
                                                   ▼
- easy-cs-ai <integration> apply ──► the cloud or hypervisor : create the VMs, mark them
+ easy-cs-ai integration <name> apply ──► the cloud or hypervisor : create the VMs, mark them
                                 ──► deliver : phase 1 on every VM, carry the link files, phase 2
 ```
 
@@ -31,11 +31,13 @@ A new integration (another cloud, another hypervisor) is the part of this table 
 
 ## Commands
 
+An integration is a value of the command `integration`, never a command of the root ([decision](decision-integration-command.md)). `<name>` is `cloudstack`, `kvm`, or a later one:
+
 ```text
-easy-cs-ai <integration> plan    <config> --target <target-file> [--generation <folder>]
-easy-cs-ai <integration> apply   <config> --target <target-file> [--generation <folder>] [--yes] [--create-only] [--only <vm>]...
-easy-cs-ai <integration> status  <config> --target <target-file>
-easy-cs-ai <integration> destroy <config> --target <target-file> [--yes]
+easy-cs-ai integration <name> plan    <config> --target <target-file> [--generation <folder>]
+easy-cs-ai integration <name> apply   <config> --target <target-file> [--generation <folder>] [--yes] [--create-only] [--only <vm>]...
+easy-cs-ai integration <name> status  <config> --target <target-file>
+easy-cs-ai integration <name> destroy <config> --target <target-file> [--yes]
 ```
 
 All accept `--json` and `--dry-run` like the other commands ([rule](decision-json-output-rule.md)); `plan` is the dry run of `apply`. An integration may add options of its own (`--expunge`, `--keep-disks`, `--size-from-plan`, ...), listed in its specification.
@@ -145,6 +147,7 @@ Settled with the developer on 2026-12-05, and the specification as a whole accep
    - **The `--json` documents** of `plan`, `apply` and `status` share a minimal shape: per VM, `name`, `state`, `address`, `marks`, and `steps` (`create`, `phase1`, `phase2`, each `done`, `to do`, `blocked` or `failed` with its cause), and the generation; an integration may add fields.
    - **No lock** in this version: two `apply` at once on the same topology are not supported, and the specification says so rather than guard against it.
 2. **The four verbs are the interface of an integration**: `cloudstack` and `kvm` are the first two, and a later one follows the same verbs.
+3. **The integrations are reached through `easy-cs-ai integration <name> <verb>`** (developer, 2026-12-18), not through a word of the root each: an integration is a layer above the configuration, not a component, and the root keeps no word that depends on the list of integrations. `deliver` and `script` stay at the root. [Decision](decision-integration-command.md), [spec: CLI](spec-cli.md#integrations).
 
 ## Open questions
 

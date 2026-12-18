@@ -1,8 +1,8 @@
-# Spec: a KVM integration (`easy-cs-ai kvm`)
+# Spec: a KVM integration (`easy-cs-ai integration kvm`)
 
 [← Back to docs](README.md)
 
-**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It is the sibling of the [first CloudStack integration](spec-cloudstack-api.md) : the same model, with a Linux machine running KVM and libvirt in place of the ACS API. **Decision (developer, 2026-12-05):** `easy-cs-ai kvm …` is run **on the hypervisor**; it creates the VMs of a configuration there, then runs the phase 1 and phase 2 scripts in them. The command is named `kvm`, follows [the commands of an integration](spec-integration-commands.md) and **delivers the scripts through [`easy-cs-ai deliver`](spec-deliver.md)**; both are shared with the CloudStack integration, **accepted** (2026-12-11) and specified in their own documents. The other decisions are in [decisions](#decisions); what is not settled is in [open questions](#open-questions). The work is done on the branch `kvm-cloudstack-integration`, so that rc4 is not disturbed.
+**Status:** proposed, specification only, **to approve before any code** ([AGENTS.md](../AGENTS.md)). Nothing of this is written. It is the sibling of the [first CloudStack integration](spec-cloudstack-api.md) : the same model, with a Linux machine running KVM and libvirt in place of the ACS API. **Decision (developer, 2026-12-05):** `easy-cs-ai integration kvm …` is run **on the hypervisor**; it creates the VMs of a configuration there, then runs the phase 1 and phase 2 scripts in them. The integration is named `kvm` (a value of the command [`integration`](decision-integration-command.md)), follows [the commands of an integration](spec-integration-commands.md) and **delivers the scripts through [`easy-cs-ai deliver`](spec-deliver.md)**; both are shared with the CloudStack integration, **accepted** (2026-12-11) and specified in their own documents. The other decisions are in [decisions](#decisions); what is not settled is in [open questions](#open-questions). The work is done on the branch `kvm-cloudstack-integration`, so that rc4 is not disturbed.
 
 ## Decisions
 
@@ -28,7 +28,7 @@ configuration (cloud-agnostic) ──script──► phase 1 and phase 2 scripts
                                                   │
 KVM target file (network, storage, image, size of each VM) ─┤
                                                   ▼
- easy-cs-ai kvm apply ──► libvirt : create the disks and the VMs, mark them
+ easy-cs-ai integration kvm apply ──► libvirt : create the disks and the VMs, mark them
                       ──► deliver : phase 1 on every VM, carry the link files, phase 2
 ```
 
@@ -46,10 +46,10 @@ The principles of every integration (cloud-agnostic configuration, one way to de
 ## Commands
 
 ```text
-easy-cs-ai kvm plan    <config> --target <target-file> [--generation <folder>] [--size-from-plan]
-easy-cs-ai kvm apply   <config> --target <target-file> [--generation <folder>] [--yes] [--create-only] [--only <vm>]... [--size-from-plan]
-easy-cs-ai kvm status  <config> --target <target-file>
-easy-cs-ai kvm destroy <config> --target <target-file> [--keep-disks] [--yes]
+easy-cs-ai integration kvm plan    <config> --target <target-file> [--generation <folder>] [--size-from-plan]
+easy-cs-ai integration kvm apply   <config> --target <target-file> [--generation <folder>] [--yes] [--create-only] [--only <vm>]... [--size-from-plan]
+easy-cs-ai integration kvm status  <config> --target <target-file>
+easy-cs-ai integration kvm destroy <config> --target <target-file> [--keep-disks] [--yes]
 ```
 
 The behaviour of the four verbs, `--generation`, `--json`, `--dry-run`, `--create-only`, `--only`, the exit codes, the target file and the marks is that of [spec: the commands of an integration](spec-integration-commands.md#commands); the delivery is [`deliver`](spec-deliver.md). What KVM adds:
