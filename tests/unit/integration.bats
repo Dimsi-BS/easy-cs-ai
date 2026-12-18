@@ -82,6 +82,14 @@ mark() { sed -n "s/^$2=//p" "$FAKE_PLACE/vms/ecsai-chat-prod-$1/marks"; }
 # gdir: the folder of the last generation written here
 gdir() { ls -d "$PWD"/easy-cs-ai-* | tail -1; }
 
+# fake_gen <id>: a folder of a generation in the current folder, with the scripts the fake `script` writes
+fake_gen() {
+    mkdir -p "$1"
+    printf "PACKAGE_VERSION='0.1.0'\n" >"$1/easy-cs-ai-1-install-engine.sh"
+    printf "PACKAGE_VERSION='0.1.0'\n" >"$1/easy-cs-ai-1-install-web.sh"
+    printf 'link\n' >"$1/easy-cs-ai-2-link-web.sh"
+}
+
 # --- the target file ------------------------------------------------------------------------
 
 @test "a VM is named <prefix>-<topology>-<vm>, the prefix ecsai by default" {
@@ -211,37 +219,61 @@ gdir() { ls -d "$PWD"/easy-cs-ai-* | tail -1; }
 
 @test "plan shows what exists as done and does not list it again to create" {
     seed engine easy-cs-ai-20261211-100001
-    mkdir -p "$BATS_TEST_TMPDIR/g1"
-    touch "$BATS_TEST_TMPDIR/g1"/easy-cs-ai-1-install-{engine,web}.sh "$BATS_TEST_TMPDIR/g1/easy-cs-ai-2-link-web.sh"
-    drive plan --generation "$BATS_TEST_TMPDIR/g1"
+    fake_gen easy-cs-ai-20261211-100001
+    drive plan
     [ "$status" -eq 0 ]
-    [[ "$output" == *"engine (ecsai-chat-prod-engine): running"*"create: done, phase 1: to do"* ]]
+    [[ "$output" == *"engine (ecsai-chat-prod-engine): running"*"create: done, phase 1: done"* ]]
     [[ "$output" == *"web (ecsai-chat-prod-web): missing"*"create: to do"* ]]
 }
 
-@test "plan with --generation reads the folder and generates nothing" {
-    yes_drive apply --create-only
-    g="$(gdir)"
-    : >"$STUB_LOG"
-    drive plan --generation "$g"
+@test "plan resumes the most recent incomplete generation named by the marks, from its folder, and says so" {
+    yes_drive apply --only engine
+    g="$(basename "$(gdir)")"
+    drive plan
     [ "$status" -eq 0 ]
+    [[ "$output" == *"Generation: resume $g"* ]]
+    [[ "$output" == *"engine (ecsai-chat-prod-engine): running"*"phase 1: done"* ]]
+    drive plan --json
+    jq -e --arg g "$g" '.generation.id == $g and .generation.action == "resume"' <<<"$output"
+    [ "$(ls -d easy-cs-ai-* | wc -l)" -eq 1 ]
+}
+
+@test "plan with nothing run, or everything complete, is a new generation, in a temporary folder" {
+    drive plan
+    [[ "$output" == *"Generation: new generation"* ]]
+    [ -z "$(ls "$BATS_TEST_TMPDIR/work")" ]
+    yes_drive apply
+    drive plan --json
+    jq -e '.generation.action == "new"' <<<"$output"
+    [ "$(ls -d easy-cs-ai-* | wc -l)" -eq 1 ]
+}
+
+@test "the incomplete generation is not resumed when the scripts of the configuration changed: a new one, the old folder untouched" {
+    yes_drive apply --only engine
+    old="$(basename "$(gdir)")"
+    printf 'something else\n' >>"$old/easy-cs-ai-1-install-engine.sh"
+    yes_drive apply --only engine
+    [ "$status" -eq 0 ]
+    [ "$(ls -d easy-cs-ai-* | wc -l)" -eq 2 ]
+    [[ "$output" == *"differ from those of the incomplete generation $old"* ]]
+    [ "$(mark engine phase1)" != "$old" ]
+    grep -q 'something else' "$old/easy-cs-ai-1-install-engine.sh"
+}
+
+@test "an incomplete generation whose folder is not found is exit 4 with its identifier, and nothing is created" {
+    seed engine easy-cs-ai-20261211-100001
+    yes_drive apply
+    [ "$status" -eq 4 ]
+    [[ "$stderr" == *"easy-cs-ai-20261211-100001"*"$PWD"* ]]
+    [ "$(writes)" -eq 0 ]
     [ "$(stub_calls 'script ')" -eq 0 ]
-    [[ "$output" == *"$(basename "$g") (reused"* ]]
 }
 
-@test "a generation folder without the script of a VM is refused" {
-    mkdir -p "$BATS_TEST_TMPDIR/g2"
-    touch "$BATS_TEST_TMPDIR/g2/easy-cs-ai-1-install-engine.sh"
-    drive plan --generation "$BATS_TEST_TMPDIR/g2"
+@test "--generation is not an option of plan and apply: they find it from the marks" {
+    drive plan --generation "$BATS_TEST_TMPDIR/g1"
     [ "$status" -eq 2 ]
-    drive plan --generation "$BATS_TEST_TMPDIR/absent"
-    [ "$status" -eq 2 ]
-}
-
-@test "an invalid configuration given with --generation is exit 2" {
-    mkdir -p "$BATS_TEST_TMPDIR/g3"
-    touch "$BATS_TEST_TMPDIR/g3"/easy-cs-ai-1-install-{engine,web}.sh
-    STUB_VALIDATE_RC=2 drive plan --generation "$BATS_TEST_TMPDIR/g3"
+    [[ "$stderr" == *"marks"* ]]
+    yes_drive apply --generation "$BATS_TEST_TMPDIR/g1"
     [ "$status" -eq 2 ]
 }
 
@@ -360,15 +392,21 @@ gdir() { ls -d "$PWD"/easy-cs-ai-* | tail -1; }
     [ "$(jq -r .vms.engine.address "$STUB_LOG.hosts.1")" = 198.51.100.7 ]
 }
 
-@test "a second apply of the same generation does nothing (idempotent)" {
-    yes_drive apply
+@test "an apply of a complete generation is a new generation (nothing is resumed), a resume of an incomplete one is idempotent" {
+    STUB_FAIL_P2=web yes_drive apply
     g="$(gdir)"
     : >"$FAKE_LOG"
     : >"$STUB_LOG"
-    yes_drive apply --generation "$g"
+    unset STUB_FAIL_P2
+    yes_drive apply
     [ "$status" -eq 0 ]
-    [ "$(writes)" -eq 0 ]
-    [ "$(stub_calls 'deliver .*--phase')" -eq 0 ]
+    [ "$(ls -d easy-cs-ai-* | wc -l)" -eq 1 ]
+    [ "$(writes)" -eq 1 ]
+    [ "$(stub_calls 'deliver .*--phase 1')" -eq 0 ]
+    : >"$STUB_LOG"
+    yes_drive apply
+    [ "$(ls -d easy-cs-ai-* | wc -l)" -eq 2 ]
+    [ "$(stub_calls 'deliver .*--phase 1')" -eq 1 ]
 }
 
 @test "a new generation runs the new scripts: the marks of the old one do not count (update path)" {
@@ -420,19 +458,19 @@ gdir() { ls -d "$PWD"/easy-cs-ai-* | tail -1; }
     yes_drive apply --create-only
     g="$(gdir)"
     printf 'phase1=%s\n' "$(basename "$g")" >>"$FAKE_PLACE/vms/ecsai-chat-prod-engine/marks"
-    yes_drive apply --only web --generation "$g"
+    yes_drive apply --only web
     [ "$status" -eq 0 ]
     [ "$(mark web phase2)" = "$(basename "$g")" ]
 }
 
-@test "plan, then apply with the same --generation, run what plan showed" {
-    yes_drive apply --create-only
+@test "plan, then apply, run the generation plan showed" {
+    yes_drive apply --only engine
     g="$(gdir)"
-    drive plan --generation "$g"
-    [[ "$output" == *"$(basename "$g")"* ]]
-    : >"$STUB_LOG"
-    yes_drive apply --generation "$g"
-    [ "$(stub_calls 'script ')" -eq 0 ]
+    drive plan
+    [[ "$output" == *"resume $(basename "$g")"* ]]
+    yes_drive apply
+    [ "$(ls -d easy-cs-ai-* | wc -l)" -eq 1 ]
+    [ "$(mark web phase1)" = "$(basename "$g")" ]
     [ "$(mark engine phase1)" = "$(basename "$g")" ]
 }
 
@@ -453,7 +491,7 @@ gdir() { ls -d "$PWD"/easy-cs-ai-* | tail -1; }
     [ "$(fake_calls destroy)" -eq 0 ]
     [ -n "$(mark web phase1)" ]
     [ -z "$(mark web phase2)" ]
-    [[ "$stderr" == *"--generation"* ]]
+    [[ "$stderr" == *"resume with: "* && "$stderr" != *"--generation"* ]]
 }
 
 @test "the resume after a failed creation creates only the missing VM and runs only the missing phases" {
@@ -462,7 +500,7 @@ gdir() { ls -d "$PWD"/easy-cs-ai-* | tail -1; }
     : >"$FAKE_LOG"
     : >"$STUB_LOG"
     unset FAKE_FAIL_CREATE
-    yes_drive apply --generation "$g"
+    yes_drive apply
     [ "$status" -eq 0 ]
     [ "$(grep '^create ' "$FAKE_LOG" | awk '{print $2}')" = engine ]
     grep -q -- '--phase 1 .*--only engine$' "$STUB_LOG"
@@ -488,7 +526,7 @@ gdir() { ls -d "$PWD"/easy-cs-ai-* | tail -1; }
     : >"$STUB_LOG"
     : >"$FAKE_LOG"
     unset STUB_FAIL_P1
-    yes_drive apply --generation "$g"
+    yes_drive apply
     [ "$status" -eq 0 ]
     [ "$(fake_calls 'create ')" -eq 0 ]
     grep -q -- '--phase 1 .*--only engine$' "$STUB_LOG"
@@ -504,7 +542,7 @@ gdir() { ls -d "$PWD"/easy-cs-ai-* | tail -1; }
     g="$(gdir)"
     : >"$STUB_LOG"
     unset STUB_FAIL_P2
-    yes_drive apply --generation "$g"
+    yes_drive apply
     [ "$status" -eq 0 ]
     [ "$(stub_calls 'deliver .*--phase 1')" -eq 0 ]
     [ "$(stub_calls 'deliver .*--phase 2')" -eq 1 ]
@@ -518,7 +556,7 @@ gdir() { ls -d "$PWD"/easy-cs-ai-* | tail -1; }
     g="$(gdir)"
     : >"$STUB_LOG"
     unset FAKE_FAIL_MARK
-    yes_drive apply --generation "$g"
+    yes_drive apply
     [ "$(stub_calls 'deliver .*--phase 1')" -eq 1 ]
     [ "$(mark engine phase1)" = "$(basename "$g")" ]
 }
