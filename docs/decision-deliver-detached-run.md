@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed (2026-12-18), **waiting for the developer's answers** ([questions](#questions-for-the-developer)). Nothing is written: this is the point of [spec: deliver](spec-deliver.md#rules-of-the-connection) and of the [TODO](../TODO.md) "the run under `systemd-run --wait`, to decide with the first real run". It is specified before the first real run, because the choice changes what has to be checked in it.
+**Status:** accepted (developer, 2026-12-18: option C and the five other answers, [below](#questions-for-the-developer)), **not implemented yet**. Nothing is written: this is the point of [spec: deliver](spec-deliver.md#rules-of-the-connection) and of the [TODO](../TODO.md) "the run under `systemd-run --wait`, to decide with the first real run". It is specified before the first real run, because the choice changes what has to be checked in it.
 
 ## Problem
 
@@ -104,21 +104,21 @@ Why C and not B: the problem is not only that the install dies, it is also that 
 
 Without any of these, C is a design, not a fact. In this order; no VM is started for this decision, and the points are added to those of [that section](spec-deliver.md#to-verify-on-a-real-run).
 
-1. **Exit status.** Each `exit N` of a script (0, 1, 3, 4, 5, 6), a `kill -9` of the script, an OOM kill: what `rc`, `ExecMainStatus`, `Result` and (for B) `systemd-run --wait` give. That `rc` and `ExecMainStatus` agree.
-2. **A broken connection mid-run.** Drop the SSH connection **in each way** (kill the `ssh` client; drop the packets so that only `ClientAliveInterval`/`ServerAliveInterval` notice; close the terminal) during a download and during an `apt-get`: the unit goes on; no orphan holds a lock; for B, whether a write to the closed pipe stops the script (`EPIPE` under `set -e`).
-3. **Re-attach.** A second `deliver` while the unit runs follows it, starts no second one and meets no component lock; a second one after it ended reports its result and consumes it; after a different script it discards it; after a reboot of the VM it reports the interrupted run.
-4. **The environment of the unit**: `PATH`, `HOME`, locale, `DEBIAN_FRONTEND`, `needrestart`, no terminal, `docker` and the NVIDIA tools reached, versus the foreground `sudo bash`. The same full install (the default stack, CPU only, [the one that runs on Ubuntu 24.04](supported-distributions.md)) with both, and the same final state.
-5. **`tail -F --pid` and the offset**: no line lost or doubled on a reconnection; a huge output; the end of the stream when the unit ends (and not before the last line is read).
-6. **Debian 12 and 13**: the same, since neither has been run ([distributions](supported-distributions.md)).
+1. **Exit status.** Each `exit N` of a script (0, 1, 3, 4, 5, 6), a `kill -9` of the script, an OOM kill: what `rc`, `ExecMainStatus`, `Result` and (for B) `systemd-run --wait` give. That `rc` and `ExecMainStatus` agree. **Answer (developer, 2026-12-18): option C.**
+2. **A broken connection mid-run.** Drop the SSH connection **in each way** (kill the `ssh` client; drop the packets so that only `ClientAliveInterval`/`ServerAliveInterval` notice; close the terminal) during a download and during an `apt-get`: the unit goes on; no orphan holds a lock; for B, whether a write to the closed pipe stops the script (`EPIPE` under `set -e`). **Answer (developer, 2026-12-18): detach: `Ctrl-C` leaves the install running, the message says how to re-attach (run `deliver` again) and how to stop it.**
+3. **Re-attach.** A second `deliver` while the unit runs follows it, starts no second one and meets no component lock; a second one after it ended reports its result and consumes it; after a different script it discards it; after a reboot of the VM it reports the interrupted run. **Answer (developer, 2026-12-18): stop before copying, exit 4 naming the cause.**
+4. **The environment of the unit**: `PATH`, `HOME`, locale, `DEBIAN_FRONTEND`, `needrestart`, no terminal, `docker` and the NVIDIA tools reached, versus the foreground `sudo bash`. The same full install (the default stack, CPU only, [the one that runs on Ubuntu 24.04](supported-distributions.md)) with both, and the same final state. **Answer (developer, 2026-12-18): report the result and consume it when the script is the same.**
+5. **`tail -F --pid` and the offset**: no line lost or doubled on a reconnection; a huge output; the end of the stream when the unit ends (and not before the last line is read). **Answer (developer, 2026-12-18): `/tmp/easy-cs-ai-deliver/phase<N>`.**
+6. **Debian 12 and 13**: the same, since neither has been run ([distributions](supported-distributions.md)). **Answer (developer, 2026-12-18): none, a single mode.**
 7. **The journal**: what it keeps of the output (the persistence is [open](spec-script-contract.md#open-questions) on some images); `run.log` is the reference, the journal an extra.
 
 ## Questions for the developer
 
-1. **Option C (detached unit, fixed name, log and `rc` on the VM, follow and re-attach), or B, or A?** Recommended: C. (If B: re-attach and the loss of the unread output are given up, and point 2 above decides whether it works at all.)
-2. **`Ctrl-C` of `deliver`**: detach and leave the install running (recommended, with the message on how to re-attach or stop), or stop the unit as a foreground run does today?
-3. **A VM with no `systemd-run` or no systemd as init**: stop before copying (exit 4 naming the cause, recommended since the scripts refuse such a VM anyway, exit 3), or run in the foreground with a warning (what the spec says now)?
-4. **An unread result found on the VM** (the unit ended while nobody watched): report it and consume it when the script is the same (recommended: the administrator does not wait for a repeated install), or always discard and run again (simpler, converges, but a finished install is redone)?
-5. **The fixed folder**: `/tmp/easy-cs-ai-deliver/phase<N>` (as today, cleaned at reboot) is proposed; the alternative `/var/tmp` survives a reboot, which is not wanted here since the unit does not.
-6. **A `--no-detach` option** to keep the foreground run for debugging (a script one wants to see die with the connection), or none (fewer modes to test)? Recommended: none.
+1. **Option C (detached unit, fixed name, log and `rc` on the VM, follow and re-attach), or B, or A?** Recommended: C. (If B: re-attach and the loss of the unread output are given up, and point 2 above decides whether it works at all.) **Answer (developer, 2026-12-18): option C.**
+2. **`Ctrl-C` of `deliver`**: detach and leave the install running (recommended, with the message on how to re-attach or stop), or stop the unit as a foreground run does today? **Answer (developer, 2026-12-18): detach: `Ctrl-C` leaves the install running, the message says how to re-attach (run `deliver` again) and how to stop it.**
+3. **A VM with no `systemd-run` or no systemd as init**: stop before copying (exit 4 naming the cause, recommended since the scripts refuse such a VM anyway, exit 3), or run in the foreground with a warning (what the spec says now)? **Answer (developer, 2026-12-18): stop before copying, exit 4 naming the cause.**
+4. **An unread result found on the VM** (the unit ended while nobody watched): report it and consume it when the script is the same (recommended: the administrator does not wait for a repeated install), or always discard and run again (simpler, converges, but a finished install is redone)? **Answer (developer, 2026-12-18): report the result and consume it when the script is the same.**
+5. **The fixed folder**: `/tmp/easy-cs-ai-deliver/phase<N>` (as today, cleaned at reboot) is proposed; the alternative `/var/tmp` survives a reboot, which is not wanted here since the unit does not. **Answer (developer, 2026-12-18): `/tmp/easy-cs-ai-deliver/phase<N>`.**
+6. **A `--no-detach` option** to keep the foreground run for debugging (a script one wants to see die with the connection), or none (fewer modes to test)? Recommended: none. **Answer (developer, 2026-12-18): none, a single mode.**
 
-When the answers are in: the spec of [deliver](spec-deliver.md) is updated (the rules of the connection, the result, the tests, the points to verify), the [TODO](../TODO.md) line is replaced by what is left to write, and the status of this decision moves to accepted. Implementation is a separate pull request, after the approval.
+The spec of [deliver](spec-deliver.md) holds these answers (the rules of the connection, the result, the tests, the points to verify) and the [TODO](../TODO.md) line says what is left to write. Implementation is a separate pull request.
