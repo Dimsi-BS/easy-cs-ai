@@ -322,9 +322,18 @@ _int_full_name() {
     if [[ -n "$INT_PREFIX" ]]; then printf '%s-%s-%s' "$INT_PREFIX" "$INT_TOPOLOGY" "$1"; else printf '%s-%s' "$INT_TOPOLOGY" "$1"; fi
 }
 
-# _int_entry <vm>: the entry of a VM, the defaults overridden by its own fields.
+# _int_vm_resources <vm>: the `resources` of a VM in the configuration, {} when it has none
+# (docs/spec-config.md#resources: only vcpus, memory_mb, disk_gb and gpu_memory_gb are kept).
+_int_vm_resources() {
+    jq -c --arg v "$1" '[(.vms // [])[] | select((.name // "") == $v)][0].resources // {}
+        | with_entries(select(.key | IN("vcpus", "memory_mb", "disk_gb", "gpu_memory_gb")))' "$INT_CONFIG" 2>/dev/null || printf '{}\n'
+}
+
+# _int_entry <vm>: the entry of a VM, field by field: the `defaults` of the target, overridden by the
+# `resources` of the configuration (the size, not specific to a place), overridden by the entry of the
+# VM, which wins (docs/spec-integration-commands.md#the-target-file, docs/spec-kvm.md decision 5).
 _int_entry() {
-    jq -c --arg v "$1" '(.defaults // {}) + ((.vms // {})[$v] // {})' <<<"$INT_TARGET_JSON"
+    jq -c --arg v "$1" --argjson r "$(_int_vm_resources "$1")" '(.defaults // {}) + $r + ((.vms // {})[$v] // {})' <<<"$INT_TARGET_JSON"
 }
 
 # --- Outside world, isolated ---------------------------------------------------------------
