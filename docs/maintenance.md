@@ -123,10 +123,10 @@ easy-cs-ai relink /root/link-engine1.json --host engine1=10.0.0.5      # an addr
 ## Close the registration of LibreChat
 
 ```powershell
-easy-cs-ai install chat-interface librechat --allow-registration false
+easy-cs-ai install chat-interface librechat --keep-options --allow-registration false
 ```
 
-- **State left:** nobody can create an account any more; the accounts that exist are kept. Only the API container is recreated, not the database nor the web interface. Add every other option you changed at install (`--port`…), see above. `--allow-registration true` opens it again.
+- **State left:** nobody can create an account any more; the accounts that exist are kept. Only the API container is recreated, not the database nor the web interface. `--keep-options` keeps the other options you set at install (`--port`…); without it they go back to their default, see above. `--allow-registration true` opens it again.
 - Registration is open after a first install: the first account created becomes the administrator. It does not close by itself yet ([TODO](../TODO.md#components)).
 - **Test:** bats (`librechat.bats`), scenario (`lifecycle.sh`, step 4).
 

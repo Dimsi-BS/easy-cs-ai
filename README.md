@@ -28,7 +28,7 @@ sudo easy-cs-ai install --defaults   # llmfit, nginx, Ollama, LibreChat, then ll
 easy-cs-ai status
 ```
 
-Open `https://<hostname>:8443` (the certificate is self-signed, so the browser warns once). **Registration is open: the first account becomes the administrator.** Close it afterwards with `sudo easy-cs-ai install chat-interface librechat --allow-registration false`.
+Open `https://<hostname>:8443` (the certificate is self-signed, so the browser warns once). **Registration is open: the first account becomes the administrator.** Close it afterwards by running the install of the chat interface again with registration off: `sudo easy-cs-ai install chat-interface librechat --keep-options --allow-registration false` (`install` can be run again at any time, and `--keep-options` keeps the other options you set).
 
 The API is under `https://<hostname>/ollama-llama3.2-3b/v1`, with the key of the proxy:
 
