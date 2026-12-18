@@ -12,9 +12,9 @@ Settled with the developer on 2026-12-05 (the specification as a whole still wai
 2. **`destroy` deletes the disks and seeds** of the marked domains after a listing and a confirmation; `--keep-disks` leaves them.
 3. **`autostart` is on by default**, `autostart: false` in the target turns it off.
 4. **One copy of the code, in the package, in layer 3** (settled with the developer, 2026-12-11, correcting the first wording that put it in `install_scripts/lib/`, which holds the scripts that run **in** the VMs, not the tool that creates them). The creation of VMs is `vm_script/lib/integration-kvm.sh`, the KVM half of [the library of the integrations](spec-integration-commands.md#decisions) (`vm_script/lib/integration.sh` is the common half): the functions `kvm_check`, `kvm_find`, `kvm_create`, `kvm_address`, `kvm_mark_write`, `kvm_mark_read` and `kvm_destroy`. The `kvm` subcommand of the dispatcher (`package/bin/easy-cs-ai`) hands over to layer 3 and sources it, as `script` does, and `package/build.sh` already ships `vm_script/` whole. **`tests/integration/vm.sh` sources the same file** and calls `kvm_create` (it already runs `vm_script/script.sh` from the working tree); it keeps what only the tests need (the network of its own per VM, the `ECSAI_VM_*` variables), since the command creates no network ([decision 1](#decisions)). The move happens in a step after the first one (the first change does not touch `vm.sh`).
-5. **Sizes: `defaults` and overrides, plus `--size-from-plan`**, an option that fills the VMs the target gives no size for from the sizing of `plan` ([below](#the-target-file)).
+5. **Sizes: the `resources` of the configuration, overridden by the target** (developer, 2026-12-18, replacing the option `--size-from-plan`): the recommended VM of [model fit](spec-model-fit.md#recommended-vm) is written in the configuration as the [`resources`](spec-config.md#resources) of each VM, and `kvm` reads it. The target gives `defaults` and per-VM overrides, and a size written there wins ([below](#the-target-file)).
 6. **Addresses only** in the first version: the VMs reach one another by the addresses libvirt reports, no DNS names.
-7. **`--size-from-plan` takes the recommended quantisation of `plan` with its estimated margin** (settled 2026-12-05): memory and disk always; the vCPU count only when `plan` gives one (the `h` order of the generator), otherwise the value of `defaults`, or 4.
+7. **The sizes are those of the recommendation, margin included** (settled 2026-12-05, moved into the configuration on 2026-12-18): memory and disk when the VM has `resources`; the vCPU count only when the `h` order gave one, otherwise the value of the target's `defaults`, or 4. A VM with no size anywhere (no `resources`, nothing in the target) is exit 2 at `plan`, naming the VM: the command invents none.
 8. **Domains are named `<name_prefix>-<topology>-<vm>`, default prefix `ecsai`** (developer, 2026-12-11): the optional common field [`name_prefix`](spec-integration-commands.md#the-target-file), the same as in the CloudStack integration. The prefix is not a mark: a domain is ours only through its metadata ([marks](spec-integration-commands.md#marks)).
 9. **`multi-vm.sh` keeps the creation functions, and a new scenario `tests/integration/kvm.sh` calls `kvm apply`** (developer, 2026-12-11): the scenarios that drive the steps after the install (`update`, `rotate`, `replace`) go on running one phase at a time, and `kvm.sh` runs the command end to end (creation, `deliver`, marks, `destroy`) on a small topology, so that `kvm apply` and `deliver` are exercised by a test of their own.
 10. **DNS names stay open until the first real run** (developer, 2026-12-11): addresses only in this version ([decision 6](#decisions)), nothing to write for the names before that run.
@@ -32,7 +32,7 @@ KVM target file (network, storage, image, size of each VM) ─┤
                       ──► deliver : phase 1 on every VM, carry the link files, phase 2
 ```
 
-It reuses what the project already does for its own tests: [`tests/integration/vm.sh`](../tests/integration/README.md#the-vm-vmsh) creates a libvirt VM from an Ubuntu cloud image, a cloud-init seed and `virt-install`, and [`multi-vm.sh`](../tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh) runs three of them as one topology. This spec turns that test tool into a command of the package, driven by the configuration instead of by environment variables. It also gives the project a way to run a local AI on **one Linux server with no cloud**, which the CloudStack integration does not.
+The size of each VM is not typed again: it is the recommended VM of the [sizing](spec-model-fit.md#recommended-vm), written in the configuration ([`resources`](spec-config.md#resources)). It reuses what the project already does for its own tests: [`tests/integration/vm.sh`](../tests/integration/README.md#the-vm-vmsh) creates a libvirt VM from an Ubuntu cloud image, a cloud-init seed and `virt-install`, and [`multi-vm.sh`](../tests/integration/README.md#the-scenario-of-several-vms-multi-vmsh) runs three of them as one topology. This spec turns that test tool into a command of the package, driven by the configuration instead of by environment variables. It also gives the project a way to run a local AI on **one Linux server with no cloud**, which the CloudStack integration does not.
 
 ## Principles
 
@@ -46,13 +46,13 @@ The principles of every integration (cloud-agnostic configuration, one way to de
 ## Commands
 
 ```text
-easy-cs-ai integration kvm plan    <config> --target <target-file> [--generation <folder>] [--size-from-plan]
-easy-cs-ai integration kvm apply   <config> --target <target-file> [--generation <folder>] [--yes] [--create-only] [--only <vm>]... [--size-from-plan]
+easy-cs-ai integration kvm plan    <config> --target <target-file>
+easy-cs-ai integration kvm apply   <config> --target <target-file> [--yes] [--create-only] [--only <vm>]...
 easy-cs-ai integration kvm status  <config> --target <target-file>
 easy-cs-ai integration kvm destroy <config> --target <target-file> [--keep-disks] [--yes]
 ```
 
-The behaviour of the four verbs, `--generation`, `--json`, `--dry-run`, `--create-only`, `--only`, the exit codes, the target file and the marks is that of [spec: the commands of an integration](spec-integration-commands.md#commands); the delivery is [`deliver`](spec-deliver.md). What KVM adds:
+The behaviour of the four verbs, the [generation](spec-integration-commands.md#the-generation) (found from the marks, no option), `--json`, `--dry-run`, `--create-only`, `--only`, the exit codes, the target file and the marks is that of [spec: the commands of an integration](spec-integration-commands.md#commands); the delivery is [`deliver`](spec-deliver.md). What KVM adds:
 
 - **`plan`** prints the checks of the hypervisor, the image (cached or to download), and per VM the domain name, vCPU, memory, disk and network. It also warns when the VMs together ask for more memory or disk than the hypervisor has free.
 - **`apply`**: its **prepare** step downloads the base image if it is not cached and verifies it ([the image](#the-image)); its **create** step makes, per missing VM and in the order of the configuration, the disk, the seed, the domain, the [marks](#marks), and starts it; its **deliver** step is the common one, with the addresses libvirt reports ([below](#reaching-the-vms)).
@@ -72,10 +72,10 @@ JSON, `schema_version` 1, written by hand and kept next to the configuration. It
   "pool": "default",
   "image": { "name": "ubuntu-24.04" },
   "ssh": { "user": "ubuntu", "identity_file": "~/.ssh/ops-key" },
-  "defaults": { "vcpus": 4, "memory_mb": 16384, "disk_gb": 100 },
+  "defaults": { "vcpus": 4 },
   "vms": {
-    "engine": { "vcpus": 8, "memory_mb": 32768, "disk_gb": 300 },
-    "web":    { "memory_mb": 4096, "disk_gb": 40 }
+    "engine": { "vcpus": 8, "disk_gb": 300 },
+    "web":    {}
   }
 }
 ```
@@ -84,7 +84,7 @@ JSON, `schema_version` 1, written by hand and kept next to the configuration. It
 - `network`: the name of an **existing** libvirt network that the VMs join (NAT, bridged or isolated, as the administrator made it). All the VMs of a topology are on it, so that they reach one another (the web VM reaches the engine VM on the HTTPS port of its proxy, [next step 3](spec-multi-vm.md#next-steps)). The command creates **no network** in this version.
 - `pool`: the libvirt storage pool for the disks and the seeds (a directory pool, `default` by default).
 - `image`: see [the image](#the-image). `ssh.user` is the user the image's cloud-init creates; the `.pub` of `ssh.identity_file` goes in the seed.
-- In `vms.<name>`, **`--size-from-plan`** (on `plan` and `apply`, [decision 5](#decisions)) gives a VM that has no size of its own, in its entry or in `defaults`, the sizing of [`plan`](spec-model-fit.md) for its models; it needs llmfit and says so (exit 4) when it is absent, and the sizes it picks are printed in the plan as estimates, never as measurements. A size written in the target always wins. Sizes are `vcpus`, `memory_mb`, `disk_gb` (the virtual size of the root disk, which holds the system, the components and the models). A VM that needs more than the hypervisor has is said in the plan, never worked around.
+- **Sizes** ([decision 5](#decisions)). A VM is made with the [`resources`](spec-config.md#resources) of the configuration (`vcpus`, `memory_mb`, `disk_gb`: the virtual size of the root disk, which holds the system, the components and the models), and a size written in `vms.<name>` or in `defaults` **wins**, field by field, over the one of the configuration. The plan prints each size with where it comes from (*configuration*, *target*, *default*), and says they are estimates, never measurements. llmfit is **not needed** by the command: the sizing was done when the configuration was written. A VM that needs more than the hypervisor has is said in the plan, never worked around.
 - `autostart` (default `true`): whether the domain starts again when the hypervisor does. A local AI is a service, and a stack that stays down after a reboot is the first thing an administrator would hit.
 - **No credential in this file**: there is none to give, libvirt is reached as the user running the command.
 
@@ -124,7 +124,7 @@ The keys and the rules are those of the [marks of every integration](spec-integr
 
 ## Tests
 
-- **Unit tests (`bats`)**, with **fake `virsh`, `virt-install`, `qemu-img` and `xorriso`** (stubs on the `PATH` that record their arguments and keep a small state of domains, pools and networks in files), for the [tests common to every integration](spec-integration-commands.md#tests) and: a domain without the mark is exit 2 and never touched, nor destroyed; the seed holds the key and no script and no secret; a missing network, pool, image or tool is exit 4 before any write; the sizes against the hypervisor and against `plan`; `destroy` with and without `--keep-disks`.
+- **Unit tests (`bats`)**, with **fake `virsh`, `virt-install`, `qemu-img` and `xorriso`** (stubs on the `PATH` that record their arguments and keep a small state of domains, pools and networks in files), for the [tests common to every integration](spec-integration-commands.md#tests) and: a domain without the mark is exit 2 and never touched, nor destroyed; the seed holds the key and no script and no secret; a missing network, pool, image or tool is exit 4 before any write; the sizes (the `resources` of the configuration, the override of the target field by field, a VM with no size at all is exit 2) against the hypervisor; `destroy` with and without `--keep-disks`.
 - **Integration** on a real hypervisor, by hand like the other scenarios ([tests/integration](../tests/integration/README.md)): `multi-vm.sh` is the model. `vm.sh` creates its VMs with `kvm_create` from the package ([decision 4](#decisions)), so the creation the scenarios run is the code of the command; `multi-vm.sh` does not call the command: a new scenario, **`tests/integration/kvm.sh`**, runs `kvm apply` end to end ([decision 9](#decisions)). Until it is run, the command is *implemented, not verified*; the part already verified is the one `vm.sh` shares (the image, the seed, `virt-install`).
 
 ## What it relies on

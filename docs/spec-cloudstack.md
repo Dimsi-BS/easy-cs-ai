@@ -167,7 +167,7 @@ For every VM of the configuration, the page proposes, from the sizing and the Cl
 
 | Needed | Proposed from | CloudStack object |
 | --- | --- | --- |
-| Compute (vCPU, RAM, GPU) | The sizing of `plan` for the VM: RAM without GPU or GPU memory with one, whichever applies, the cores of the `h` order if given | The smallest **compute offering** that covers it, or a custom one when the offerings allow it; none large enough is said, not worked around |
+| Compute (vCPU, RAM, GPU) | The [`resources`](spec-config.md#resources) of the VM in the configuration (the recommended VM of `plan`: RAM without GPU or GPU memory with one, whichever applies, the cores of the `h` order if given) | The smallest **compute offering** that covers it, or a custom one when the offerings allow it; none large enough is said, not worked around |
 | Disk | The disk of `plan` (models plus system plus components) | The root disk size at deployment, or a data disk for the model store, per the offering rules of the cloud |
 | Image | Ubuntu 24.04 or Debian, the targets of the project | A **template** the account may use, which must support cloud-init user-data; the user chooses, the page only filters by its name and OS type |
 | Boot script | `script` (one script per VM, with the `VM:` header) | The **user-data** of the VM, base64, verified against the limit. **Proposed:** the phase 1 install script of each VM; a phase 2 link script is not user-data (it waits for other VMs), see [follow-up scripts](spec-multi-vm.md#follow-up-scripts) |
