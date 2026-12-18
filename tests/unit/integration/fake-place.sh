@@ -8,6 +8,7 @@
 #   FAKE_FAIL_MARK=<key>        the write of that mark fails
 #   FAKE_NO_ADDRESS=<vm>        the place reports no address for that VM
 #   FAKE_FAIL_DESTROY=<vm>      the destruction of that VM fails
+#   FAKE_SIZE=<json>            the size the place gives (default: the fields of the entry); FAKE_SIZE_FAIL=1: the hook fails
 
 _fake_log() { printf '%s\n' "$*" >>"$FAKE_LOG"; }
 _fake_vm() { printf '%s/vms/%s' "$FAKE_PLACE" "$1"; }
@@ -79,3 +80,11 @@ fake_destroy() {
 
 fake_destroy_note() { printf 'the disks are deleted with the VM\n'; }
 fake_notes() { printf 'open port 22 on the network\n'; }
+# the size the place gives (the optional hook of the library): the fields of the entry, unless FAKE_SIZE
+# (a JSON object printed as it is) or FAKE_SIZE_FAIL says otherwise
+fake_size() {
+    _fake_log "size $1"
+    [[ -z "${FAKE_SIZE_FAIL:-}" ]] || return 1
+    if [[ -n "${FAKE_SIZE:-}" ]]; then printf '%s\n' "$FAKE_SIZE"; return 0; fi
+    jq -c '{vcpus, memory_mb, disk_gb} | with_entries(select(.value != null))' <<<"$2"
+}

@@ -549,7 +549,7 @@ fake_gen() {
 }
 
 @test "a VM with no address after the wait is blocked (exit 4), the others go on" {
-    FAKE_NO_ADDRESS=engine yes_drive apply --timeout 0
+    FAKE_NO_ADDRESS=engine yes_drive apply --timeout-s 0
     [ "$status" -eq 4 ]
     [ -z "$(mark engine phase1)" ]
     [ -n "$(mark web phase1)" ]
@@ -607,7 +607,7 @@ fake_gen() {
 }
 
 @test "the exit code is that of the most serious problem: a creation that fails (1) and a VM with no address (4) give 4" {
-    FAKE_FAIL_CREATE=web FAKE_NO_ADDRESS=engine yes_drive apply --timeout 0
+    FAKE_FAIL_CREATE=web FAKE_NO_ADDRESS=engine yes_drive apply --timeout-s 0
     [ "$status" -eq 4 ]
 }
 
@@ -875,18 +875,18 @@ release_lock() { kill "${HOLDER:-0}" 2>/dev/null || true; }
     [ "$status" -eq 0 ]
 }
 
-@test "ssh.wait_s is the wait handed to deliver (default 300), and --timeout wins" {
+@test "ssh.wait_s is the wait handed to deliver (default 300), and --timeout-s wins" {
     yes_drive apply
-    grep -q -- '--timeout 300' "$STUB_LOG"
+    grep -q -- '--timeout-s 300' "$STUB_LOG"
     : >"$STUB_LOG"
     yes_drive destroy
     write_target '.ssh.wait_s = 90'
     yes_drive apply
-    grep -q -- '--timeout 90' "$STUB_LOG"
+    grep -q -- '--timeout-s 90' "$STUB_LOG"
     yes_drive destroy
     : >"$STUB_LOG"
-    yes_drive apply --timeout 12
-    grep -q -- '--timeout 12' "$STUB_LOG"
+    yes_drive apply --timeout-s 12
+    grep -q -- '--timeout-s 12' "$STUB_LOG"
 }
 
 @test "ssh.wait_s is validated with the other ssh fields (exit 2)" {
@@ -982,4 +982,143 @@ JSON
     [[ "$output" == *"c 2=failed"$'\t'"4"$'\t'"unreachable"$'\t'"no answer|"* ]]
     [[ "$output" == *"d 1=failed"$'\t'"5"$'\t'"transfer"$'\t'"scp failed|"* ]]
     [[ "$output" == *"e 1=|"* ]]
+}
+
+# --- the size warning: the library compares (docs/decision-integration-open-points.md, 1) ---------
+
+@test "a VM smaller than its resources is a warning in the text of plan and in the warnings of --json, with no exit code" {
+    jq '.vms[0].resources = {vcpus: 8, memory_mb: 16384, disk_gb: 60}' "$CFG" >"$CFG.2" && mv "$CFG.2" "$CFG"
+    write_target '.vms.engine = {vcpus: 4, memory_mb: 16384, disk_gb: 80}'
+    drive plan
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Warning: engine: vcpus is 4, smaller than the 8 of the configuration"* ]]
+    # equal or larger: nothing; strictly smaller only
+    [[ "$output" != *"memory_mb is"* && "$output" != *"disk_gb is"* ]]
+    drive plan --json
+    [ "$status" -eq 0 ]
+    jq -e '[.warnings[] | select(.kind == "size_smaller")] == [{kind: "size_smaller", text: .warnings[0].text, vm: "engine", field: "vcpus", have: 4, wanted: 8}]' <<<"$output"
+}
+
+@test "the warning is printed again before the confirmation of apply, never blocks, and the VMs are created" {
+    jq '.vms[0].resources = {vcpus: 8}' "$CFG" >"$CFG.2" && mv "$CFG.2" "$CFG"
+    write_target '.vms.engine = {vcpus: 2}'
+    yes_drive apply
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Warning: engine: vcpus is 2"* ]]
+    [ "$(fake_calls create)" -eq 2 ]
+    # once: not repeated in the report at the end
+    [ "$(grep -c 'Warning: engine: vcpus' <<<"$output")" -eq 1 ]
+}
+
+@test "a figure the integration does not give is said, never silence; a figure the configuration does not give is not compared" {
+    jq '.vms[0].resources = {vcpus: 4, memory_mb: 8192}' "$CFG" >"$CFG.2" && mv "$CFG.2" "$CFG"
+    FAKE_SIZE='{"vcpus": 4}' drive plan --json
+    [ "$status" -eq 0 ]
+    jq -e '[.warnings[] | {kind, vm, field, have, wanted}] == [{kind: "size_unknown", vm: "engine", field: "memory_mb", have: null, wanted: 8192}]' <<<"$output"
+    FAKE_SIZE='{"vcpus": 4}' drive plan
+    [[ "$output" == *"Warning: size of engine not checked: memory_mb unknown"* ]]
+}
+
+@test "gpu_memory_gb is not compared: one line says the administrator checks it" {
+    jq '.vms[0].resources = {vcpus: 2, gpu_memory_gb: 24}' "$CFG" >"$CFG.2" && mv "$CFG.2" "$CFG"
+    drive plan --json
+    jq -e '[.warnings[] | select(.kind == "gpu_memory_not_checked") | {vm, field, wanted}] == [{vm: "engine", field: "gpu_memory_gb", wanted: 24}]' <<<"$output"
+    ! jq -e '.warnings[] | select(.kind == "size_smaller" or .kind == "size_unknown")' <<<"$output"
+}
+
+@test "a VM with no resources is not checked, and the integration is not asked its size" {
+    drive plan --json
+    [ "$status" -eq 0 ]
+    jq -e '.warnings == []' <<<"$output"
+    [ "$(fake_calls size)" -eq 0 ]
+}
+
+@test "a hook that fails, or an integration with no hook, says the size was not checked" {
+    jq '.vms[0].resources = {vcpus: 4}' "$CFG" >"$CFG.2" && mv "$CFG.2" "$CFG"
+    FAKE_SIZE_FAIL=1 drive plan --json
+    [ "$status" -eq 0 ]
+    jq -e '[.warnings[] | select(.kind == "size_not_checked") | .vm] == ["engine"]' <<<"$output"
+    sed 's/^fake_size() {/fake_size_disabled() {/' "$T/fake-place.sh" >"$BATS_TEST_TMPDIR/fake-nosize.sh"
+    sed "s|fake-place.sh|$BATS_TEST_TMPDIR/fake-nosize.sh|; s|\"\$ROOT/tests/unit/integration/$BATS_TEST_TMPDIR|\"$BATS_TEST_TMPDIR|" "$DRIVER" >/dev/null
+    run --separate-stderr bash -c "source '$T/../../../install_scripts/lib/common.sh'; source '$T/../../../vm_script/lib/integration.sh'; source '$BATS_TEST_TMPDIR/fake-nosize.sh'; INT_SCRIPT_ARGS=(--package-version 0.1.0); integration_main fake plan '$CFG' --target '$TARGET' --json"
+    [ "$status" -eq 0 ]
+    jq -e '[.warnings[] | select(.kind == "size_not_checked")] | length == 1' <<<"$output"
+}
+
+# --- the timeouts: one per wait, the unit in the name (decision 2) ---------------------------------
+
+@test "--timeout is refused: it was renamed --timeout-s" {
+    yes_drive apply --timeout 5
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"renamed --timeout-s"* ]]
+    [ "$(writes)" -eq 0 ]
+}
+
+@test "--timeout-s needs a number of seconds" {
+    drive plan --timeout-s soon
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"--timeout-s needs a number of seconds"* ]]
+}
+
+@test "the wait for the address says which wait ended and the value" {
+    FAKE_NO_ADDRESS=engine yes_drive apply --timeout-s 0 --json
+    [ "$status" -eq 4 ]
+    jq -e '.vms[0].causes.phase1 | contains("wait for the address ended after 0s") and contains("--timeout-s")' <<<"$output"
+}
+
+# --- the next steps after an apply (decision 3) -----------------------------------------------------
+
+@test "a complete apply prints no next step and the --json document has an empty next_steps" {
+    yes_drive apply --json
+    [ "$status" -eq 0 ]
+    jq -e '.next_steps == []' <<<"$output"
+    yes_drive destroy
+    yes_drive apply
+    [[ "$output" != *"What is left to do"* ]]
+    [[ "$output" == *"Done: every VM"* ]]
+}
+
+@test "after a failed phase 2 the steps of the link stay (allow-network, copy-link-file, run-link), run-install is gone, with the resume command" {
+    STUB_FAIL_P2=web yes_drive apply --json
+    [ "$status" -eq 1 ]
+    jq -e '[.next_steps[].id] == ["allow-network", "copy-link-file", "run-link"]' <<<"$output"
+    jq -e '.next_steps[0] | .vm_ref == "engine" and .link == {from: "engine", to: "web"} and (.text | length > 0)' <<<"$output"
+    yes_drive destroy
+    STUB_FAIL_P2=web yes_drive apply
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"What is left to do:"* ]]
+    [[ "$output" == *"  1. Let the VM web reach the VM engine."* ]]
+    [[ "$output" == *"  3. On the VM web, run its link script."* ]]
+    [[ "$output" != *"Run each script as root"* ]]
+    [[ "$stderr" == *"resume with"* ]]
+}
+
+@test "a phase 1 that fails keeps run-install, and the steps after it" {
+    STUB_FAIL_P1=engine yes_drive apply --json
+    [ "$status" -ne 0 ]
+    jq -e '[.next_steps[].id] == ["run-install", "allow-network", "copy-link-file", "run-link"]' <<<"$output"
+}
+
+@test "the resume that succeeds drops the steps: they are read from the marks of the generation, not remembered" {
+    STUB_FAIL_P2=web yes_drive apply
+    [ "$status" -eq 1 ]
+    yes_drive apply --json
+    [ "$status" -eq 0 ]
+    jq -e '.next_steps == []' <<<"$output"
+}
+
+@test "--create-only leaves every step: nothing was run" {
+    yes_drive apply --create-only --json
+    [ "$status" -eq 0 ]
+    jq -e '[.next_steps[].id] == ["run-install", "allow-network", "copy-link-file", "run-link"]' <<<"$output"
+}
+
+@test "plan and status have no next_steps key; apply with nothing to do has an empty one" {
+    yes_drive apply
+    drive plan --json
+    ! jq -e 'has("next_steps")' <<<"$output"
+    drive status --json
+    ! jq -e 'has("next_steps")' <<<"$output"
+    yes_drive apply --json
+    jq -e '.next_steps == []' <<<"$output"
 }

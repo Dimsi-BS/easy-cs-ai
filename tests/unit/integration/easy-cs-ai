@@ -42,7 +42,14 @@ script)
     for vm in $(jq -r '(.links // [])[] | .chat_interface.vm_ref' "$config" | sort -u); do
         printf 'link\n' >"$dir/easy-cs-ai-2-link-$vm.sh"
     done
-    jq -nc --arg d "$dir" --arg g "$id" '{generation: $g, directory: $d, scripts: []}'
+    # the next_steps of the real `script --json` (objects, docs/spec-multi-vm.md#the-next-steps-as-objects)
+    steps="$(jq -c 'def step($id; $vm; $script; $link; $text): {id: $id, vm_ref: $vm, script: $script, link: $link, text: $text};
+        [(.links // [])[] | select(.model.vm_ref != .chat_interface.vm_ref) | {from: .model.vm_ref, to: .chat_interface.vm_ref}] as $l
+        | [step("run-install"; null; {phase: 1, kind: "install"}; null; "Run each script as root on its VM.")]
+        + [($l | unique_by([.from, .to])[]) as $k | step("allow-network"; $k.from; null; $k; "Let the VM \($k.to) reach the VM \($k.from)."),
+            step("copy-link-file"; $k.from; null; $k; "Copy the link file of the VM \($k.from) to the VM \($k.to).")]
+        + [($l | map(.to) | unique[]) as $t | step("run-link"; $t; {phase: 2, kind: "link"}; null; "On the VM \($t), run its link script.")]' "$config")"
+    jq -nc --arg d "$dir" --arg g "$id" --argjson s "$steps" '{generation: $g, directory: $d, scripts: [], next_steps: $s}'
     ;;
 deliver)
     log "deliver $*"

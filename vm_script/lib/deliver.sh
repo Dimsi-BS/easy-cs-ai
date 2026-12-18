@@ -109,7 +109,7 @@ where they are. The scripts are re-runnable: running deliver again is safe.
                         without it, a new one is generated in the current folder
   --phase 1|2           only that phase (with 2, phase 1 is trusted to be done)
   --only <vm>           only this VM (repeatable)
-  --timeout <s>         how long to wait for a VM to answer on SSH (default 300; exit 4)
+  --timeout-s <s>       seconds to wait for a VM to answer on SSH (default 300; exit 4)
   --yes                 do not ask for confirmation
   --dry-run             print what would be copied and run; connect to nothing, write nothing
   --json                print one JSON document on stdout: per VM and phase, done, failed
@@ -151,18 +151,19 @@ deliver_parse_args() {
         --json) DELIVER_JSON=1 ;;
         --yes | -y) DELIVER_YES=1 ;;
         --upgrade) DELIVER_SCRIPT_ARGS+=(--upgrade) ;;
-        --hosts | --generation | --phase | --only | --timeout | --package-url | --package-version | --package-format | --package-sha256 | --package-file)
+        --hosts | --generation | --phase | --only | --timeout-s | --package-url | --package-version | --package-format | --package-sha256 | --package-file)
             [[ $# -gt 0 ]] || deliver_fail "$EXIT_USAGE" "$arg needs a value"
             case "$arg" in
             --hosts) DELIVER_HOSTS_FILE="$1" ;;
             --generation) DELIVER_GEN_ARG="$1" ;;
             --phase) DELIVER_PHASE="$1" ;;
             --only) DELIVER_ONLY+=("$1") ;;
-            --timeout) DELIVER_TIMEOUT="$1" ;;
+            --timeout-s) DELIVER_TIMEOUT="$1" ;;
             *) DELIVER_SCRIPT_ARGS+=("$arg" "$1") ;;
             esac
             shift
             ;;
+        --timeout) deliver_fail "$EXIT_USAGE" "--timeout was renamed --timeout-s (the unit is in the name)" ;;
         -*) deliver_fail "$EXIT_USAGE" "unknown argument: $arg" ;;
         *)
             [[ -z "$DELIVER_CONFIG" ]] || deliver_fail "$EXIT_USAGE" "one configuration file at a time"
@@ -175,7 +176,7 @@ deliver_parse_args() {
     [[ -n "$DELIVER_HOSTS_FILE" ]] ||
         deliver_fail "$EXIT_USAGE" "deliver needs --hosts <hosts-file>" "the hosts document says where each VM of the configuration is"
     case "$DELIVER_PHASE" in "" | 1 | 2) ;; *) deliver_fail "$EXIT_USAGE" "--phase must be 1 or 2" ;; esac
-    [[ "$DELIVER_TIMEOUT" =~ ^[0-9]+$ ]] || deliver_fail "$EXIT_USAGE" "--timeout needs a number of seconds"
+    [[ "$DELIVER_TIMEOUT" =~ ^[0-9]+$ ]] || deliver_fail "$EXIT_USAGE" "--timeout-s needs a number of seconds"
     if [[ -n "$DELIVER_GEN_ARG" && ${#DELIVER_SCRIPT_ARGS[@]} -gt 0 ]]; then
         deliver_fail "$EXIT_USAGE" "the package options go to the generation, which --generation does not make"
     fi
@@ -383,7 +384,7 @@ deliver_pin() {
 }
 
 # deliver_ready <vm>: wait for SSH on a VM (pinning its key first when a fingerprint is given), until it
-# answers or --timeout. Succeeds, or returns 4 with the reason in DELIVER_REASON and the kind of the
+# answers or --timeout-s. Succeeds, or returns 4 with the reason in DELIVER_REASON and the kind of the
 # failure in DELIVER_KIND (unreachable, host_key).
 DELIVER_REASON="" DELIVER_KIND=""
 deliver_ready() {
