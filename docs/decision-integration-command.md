@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed (developer, 2026-12-18: the principle), specification only. Nothing of this is written: the library of the integrations takes the name of the integration as an argument and does not depend on it. It is not about [the integration order](decision-integration-order.md), which ranks alternative components.
+**Status:** proposed (developer, 2026-12-18: the principle), the dispatcher is written and unit-tested with a fake integration (`cmd_integration` of `package/bin/easy-cs-ai`); no integration is shipped yet. The library of the integrations takes the name of the integration as an argument and does not depend on it. It is not about [the integration order](decision-integration-order.md), which ranks alternative components.
 
 ## Context
 
@@ -29,7 +29,7 @@ The specifications made each integration a **word of the root**: `easy-cs-ai clo
 ## Consequences
 
 - **The commands change in the specifications only.** The common library (`integration_main <integration> <verb> <args>`) keeps its interface: the dispatcher of `integration` is the one that calls it.
-- **The dispatcher and the help are to write** with the first integration: the `integration` node in [the tree of commands](spec-cli.md#the-tree-of-commands), the list of integrations read from the files shipped, and the refusals below. They are in [TODO](../TODO.md#delivery-shared-by-the-cloudstack-and-kvm-integrations).
+- **The dispatcher and the help are written** (done): the `integration` node in [the tree of commands](spec-cli.md#the-tree-of-commands), the list of integrations read from the files shipped, and the refusals below. They are in [TODO](../TODO.md#delivery-shared-by-the-cloudstack-and-kvm-integrations).
 - **A longer command** than `kvm apply`. The commands people type every day are not affected.
 - **Two words for what a person may call the same thing**: `integration` here, and "integration" for the tests that run on a VM (`tests/integration/`), which are not commands of the CLI.
 

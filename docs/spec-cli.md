@@ -52,8 +52,8 @@ easy-cs-ai [global options] <command> [arguments…]
 | `exec <type> <name> <command> [arguments…]` | Run the component's own program (`ollama`, `nginx`…) aimed at the instance installed by easy-cs-ai (its address, its Compose file), the tool's arguments untouched, see [Native tool commands](#native-tool-commands) |
 | `component [<type>]` | List the component types and their components, or the components of one type, see [Dispatch](#dispatch) |
 | `component <type> <name> <action> [arguments…]` | Component command: an action of the contract, forwarded to the script |
-| `integration [<name>]` | **Proposed.** List the integrations (a cloud or a hypervisor where the VMs of a configuration are created), or the help of one, see [Integrations](#integrations) |
-| `integration <name> plan\|apply\|status\|destroy <file> --target <file> […]` | **Proposed.** The four verbs of an integration ([spec](spec-integration-commands.md)): create the VMs of a configuration in the place the target file names, then run [`deliver`](spec-deliver.md) |
+| `integration [<name>]` | List the integrations (a cloud or a hypervisor where the VMs of a configuration are created), or the help of one, see [Integrations](#integrations) |
+| `integration <name> plan\|apply\|status\|destroy <file> --target <file> […]` | The four verbs of an integration ([spec](spec-integration-commands.md)): create the VMs of a configuration in the place the target file names, then run [`deliver`](spec-deliver.md) |
 
 - `<type>` is one of `engine`, `chat-interface`, `proxy`, `provisioning` (the contract types). `install` accepts all four, since `proxy` and `provisioning` are required by other commands (see [Dependencies](#dependencies)). The types are values of the commands, never commands: see [the decision](decision-component-command.md).
 - **Global options**, accepted before the command: `--help`, `--version`, `--verbose`, `--dry-run`, `--json`. After the command, `status`, `add`, `remove`, `apply`, `config`, `catalog`, `host`, `guide`, `run-phase` and `relink` accept the last three too; for `install` and `uninstall`, `--json` is the CLI's and `--dry-run` goes to the components, which print their own plan; after a component command they are forwarded as they are, since the scripts accept the same ones, and `script` accepts the last three itself (`--json`, `--dry-run`, `--verbose`; `config` takes `--dry-run` and `--verbose`, a session being interactive, `--json` is refused); after `exec` they belong to the tool, so they go **before** `exec`.
@@ -108,7 +108,7 @@ easy-cs-ai
 │   │   └── ollama <action> [arguments]
 │   └── chat-interface
 │       └── librechat <action> [arguments]
-├── integration                                    create the VMs of a configuration in a cloud or on a hypervisor (proposed)
+├── integration                                    create the VMs of a configuration in a cloud or on a hypervisor
 │   ├── cloudstack plan|apply|status|destroy <file> --target <file> […]
 │   └── kvm plan|apply|status|destroy <file> --target <file> […]
 ├── exec <type> <name> <command> [arguments]       the component's own program
@@ -147,7 +147,7 @@ The CLI resolves names against the scripts actually shipped (`<libdir>/<type>/<n
 
 ### Integrations
 
-**Proposed, nothing written** ([decision](decision-integration-command.md)). An integration is a layer above the configuration, not a component: `easy-cs-ai integration <name> <verb>` creates the VMs of a configuration where they must live, then hands them to [`deliver`](spec-deliver.md) ([spec: the commands of an integration](spec-integration-commands.md)).
+**Dispatcher implemented** (`cmd_integration` of `package/bin/easy-cs-ai`, unit-tested with a fake integration; no integration is shipped yet, so the list is empty) ([decision](decision-integration-command.md)). An integration is a layer above the configuration, not a component: `easy-cs-ai integration <name> <verb>` creates the VMs of a configuration where they must live, then hands them to [`deliver`](spec-deliver.md) ([spec: the commands of an integration](spec-integration-commands.md)).
 
 | Command line | Resolved to |
 | --- | --- |

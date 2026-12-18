@@ -2,7 +2,7 @@
 # easy-cs-ai: dispatcher over the layer 1 install scripts, see docs/spec-cli.md.
 # Implemented: help, version, status, install, uninstall, add, remove (in
 # lib/cli-models.sh), apply (lib/cli-apply.sh), component (contract actions of a
-# component, and the lists), exec (native tool commands), config new, config edit, script and deliver (hand over to
+# component, and the lists), integration (hand over to vm_script/lib), exec (native tool commands), config new, config edit, script and deliver (hand over to
 # vm_script/).
 set -euo pipefail
 
@@ -126,6 +126,7 @@ print_tree() {
     tree_row 0 '' "$T" 'deliver <file> --hosts <file> [--generation <dir>] [--phase 1|2]' 'run the scripts on existing VMs by SSH'
     tree_row 0 '' "$T" 'run-phase <install|link> <bundle> [link-file...]' 'used by the generated scripts'
     tree_row 0 '' "$T" 'relink <link-file>... [--host <vm>=<host>]' 'repoint a web VM to an engine VM again'
+    tree_row 0 '' "$T" 'integration [<name> [plan|apply|status|destroy <file> --target <file> ...]]' 'VMs of a file, created where they live'
     tree_row 0 '' "$T" 'component' 'the types and their components'
     last_type="${TYPES[${#TYPES[@]} - 1]}"
     for t in "${TYPES[@]}"; do
@@ -642,6 +643,81 @@ cmd_component() {
     run_script "$type" "$name" "$@"
 }
 
+# --- integration ------------------------------------------------------------------------
+
+# integration_lib_dir: the folder vm_script/lib of the package (same search as hand_over).
+integration_lib_dir() {
+    local dir
+    for dir in "$HOME_DIR/vm_script/lib" "$HOME_DIR/../vm_script/lib"; do
+        if [[ -f "$dir/integration.sh" ]]; then
+            printf '%s\n' "$dir"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# integration_names: the integrations shipped, one per line: the files integration-<name>.sh of the
+# library, never a list of the CLI (a new integration needs no change here).
+integration_names() {
+    local dir f n
+    dir="$(integration_lib_dir)" || return 0
+    for f in "$dir"/integration-*.sh; do
+        [[ -f "$f" ]] || continue
+        n="${f##*/integration-}"
+        n="${n%.sh}"
+        if [[ "$n" =~ ^[a-z][a-z0-9]*$ ]]; then printf '%s\n' "$n"; fi
+    done
+    return 0
+}
+
+# cmd_integration [<name> [<verb> [arguments…]]]: see docs/spec-cli.md#integrations. With no name it
+# is a listing, a human rendering that has no JSON form. The verbs are run by integration_main of
+# vm_script/lib/integration.sh, with the file of the integration sourced.
+cmd_integration() {
+    local name="${1:-}" verb="${2:-}" a names valid
+    names="$(integration_names)"
+    valid="${names//$'\n'/ }"
+    if [[ -z "$name" || "$name" == --* ]]; then
+        local json="$_OPT_JSON"
+        for a in "$@"; do
+            [[ "$a" != --json ]] || json=1
+        done
+        ((!json)) || fail "$EXIT_USAGE" "the list of integrations is not available with --json" \
+            "it is a human rendering; the integrations are the files vm_script/lib/integration-<name>.sh"
+        for a in "$@"; do
+            case "$a" in
+            --json | --dry-run | --verbose) ;;
+            *) fail "$EXIT_USAGE" "unexpected argument '$a'" "usage: easy-cs-ai integration [<name> [plan|apply|status|destroy ...]]" ;;
+            esac
+        done
+        if [[ -n "$names" ]]; then printf '%s\n' "$names"; fi
+        return 0
+    fi
+    if [[ -z "$names" || $'\n'"$names"$'\n' != *$'\n'"$name"$'\n'* ]]; then
+        fail "$EXIT_USAGE" "unknown integration '$name'" "integrations: ${valid:-none}"
+    fi
+    local lib
+    lib="$(integration_lib_dir)"
+    shift
+    if [[ -z "$verb" || "$verb" == --help ]]; then
+        # the help of the integration: its options, from the library
+        verb=plan
+        set -- --help
+    else
+        case "$verb" in
+        plan | apply | status | destroy) shift ;;
+        *) fail "$EXIT_USAGE" "unknown verb '$verb' for integration $name" "verbs: plan apply status destroy" ;;
+        esac
+    fi
+    export EASY_CS_AI_HOME="$HOME_DIR" EASY_CS_AI_CLI_VERSION="$CLI_VERSION" EASY_CS_AI_CLI="$CLI_SELF"
+    export EASY_CS_AI_BIN="${EASY_CS_AI_BIN:-$CLI_SELF}"
+    # the global options (given before the command) go after the verb, where the library reads them
+    exec bash -c 'lib="$1" name="$2"; shift 2
+        source "$lib/integration.sh"; source "$lib/integration-$name.sh"
+        integration_main "$name" "$@"' integration "$lib" "$name" "$verb" "$@" "${GFLAGS[@]}"
+}
+
 # --- config new, config edit and script ------------------------------------------------------
 
 # hand_over <program> <args…>: hand over to a program of the VM script generator, which reads the
@@ -747,9 +823,13 @@ main() {
         ;;
     guide) cmd_guide "$@" ;;
     component) cmd_component "$@" ;;
+    integration) cmd_integration "$@" ;;
     *)
         if [[ "$command" == generate ]]; then
             fail "$EXIT_USAGE" "unknown command 'generate': it is split in two commands" "to create a configuration: easy-cs-ai config new, to change one: easy-cs-ai config edit <file>; to make the scripts from it: easy-cs-ai script <file>"
+        fi
+        if [[ $'\n'"$(integration_names)"$'\n' == *$'\n'"$command"$'\n'* ]]; then
+            fail "$EXIT_USAGE" "unknown command '$command'" "an integration is a value of integration: easy-cs-ai integration $command …"
         fi
         if is_type "$command"; then
             fail "$EXIT_USAGE" "unknown command '$command'" "the commands of a component go through component: easy-cs-ai component $command …"
