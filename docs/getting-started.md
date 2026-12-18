@@ -6,7 +6,7 @@
 
 What works today (tested on a throw-away Ubuntu 24.04 VM, CPU only): installing an inference engine (Ollama), the HTTPS and API key reverse proxy (nginx, self-signed certificate), a chat interface (LibreChat) and a first model, then using them. vLLM (needs an NVIDIA GPU) is written but untested on one, and AnythingLLM is not integrated yet (see the [status](status.md)).
 
-You need an Ubuntu 24.04 machine (a VM is ideal; Debian 12 or 13 is targeted too, but not run yet, see [supported distributions](supported-distributions.md)), root access, internet access, and about 10 GB of disk and 6 GB of RAM for the default model.
+You need an Ubuntu 24.04 machine (a VM is ideal, see [supported distributions](supported-distributions.md)), root access, internet access, and about 10 GB of disk and 6 GB of RAM for the default model.
 
 ## 1. Install the CLI
 

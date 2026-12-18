@@ -59,7 +59,7 @@ Then run `easy-cs-ai-1-install-<engine-vm>.sh` and `easy-cs-ai-1-install-<web-vm
 
 What this release does not do, or has not been run on. Nothing here is a surprise: the [status](docs/status.md) and the [supported distributions](docs/supported-distributions.md) say the same.
 
-- **Platforms.** Ubuntu 24.04 on CPU only has been run. Debian 12 and 13 are targeted, not run (out of rc4). vLLM and any GPU are written, never run on one. AnythingLLM is not integrated.
+- **Platforms.** Ubuntu 24.04 on CPU only has been run. vLLM and any GPU are written, never run on one. AnythingLLM is not integrated.
 - **Several VMs.** One engine VM linked from one web VM has been run; three VMs or more are not a target of rc4. Moving a model to another engine VM has no command. Easy-cs-ai moves no file between VMs: you copy the link file with your own means, and it is a secret (mode `0600`).
 - **Certificates.** The default certificate is self-signed (browsers warn, `curl` needs `-k`). `provided` ran on a VM, Let's Encrypt only against a test server, never against the real service.
 - **Accounts.** Registration in LibreChat stays open after the install: the first account becomes the administrator, so create it right away, then close the registration.
@@ -68,7 +68,7 @@ What this release does not do, or has not been run on. Nothing here is a surpris
 
 ## Requirements
 
-Ubuntu 24.04, systemd, `x86_64` or `aarch64`, root, internet. This release has run on Ubuntu 24.04, CPU only. Debian 12 and 13 are targeted but not run, and a GPU and a real Let's Encrypt certificate are untested: see the [supported distributions](docs/supported-distributions.md) and the [status](docs/status.md).
+Ubuntu 24.04, systemd, `x86_64` or `aarch64`, root, internet. This release has run on Ubuntu 24.04, CPU only. A GPU and a real Let's Encrypt certificate are untested: see the [supported distributions](docs/supported-distributions.md) and the [status](docs/status.md).
 
 ## Architecture
 
