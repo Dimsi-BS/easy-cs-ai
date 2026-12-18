@@ -36,11 +36,11 @@
 #                                      (0 when it is not its own).
 #
 # The functions that touch the outside world are isolated: _int_generate (script),
-# _int_validate_config, _int_validate_hosts and _int_deliver (the command deliver),
+# _int_validate_hosts and _int_deliver (the command deliver),
 # _int_deliver_result (the shape of its --json) and _int_forget_host.
 #
 # Shape of the --json documents of plan, apply and status:
-#   { command, topology, name_prefix, generation: {id, directory} | null, checks: [{ok, text}],
+#   { command, topology, name_prefix, generation: {id, directory, action: "new"|"resume"} | null, checks: [{ok, text}],
 #     vms: [{ name, full_name, state, address, marks: {..},
 #             steps: {create, phase1, phase2}, causes: {<step>: text}, failures: [..] }],
 #     not_in_configuration: [..], warnings: [..], exit_code }
@@ -64,7 +64,7 @@ readonly INT_NAME_LIMIT=63
 readonly INT_FINGERPRINT_RE='^SHA256:[A-Za-z0-9+/]{43}$'
 readonly INT_SECRET_KEYS='apikey secretkey password token secret'
 
-INT_NAME="" INT_VERB="" INT_CONFIG="" INT_TARGET="" INT_GENERATION_OPT=""
+INT_NAME="" INT_VERB="" INT_CONFIG="" INT_TARGET=""
 INT_YES=0 INT_CREATE_ONLY=0 INT_JSON=0 INT_DRY=0 INT_TIMEOUT=300
 INT_ONLY=()
 INT_SCRIPT_ARGS=()   # package options handed to `script` when it generates (--package-version, ...)
@@ -72,7 +72,7 @@ INT_CONSUMED=0
 INT_TMP=""
 INT_TARGET_JSON="" INT_CONFIG_JSON="" INT_TARGET_DIR=""
 INT_PREFIX="" INT_TOPOLOGY="" INT_VM_NAMES=() INT_LINKS='[]'
-INT_GEN_ID="" INT_GEN_DIR="" INT_GEN_NEW=0 INT_VERSION=""
+INT_GEN_ID="" INT_GEN_DIR="" INT_GEN_NEW=0 INT_GEN_WHY="" INT_VERSION=""
 INT_VMS='[]' INT_CHECKS='[]' INT_WARNINGS='[]' INT_NOT_IN_CONFIG='[]'
 INT_CODE=0
 INT_IDENTITY=""
@@ -135,7 +135,6 @@ _int_usage() {
 Usage: $INT_NAME <plan|apply|status|destroy> <config> --target <target-file> [options]
 
   --target <file>        the target file (the place: names, SSH), required
-  --generation <folder>  plan, apply: reuse an existing generation (what was reviewed is what runs)
   --yes                  apply, destroy: do not ask for confirmation
   --create-only          apply: create and mark the VMs, run nothing on them
   --only <vm>            apply: restrict every step to this VM (repeatable)
@@ -157,11 +156,13 @@ _int_parse_args() {
         --json) INT_JSON=1 ;;
         --yes) INT_YES=1 ;;
         --create-only) INT_CREATE_ONLY=1 ;;
-        --target | --generation | --only | --timeout)
+        --generation)
+            _int_fail "$EXIT_USAGE" "--generation is not an option of $INT_VERB: it finds its generation from the marks (the scripts of a reviewed generation are run with: easy-cs-ai deliver <config> --hosts <file> --generation <folder>)"
+            ;;
+        --target | --only | --timeout)
             [[ $# -gt 0 ]] || _int_fail "$EXIT_USAGE" "$arg needs a value"
             case "$arg" in
             --target) INT_TARGET="$1" ;;
-            --generation) INT_GENERATION_OPT="$1" ;;
             --only) INT_ONLY+=("$1") ;;
             --timeout)
                 [[ "$1" =~ ^[0-9]+$ ]] || _int_fail "$EXIT_USAGE" "--timeout needs a number of seconds"
@@ -189,10 +190,6 @@ _int_parse_args() {
     [[ -n "$INT_TARGET" ]] || _int_fail "$EXIT_USAGE" "$INT_VERB needs --target <target-file>"
     [[ -r "$INT_CONFIG" ]] || _int_fail "$EXIT_USAGE" "cannot read the configuration $INT_CONFIG"
     [[ -r "$INT_TARGET" ]] || _int_fail "$EXIT_USAGE" "cannot read the target file $INT_TARGET"
-    case "$INT_VERB" in
-    plan | apply) ;;
-    *) [[ -z "$INT_GENERATION_OPT" ]] || _int_fail "$EXIT_USAGE" "--generation is an option of plan and apply" ;;
-    esac
     if [[ "$INT_VERB" != apply ]]; then
         if ((INT_CREATE_ONLY || ${#INT_ONLY[@]} > 0)); then _int_fail "$EXIT_USAGE" "--create-only and --only are options of apply"; fi
     fi
@@ -338,17 +335,6 @@ _int_entry() {
 
 # --- Outside world, isolated ---------------------------------------------------------------
 
-# _int_validate_config: the validation of `script`, here for a generation that is reused (a new
-# generation is validated by `script` itself). Exit 2 on an error.
-_int_validate_config() {
-    local out rc=0
-    out="$("$(_int_bin)" config validate "$INT_CONFIG" --json 2>&1)" || rc=$?
-    if ((rc != 0)); then
-        printf '%s\n' "$out" >&2
-        _int_fail "$EXIT_USAGE" "the configuration $INT_CONFIG is invalid"
-    fi
-}
-
 # _int_generate <parent>: what `easy-cs-ai script <config> --output-in <parent>` does; prints the folder
 # written. The option is named by EASY_CS_AI_SCRIPT_OUTPUT_OPT (default --output-in).
 _int_generate() {
@@ -414,24 +400,53 @@ _int_generation_version() {
 
 # --- The generation ------------------------------------------------------------------------
 
-# _int_prepare_generation: reuse the folder of --generation, or write a new one (apply: in the
-# current folder, plan: in a temporary one).
+# _int_incomplete_generation: the identifier of the most recent generation that is not complete, read
+# from the marks in INT_VMS (empty when there is none): one that a `phase1` or `phase2` mark of some VM
+# names while a VM of the configuration lacks the mark of that generation for a phase it has (a VM with
+# no link script has no phase 2). The identifiers are named by date and time, so the greatest is the
+# most recent.
+_int_incomplete_generation() {
+    jq -r '. as $vms
+        | [.[] | .marks.phase1, .marks.phase2 | select(. != null and . != "")] | unique
+        | [.[] | select(. as $g | any($vms[]; (.marks.phase1 != $g) or (.link and .marks.phase2 != $g)))]
+        | max // empty' <<<"$INT_VMS"
+}
+
+# _int_normalized <folder> <identifier>: the scripts of a generation with what is theirs alone taken
+# out (its identifier, the date line of the header), to tell whether two generations are the same scripts.
+_int_normalized() {
+    local f
+    for f in "$1"/easy-cs-ai-*.sh; do
+        [[ -f "$f" ]] || continue
+        printf '== %s\n' "$(basename "$f")"
+        sed -e "s/$2/<generation>/g" -e '/^# easy-cs-ai VM post-install script, generated by easy-cs-ai script /d' "$f"
+    done
+}
+
+# _int_prepare_generation: which generation runs, found from the marks (docs/spec-integration-commands.md#the-generation).
+# The most recent incomplete one is resumed, from its folder in the current folder, if the scripts that
+# `script` writes now are the same; otherwise (and when none is incomplete) a new one is written (apply:
+# in the current folder, plan: in a temporary one). INT_GEN_NEW tells a new generation, INT_GEN_WHY why.
 _int_prepare_generation() {
-    local vm
-    if [[ -n "$INT_GENERATION_OPT" ]]; then
-        [[ -d "$INT_GENERATION_OPT" ]] || _int_fail "$EXIT_USAGE" "--generation $INT_GENERATION_OPT: no such folder"
-        INT_GEN_DIR="$(cd "$INT_GENERATION_OPT" && pwd)"
-        for vm in "${INT_VM_NAMES[@]}"; do
-            [[ -f "$INT_GEN_DIR/easy-cs-ai-1-install-$vm.sh" ]] ||
-                _int_fail "$EXIT_USAGE" "--generation $INT_GENERATION_OPT holds no script for the VM '$vm': not the generation of this configuration"
-        done
-        _int_validate_config
+    local inc parent="." fresh
+    [[ "$INT_VERB" != plan ]] || parent="$INT_TMP/generation"
+    mkdir -p "$parent"
+    inc="$(_int_incomplete_generation)"
+    INT_GEN_NEW=1 INT_GEN_WHY=""
+    if [[ -n "$inc" ]]; then
+        [[ -d "$PWD/$inc" ]] ||
+            _int_fail "$EXIT_PRECONDITION" "the generation $inc is not complete (the marks of the VMs name it) and its folder is not in $PWD: run from the folder that holds it; the scripts already run on the VMs, so no other generation is guessed (to start a new one, remove its marks, see docs/spec-integration-commands.md#marks)"
+        mkdir -p "$INT_TMP/compare"
+        fresh="$(_int_generate "$INT_TMP/compare")"
+        if [[ "$(_int_normalized "$PWD/$inc" "$inc")" == "$(_int_normalized "$fresh" "$(basename "$fresh")")" ]]; then
+            INT_GEN_DIR="$PWD/$inc"
+            INT_GEN_NEW=0
+        else
+            INT_GEN_WHY="the scripts that the configuration gives now differ from those of the incomplete generation $inc, which is left as it is"
+            if [[ "$INT_VERB" == plan ]]; then INT_GEN_DIR="$fresh"; else INT_GEN_DIR="$(_int_generate "$parent")"; fi
+        fi
     else
-        local parent="."
-        [[ "$INT_VERB" != plan ]] || parent="$INT_TMP/generation"
-        mkdir -p "$parent"
         INT_GEN_DIR="$(_int_generate "$parent")"
-        INT_GEN_NEW=1
     fi
     INT_GEN_ID="$(basename "$INT_GEN_DIR")"
     INT_VERSION="$(_int_generation_version "$INT_GEN_DIR")"
@@ -590,13 +605,14 @@ _int_render() {
     _int_say ""
     _int_say "$INT_VERB of the topology '$INT_TOPOLOGY' (VM names $(_int_full_name '<vm>'))"
     if [[ -n "$INT_GEN_ID" ]]; then
-        if ((INT_GEN_NEW)) && [[ "$INT_VERB" != plan ]]; then
-            _int_say "Generation: $INT_GEN_ID (written in $INT_GEN_DIR)"
-        elif ((INT_GEN_NEW)); then
-            _int_say "Generation: $INT_GEN_ID (a new one, in a temporary folder: apply writes another, give --generation to run exactly this)"
+        if ((!INT_GEN_NEW)); then
+            _int_say "Generation: resume $INT_GEN_ID (incomplete, its scripts are those of $INT_GEN_DIR)"
+        elif [[ "$INT_VERB" != plan ]]; then
+            _int_say "Generation: new generation $INT_GEN_ID (written in $INT_GEN_DIR)"
         else
-            _int_say "Generation: $INT_GEN_ID (reused from $INT_GEN_DIR)"
+            _int_say "Generation: new generation (a temporary $INT_GEN_ID: apply writes another one)"
         fi
+        [[ -z "$INT_GEN_WHY" ]] || _int_say "  $INT_GEN_WHY"
     fi
     if [[ "$(jq 'length' <<<"$INT_CHECKS")" != 0 ]]; then
         _int_say "Checks of the place:"
@@ -618,11 +634,11 @@ _int_render() {
 }
 
 _int_json_doc() {
-    jq -nc --arg cmd "$INT_VERB" --arg topo "$INT_TOPOLOGY" --arg prefix "$INT_PREFIX" --arg gid "$INT_GEN_ID" --arg gdir "$INT_GEN_DIR" \
+    jq -nc --arg cmd "$INT_VERB" --arg topo "$INT_TOPOLOGY" --arg prefix "$INT_PREFIX" --arg gid "$INT_GEN_ID" --arg gdir "$INT_GEN_DIR" --argjson new "$INT_GEN_NEW" \
         --argjson checks "$INT_CHECKS" --argjson vms "$INT_VMS" --argjson nic "$INT_NOT_IN_CONFIG" \
         --argjson warnings "$INT_WARNINGS" --argjson code "$INT_CODE" '{
         command: $cmd, topology: $topo, name_prefix: $prefix,
-        generation: (if $gid == "" then null else {id: $gid, directory: $gdir} end),
+        generation: (if $gid == "" then null else {id: $gid, directory: $gdir, action: (if $new == 1 then "new" else "resume" end)} end),
         checks: $checks,
         vms: [$vms[] | {name, full_name, state, address, marks, steps, causes, failures}],
         not_in_configuration: [$nic[] | {name, state, marks}],
@@ -653,8 +669,8 @@ _int_prepare_plan() {
     # everything up to the plan, with no write in the place
     _int_load_target 1
     _int_run_checks || { _int_render; _int_finish; }
-    _int_prepare_generation
     _int_read_place
+    _int_prepare_generation
     _int_compute_steps
     _int_validate_hosts_early
 }
@@ -864,7 +880,7 @@ _int_after_apply() {
     failed="$(jq -r '[.[] | select(.steps.create == "failed" or .steps.phase1 == "failed" or .steps.phase2 == "failed"
         or .steps.phase1 == "blocked" or .steps.phase2 == "blocked")] | length' <<<"$INT_VMS")"
     if ((INT_CODE != 0 || failed > 0)); then
-        log_error "not everything succeeded; resume with: $INT_NAME apply $INT_CONFIG --target $INT_TARGET --generation $INT_GEN_DIR"
+        log_error "not everything succeeded; resume with: $INT_NAME apply $INT_CONFIG --target $INT_TARGET (from $PWD, the folder of the generation $INT_GEN_ID)"
         ((INT_CODE != 0)) || INT_CODE=1
     elif ((INT_CREATE_ONLY)); then
         log_info "the VMs exist; nothing was run on them (--create-only)"
