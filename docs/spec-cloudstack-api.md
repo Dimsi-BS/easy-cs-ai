@@ -41,15 +41,15 @@ The principles of every integration are in [spec: the commands of an integration
 ## Commands
 
 ```text
-easy-cs-ai integration cloudstack plan    <config> --target <target-file> [--generation <folder>]
-easy-cs-ai integration cloudstack apply   <config> --target <target-file> [--generation <folder>] [--yes] [--create-only] [--only <vm>]...
+easy-cs-ai integration cloudstack plan    <config> --target <target-file>
+easy-cs-ai integration cloudstack apply   <config> --target <target-file> [--yes] [--create-only] [--only <vm>]...
 easy-cs-ai integration cloudstack status  <config> --target <target-file>
 easy-cs-ai integration cloudstack destroy <config> --target <target-file> [--expunge] [--delete-data-disks] [--yes]
 ```
 
 Options of CloudStack, on every verb: `--profile <name>` (the [CloudMonkey profile](#credentials)), `--insecure-http` (a lab) and `--timeout <s>` (the ACS jobs, default 30 minutes).
 
-The behaviour of the four verbs, the generation, `--json`, `--dry-run`, `--create-only`, `--only`, the marks and the exit codes is that of [spec: the commands of an integration](spec-integration-commands.md#commands); the delivery is [`deliver`](spec-deliver.md). What CloudStack adds:
+The behaviour of the four verbs, the [generation](spec-integration-commands.md#the-generation) (found from the marks, no option), `--json`, `--dry-run`, `--create-only`, `--only`, the marks and the exit codes is that of [spec: the commands of an integration](spec-integration-commands.md#commands); the delivery is [`deliver`](spec-deliver.md). What CloudStack adds:
 
 - **`plan`** prints per VM the offering, the template, the zone, the network, the key pair and the name, and for a VM that exists whether SSH answers. It lists the resources it does not create (the ports to open).
 - **`apply`**: its **create** step is `deployVirtualMachine` (no `userdata`, the key pair given), waits for the jobs, then tags; the addresses it reads and the marks it writes are those of [what `apply` calls on ACS](#what-apply-calls-on-acs), and its hosts document is [built as below](#the-hosts-document).
@@ -80,11 +80,11 @@ JSON, `schema_version` 1, a human-written file kept next to the configuration. I
 
 - `endpoint`: the URL of `/client/api` (the management server, or a reverse proxy in front of it). `https` only unless `--insecure-http` is given for a lab.
 - `topology`, `ssh`, `defaults` and `vms` are the [common fields of the target file](spec-integration-commands.md#the-target-file) (with the optional `name_prefix`, [decision 5](#decisions)), with the `address`, `ssh_port` and `host_key_fingerprint` of a VM (the last is optional and [not filled by `cloudstack`](#the-hosts-document)); here `topology` also names the **instance group** and the tag `easy-cs-ai.topology`.
-- In `vms.<name>`, `template` and `service_offering` are **names** (resolved by `listTemplates` with `templatefilter=executable` and `listServiceOfferings`; an id is accepted when written `id:<uuid>`). `root_disk_gb` maps to `rootdisksize`.
+- In `vms.<name>`, `template` and `service_offering` are **names** (resolved by `listTemplates` with `templatefilter=executable` and `listServiceOfferings`; an id is accepted when written `id:<uuid>`). `root_disk_gb` maps to `rootdisksize`; without it, the `disk_gb` of the [`resources`](spec-config.md#resources) of the VM in the configuration is used, when it has one.
 - `keypair`: an existing ACS key pair, given to `deployVirtualMachine` (`keypairs`); it is how the template puts the public key in the VM. `ssh.identity_file` is the matching private key. `ssh.user` is the user the template creates (it varies by template); the plan checks that it has `sudo` without a password.
 - `vms.<name>.address` and `ssh_port` are what the [common file](spec-integration-commands.md#the-target-file) says; in CloudStack the typical case is a public IP in front of an isolated network with a port forwarding. Without `address` the command uses the address of the VM's default NIC as ACS gives it.
 - **No credential in this file**: the [common refusal](spec-integration-commands.md#the-target-file) already covers `apikey` and `secretkey`.
-- The ACS compute offering is the administrator's choice. The command can **warn** when it sees that an offering is smaller than the `plan` of [model fit](spec-model-fit.md) for that VM, never block on it; sizing in ACS terms (custom offerings, GPU) is the page's job ([not in this version](#not-in-this-version)).
+- The ACS compute offering is the administrator's choice. The command **warns** when it sees that an offering is smaller than the [`resources`](spec-config.md#resources) of that VM in the configuration (the recommended VM of [model fit](spec-model-fit.md)), never blocks on it; sizing in ACS terms (custom offerings, GPU) is the page's job ([not in this version](#not-in-this-version)).
 
 ## Credentials
 

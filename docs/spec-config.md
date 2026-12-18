@@ -80,10 +80,27 @@ A link is the only place where the format designates one object from another, an
 | --- | --- | --- |
 | `name` | with several VMs | The name of the VM: a string of lowercase letters, digits and dashes, starting with a letter (`gpu`, `web`, `vm-1`). Another type is `wrong_type`, another form `invalid_value`. Unique in the file: a second VM with the same name is `duplicate_vm`. **Optional when the file has one VM and no link** (a name is only needed to be designated: with one VM, the scripts and `--vm` have only one to choose from); a VM that a link designates must have it (`unknown_vm` otherwise), and with several VMs a VM without a name is `missing_vm_name`, at the path of that VM. The session always writes it |
 | `components` | yes | The components installed on that VM, see below. At least one: a VM with none is `empty_vm` |
+| `resources` | no | **What the VM needs**: the [recommended VM](spec-model-fit.md#recommended-vm) the session wrote when it ended the VM, see [`resources`](#resources). Read by the integrations that create the VM; nothing on the VM reads it |
 
 - The order of the VMs carries no meaning for the installation; it is the order of the summaries, of the scripts and of the next steps (the order of the file).
 - A lone VM that has no name takes none: `apply` needs no `--vm`, `script` writes the scripts with no `-<vm>` in their names (`easy-cs-ai-1-install.sh`, no `VM:` line in the header), and the editor asks the name of that VM when a second one is added or a link is written (it becomes required, [spec: several VMs](spec-multi-vm.md#editing)).
 - Each VM is a machine of its own: what another VM holds is not on it. A requirement (`requires`) is satisfied by a component **of the same VM**.
+
+### `resources`
+
+The size the VM must have for what the file puts on it, written by the session from the [recommended VM](spec-model-fit.md#recommended-vm) (or by hand, or by a program), so that a tool that creates the VM ([an integration](spec-integration-commands.md)) does not size it again.
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `vcpus` | no | The number of virtual CPUs: the cores given in the `h` order, else left out (llmfit says nothing of them) |
+| `memory_mb` | no | The RAM, in MB: the recommended figure with its [estimated margin](spec-model-fit.md#estimated-margin), for the quantisation the administrator picked |
+| `disk_gb` | no | The virtual size of the root disk, in GB, which holds the system, the components and the models |
+| `gpu_memory_gb` | no | The GPU memory, only when the administrator chose a VM with a GPU. No integration creates a GPU VM yet (it is [not in this version](spec-kvm.md#not-in-this-version)): it is read by the warning of the plan |
+
+- Each field is a positive integer (`wrong_type`, `invalid_value` otherwise); an unknown key is `unknown_key`. Every field is optional, and a VM with no `resources` is valid: it is the case of a file written by hand and of a VM whose models are not sized ([model fit](spec-model-fit.md#recommended-vm)).
+- They are **estimates, not measurements**: the figures are those of the recommendation, margin included, and the administrator can edit them. A size written in the [target file of an integration](spec-integration-commands.md#the-target-file) for that VM wins over them.
+- **They are not place-specific** (a number of vCPUs, of MB and of GB means the same on a hypervisor and on a cloud), so they belong to the configuration, which stays cloud-agnostic ([principle 1](spec-integration-commands.md#principles)); what is specific to a place (an offering, a pool) stays in the target file.
+- The [slice](#slices) of a VM does not carry them, and the scripts do not read them. Adding the field is an addition to version 2: a package that predates it refuses the file with `unknown_key`.
 
 ### `components`
 
