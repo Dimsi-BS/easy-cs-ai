@@ -575,11 +575,11 @@ echo "${log[*]}" >>"$CALLS"
 plan_doc() {
     [[ "${FAKE_PLAN_JSON:-}" == yes ]] || return 0
     if (($1)); then
-        jq -n '"'"'{quantisations: {
+        jq -n '{quantisations: {
             best: {quants: ["Q8_0"], ram_no_gpu: {total_gb: 15, total_mb: 15360}, gpu_ram: {total_gb: 5, total_mb: 5120}, gpu_memory: {total_gb: 13}, disk: {total_gb: 27}},
-            default: {quants: ["Q4_K_M"], ram_no_gpu: {total_gb: 11, total_mb: 11264}, gpu_ram: {total_gb: 5, total_mb: 5120}, gpu_memory: {total_gb: 9}, disk: {total_gb: 23}}}}'"'"'
+            default: {quants: ["Q4_K_M"], ram_no_gpu: {total_gb: 11, total_mb: 11264}, gpu_ram: {total_gb: 5, total_mb: 5120}, gpu_memory: {total_gb: 9}, disk: {total_gb: 23}}}}'
     else
-        jq -n '"'"'{quantisations: null, stack: {ram_no_gpu: {total_gb: 3, total_mb: 3072}, disk: {total_gb: 16}}}'"'"'
+        jq -n '{quantisations: null, stack: {ram_no_gpu: {total_gb: 3, total_mb: 3072}, disk: {total_gb: 16}}}'
     fi
 }
 case "$1" in
@@ -845,7 +845,7 @@ FAKE
     [ "$(grep -c '^plan' "$CALLS")" -eq 1 ]
     [ "$(wc -l <"$CALLS.jsonfile")" -eq 1 ]
     # four profiles, each with what it writes, the default marked; asked after the confirmation
-    [[ "${stderr##*Summary}" == *"Which VM for these models?"*"this only sizes the VM"* ]]
+    [[ "$stderr" == *"Summary"*"Which VM for these models?"*"this only sizes the VM"* ]]
     [[ "$stderr" == *"1) CPU only, best quantisation (Q8_0): 15 GB RAM, 27 GB disk"* ]]
     [[ "$stderr" == *"2) CPU only, default quantisation (Q4_K_M): 11 GB RAM, 23 GB disk   [default]"* ]]
     [[ "$stderr" == *"3) With a GPU, best quantisation (Q8_0): 13 GB GPU memory, 5 GB RAM, 27 GB disk"* ]]

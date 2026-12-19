@@ -655,10 +655,11 @@ PASS_CONFIG=""
 PASS_DONE='[]'    # the passes already confirmed: [{vm, config}], the one-VM file of each
 VM_NAMES=()       # the names given so far, in order
 
-# _assemble_done: the file of every pass in PASS_DONE, one VM each, no link yet.
+# _assemble_done: the file of every pass in PASS_DONE, one VM each (its `resources` too, when the pass
+# wrote them), no link yet.
 _assemble_done() {
     jq -n --argjson parts "$PASS_DONE" '
-        {schema_version: '"$APPLY_SCHEMA_VERSION"', vms: [$parts[] | {name: .vm, components: .config.vms[0].components}]}'
+        {schema_version: '"$APPLY_SCHEMA_VERSION"', vms: [$parts[] | {name: .vm, components: .config.vms[0].components} + (if .config.vms[0].resources then {resources: .config.vms[0].resources} else {} end)]}'
 }
 
 # _vm_ok <name>: the shape of spec-config.md#several-vms.

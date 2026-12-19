@@ -4,23 +4,56 @@
     {
       "name": "engine",
       "components": [
-        { "component": "provisioning/llmfit" },
-        { "component": "proxy/prox" },
-        { "component": "engine/ollama", "name": "ollama", "models": [{ "model": "m1", "name": "m1" }] }
-      ]
+        {
+          "component": "provisioning/llmfit"
+        },
+        {
+          "component": "proxy/prox"
+        },
+        {
+          "component": "engine/ollama",
+          "name": "ollama",
+          "models": [
+            {
+              "model": "m1",
+              "name": "m1"
+            }
+          ]
+        }
+      ],
+      "resources": {
+        "memory_mb": 11264,
+        "disk_gb": 23
+      }
     },
     {
       "name": "web",
       "components": [
-        { "component": "proxy/prox" },
-        { "component": "chat-interface/chat", "name": "chat" }
-      ]
+        {
+          "component": "proxy/prox"
+        },
+        {
+          "component": "chat-interface/chat",
+          "name": "chat"
+        }
+      ],
+      "resources": {
+        "memory_mb": 3072,
+        "disk_gb": 16
+      }
     }
   ],
   "links": [
     {
-      "model": { "vm_ref": "engine", "component_ref": "ollama", "model_ref": "m1" },
-      "chat_interface": { "vm_ref": "web", "component_ref": "chat" }
+      "model": {
+        "vm_ref": "engine",
+        "component_ref": "ollama",
+        "model_ref": "m1"
+      },
+      "chat_interface": {
+        "vm_ref": "web",
+        "component_ref": "chat"
+      }
     }
   ]
 }

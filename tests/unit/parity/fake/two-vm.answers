@@ -7,6 +7,7 @@ engine  # role of the first VM
 m  # order: models first
 m1  # models to add
 y  # confirm the first VM
+  # which VM for m1: the default, CPU only with the default quantisation
 y  # add another VM
 web  # role of the second VM
   # name it, default "web"

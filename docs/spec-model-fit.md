@@ -86,7 +86,7 @@ The session gets the whole recommendation, margin included, from the `plan <mode
 
 ### Writing `resources` in the interactive session
 
-**Status: proposed, validated in principle by the developer (the one question with four profiles), to approve as a whole before any code** ([AGENTS.md](../AGENTS.md)). The [guide](../install_scripts/guide.txt) already tells an agent to write the figures of `plan` as the `resources` of the VM; this is the same for the interactive session (`vm_script/lib/questions.sh`), which today only prints the text of `plan`.
+**Status: accepted (developer), implemented except the stale-recommendation line of point 4** (`vm_script/lib/questions.sh`, `plan --json-file` in the llmfit script; unit-tested with fake llmfit scripts, `tests/unit/generator.bats`, `parity.bats`, `llmfit.bats`; never run with the real llmfit on a VM). The [guide](../install_scripts/guide.txt) already tells an agent to write the figures of `plan` as the `resources` of the VM; this is the same for the interactive session (`vm_script/lib/questions.sh`), which today only prints the text of `plan`.
 
 **Principle.** The administrator starts from the models, which limits the possibilities; the session then shows the **trade-offs** that remain, by varying the quantisation and CPU or GPU, and the administrator picks one. llmfit takes no quantisation as an input (the [two figures](#recommended-vm) come from asking for a huge and for a tiny target): `plan` already holds the four **profiles**, each one a quantisation and the resources that go with it, and the session only offers them. The quantisation is not a parameter asked on its own: it is part of a profile, which is a VM.
 
@@ -95,13 +95,13 @@ The session gets the whole recommendation, margin included, from the `plan <mode
 
    ```text
    Which VM for these models? The engine loads what its model name says: this only sizes the VM.
-     1) CPU only, 8-bit (Q8_0):    12 GB RAM, 40 GB disk
-     2) CPU only, 4-bit (Q4_K_M):   8 GB RAM, 28 GB disk   [default]
-     3) With a GPU, 8-bit:         12 GB GPU memory, 14 GB RAM, 40 GB disk
-     4) With a GPU, 4-bit:          8 GB GPU memory, 10 GB RAM, 28 GB disk
+     1) CPU only, best quantisation (Q8_0): 12 GB RAM, 40 GB disk
+     2) CPU only, default quantisation (Q4_K_M): 8 GB RAM, 28 GB disk   [default]
+     3) With a GPU, best quantisation (Q8_0): 12 GB GPU memory, 14 GB RAM, 40 GB disk
+     4) With a GPU, default quantisation (Q4_K_M): 8 GB GPU memory, 10 GB RAM, 28 GB disk
    ```
 
-   The default (4-bit, no GPU) is shown in brackets like every other default of the session. The quantisation names printed are those llmfit returned (`best_quant` of each figure), not a fixed text. **The quantisation is a sizing hypothesis, not an instruction to the engine**: the engine loads what the model name designates (an Ollama tag, a Hugging Face name), which llmfit does not know. The line above the profiles says so. The cores are not asked: `vcpus` is written only when the `h` order gave them (`TARGET_CORES`).
+   The default (4-bit, no GPU) is shown in brackets like every other default of the session. The quantisation names printed are those llmfit returned (`quants` of each figure), not a fixed text; the session does not say how many bits they are. **The quantisation is a sizing hypothesis, not an instruction to the engine**: the engine loads what the model name designates (an Ollama tag, a Hugging Face name), which llmfit does not know. The line above the profiles says so. The cores are not asked: `vcpus` is written only when the `h` order gave them (`TARGET_CORES`).
 3. **What is written** (copied from the JSON of `plan`, never computed by the session): the profile chosen gives `memory_mb` (`ram_no_gpu.total_mb`, or `gpu_ram.total_mb` with a GPU), `disk_gb` (`disk.total_gb` of that quantisation) and, with a GPU only, `gpu_memory_gb` (`gpu_memory.total_gb`); `vcpus` is the cores of the `h` order. For a stack with no model: `stack.ram_no_gpu.total_mb` and `stack.disk.total_gb`, no question.
 4. **`--config`, `config edit` and the editor do not ask.** A file given to the session keeps its `resources` as it is; the question belongs to the creation of a VM in the session. An edit that changes the models of a VM does **not** rewrite its `resources` (the recommendation would be stale, and the validation does not know it): the summary says so when the VM has `resources` and its models changed since.
 5. **Scripted answers** (the [parity scenarios](spec-multi-vm.md) and `tests/unit/parity/*/*.answers`): the question adds one line to the answers of a VM with models, none for a stack with no model: the answer files of the scenarios are updated, and the expected configurations then hold the `resources`.
@@ -112,7 +112,7 @@ The session gets the whole recommendation, margin included, from the `plan <mode
 - **`--json`**: the JSON document on stdout, as today, and no text.
 - **`--json-file <file>`**: the text stays on stdout and the same document is written to the file. With `--json` too, stdout holds the JSON (no text) and the file the same document: no case is ambiguous.
 - **The file** is written in a temporary file next to it, then renamed, so that an interrupted `plan` leaves no half-written JSON; an existing file is overwritten. It holds exactly the document of `--json`, no second format, no secret.
-- **On failure** (llmfit does not answer, a model it does not know and nothing else to size): the exit code of today and **no file written**; the session then writes no `resources` ([no recommendation](#writing-resources-in-the-interactive-session), point 1). The progress lines stay on stderr.
+- **On failure** (llmfit is not installed, `plan` cannot write the file): the exit code of today and **no file written**; the session then writes no `resources` ([no recommendation](#writing-resources-in-the-interactive-session), point 1). A model llmfit does not know is not a failure: it is listed in `unsized`, the document is written, its figures are those of the models that could be sized, and the session asks nothing when none could be. The progress lines stay on stderr. A script that writes no file (an older one) leaves the text shown and no `resources`.
 - **Documented** in [spec: script contract](spec-script-contract.md) (the actions of `provisioning` and the `--json` line of `plan`) and in the help of the script. Not in the [guide](../install_scripts/guide.txt): an agent reads `--json`.
 
 **To verify.** Whether llmfit has an option to name a quantisation (`llmfit info --help`, `llmfit fit --help`, on a machine where it is installed): if it has, `plan` could ask for each profile directly instead of the huge and tiny targets. Not in this version of the spec, which keeps what exists.
