@@ -86,24 +86,31 @@ The session gets the whole recommendation, margin included, from the `plan <mode
 
 ### Writing `resources` in the interactive session
 
-**Status: proposed, to approve before any code** ([AGENTS.md](../AGENTS.md)). The [guide](../install_scripts/guide.txt) already tells an agent to write the figures of `plan` as the `resources` of the VM; this is the same for the interactive session (`vm_script/lib/questions.sh`), which today only prints the text of `plan`.
+**Status: proposed, validated in principle by the developer (the one question with four profiles), to approve as a whole before any code** ([AGENTS.md](../AGENTS.md)). The [guide](../install_scripts/guide.txt) already tells an agent to write the figures of `plan` as the `resources` of the VM; this is the same for the interactive session (`vm_script/lib/questions.sh`), which today only prints the text of `plan`.
 
-1. **When it is asked: once per VM, when the summary is confirmed (`y`), not each time the summary is printed.** The summary stays a display (it is printed again after every edit); the two questions below come after the administrator accepted it, and only then `resources` is written. A VM with no recommendation (no component of declared resources and no model, or a package that ships no sizing component, or `plan` that failed) gets no `resources` and no question.
-2. **Two questions, only when the VM has models** (a [stack with no model](#a-stack-with-no-model) has one figure, nothing to pick):
+**Principle.** The administrator starts from the models, which limits the possibilities; the session then shows the **trade-offs** that remain, by varying the quantisation and CPU or GPU, and the administrator picks one. llmfit takes no quantisation as an input (the [two figures](#recommended-vm) come from asking for a huge and for a tiny target): `plan` already holds the four **profiles**, each one a quantisation and the resources that go with it, and the session only offers them. The quantisation is not a parameter asked on its own: it is part of a profile, which is a VM.
+
+1. **When it is asked: once per VM, when the summary is confirmed (`y`), not each time the summary is printed.** The summary stays a display (it is printed again after every edit); the question comes after the administrator accepted it, and only then `resources` is written. A VM with no recommendation (no component of declared resources and no model, a package that ships no sizing component, or a `plan` that failed) gets no `resources` and no question.
+2. **One question, only when the VM has models** (a [stack with no model](#a-stack-with-no-model) has one set of figures, nothing to pick). The four profiles are `ram_no_gpu` and `gpu_ram` crossed with `quantisations.best` and `quantisations.default`, each line showing what will be written:
 
    ```text
-   Does the VM have a GPU? (y/n) [n]
-   Quantisation to size the VM for: best (8-bit, 12 GB) or default (4-bit, 8 GB)? (best/default) [default]
+   Which VM for these models? The engine loads what its model name says: this only sizes the VM.
+     1) CPU only, 8-bit (Q8_0):    12 GB RAM, 40 GB disk
+     2) CPU only, 4-bit (Q4_K_M):   8 GB RAM, 28 GB disk   [default]
+     3) With a GPU, 8-bit:         12 GB GPU memory, 14 GB RAM, 40 GB disk
+     4) With a GPU, 4-bit:          8 GB GPU memory, 10 GB RAM, 28 GB disk
    ```
 
-   The GPU is asked first so that the figures of the second question are the ones that will be written (`ram_no_gpu`, or `gpu_ram` after a `y`). The defaults are the usual 4-bit weights and no GPU, shown in brackets like every other default of the session; neither is a choice made for the administrator without saying so, since the line shows both figures. The cores are not asked: `vcpus` is written only when the `h` order gave them (`TARGET_CORES`).
-3. **What is written** (copied from the JSON of `plan`, never computed by the session): `memory_mb` = `ram_no_gpu.total_mb` (`gpu_ram.total_mb` with a GPU), `disk_gb` = `disk.total_gb`, `gpu_memory_gb` = `gpu_memory.total_gb` with a GPU only, `vcpus` = the cores of the `h` order. For a stack with no model: `stack.ram_no_gpu.total_mb` and `stack.disk.total_gb`.
-4. **`--config`, `config edit` and the editor do not ask.** A file given to the session keeps its `resources` as it is; the questions belong to the creation of a VM in the session. An edit that changes the models of a VM does **not** rewrite its `resources` (the recommendation would be stale, and the validation does not know it): the summary says so when the VM has `resources` and its models changed since.
-5. **Scripted answers** (the [parity scenarios](spec-multi-vm.md) and `tests/unit/parity/*/*.answers`): the two questions add two lines to the answers of a VM with models, one for a stack with no model: the answer files of the scenarios are updated, and the expected configurations then hold the `resources`.
+   The default (4-bit, no GPU) is shown in brackets like every other default of the session. The quantisation names printed are those llmfit returned (`best_quant` of each figure), not a fixed text. **The quantisation is a sizing hypothesis, not an instruction to the engine**: the engine loads what the model name designates (an Ollama tag, a Hugging Face name), which llmfit does not know. The line above the profiles says so. The cores are not asked: `vcpus` is written only when the `h` order gave them (`TARGET_CORES`).
+3. **What is written** (copied from the JSON of `plan`, never computed by the session): the profile chosen gives `memory_mb` (`ram_no_gpu.total_mb`, or `gpu_ram.total_mb` with a GPU), `disk_gb` (`disk.total_gb` of that quantisation) and, with a GPU only, `gpu_memory_gb` (`gpu_memory.total_gb`); `vcpus` is the cores of the `h` order. For a stack with no model: `stack.ram_no_gpu.total_mb` and `stack.disk.total_gb`, no question.
+4. **`--config`, `config edit` and the editor do not ask.** A file given to the session keeps its `resources` as it is; the question belongs to the creation of a VM in the session. An edit that changes the models of a VM does **not** rewrite its `resources` (the recommendation would be stale, and the validation does not know it): the summary says so when the VM has `resources` and its models changed since.
+5. **Scripted answers** (the [parity scenarios](spec-multi-vm.md) and `tests/unit/parity/*/*.answers`): the question adds one line to the answers of a VM with models, none for a stack with no model: the answer files of the scenarios are updated, and the expected configurations then hold the `resources`.
 
 **Open question: the figures need the JSON, the session prints the text.** `plan` answers a text or, with `--json`, a document, and each call takes 10 to 19 seconds per model. Calling it twice doubles the wait. Options: (a) the session calls `plan --json` once and renders the text from it itself (a second renderer, which the text of the action already is); (b) the action gets an option that writes the JSON to a file and prints the text as today (one call, one renderer; a new option in the [contract](spec-script-contract.md)); (c) the session keeps calling for the text and calls again with `--json` only at the confirmation (simple, doubles the wait once per VM). **Recommendation: (b).**
 
-**Tests.** `bats`: the two questions and their defaults, the order (GPU then quantisation), the four combinations written as the exact `resources`, a stack with no model (no question), no recommendation (no question, no `resources`), `--config` asking nothing, and the stale-recommendation line after an edit.
+**To verify.** Whether llmfit has an option to name a quantisation (`llmfit info --help`, `llmfit fit --help`, on a machine where it is installed): if it has, `plan` could ask for each profile directly instead of the huge and tiny targets. Not in this version of the spec, which keeps what exists.
+
+**Tests.** `bats`: the question with its four lines and its default, each of the four profiles written as the exact `resources`, the quantisation names read from llmfit's answer, a stack with no model (no question), no recommendation (no question, no `resources`), `--config` asking nothing, and the stale-recommendation line after an edit.
 
 ### Estimated margin
 
