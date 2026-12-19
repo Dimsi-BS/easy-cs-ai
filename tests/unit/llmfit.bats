@@ -364,7 +364,7 @@ FAKE
     run jq -r '(.action_options.suggest | map(.name) | join(" ")), (.action_options.check | map(.name) | join(" ")), (.action_options.plan | map(.name) | join(" ")), (.options | map(.name) | join(" ")), (.action_options | has("recommend") | tostring)' <<<"$output"
     [ "${lines[0]}" = "target-ram target-vram target-cpu-cores n" ]
     [ "${lines[1]}" = "target-ram target-vram target-cpu-cores" ]
-    [ "${lines[2]}" = "target-cpu-cores component chat-interface" ]
+    [ "${lines[2]}" = "target-cpu-cores component chat-interface json-file" ]
     [[ "${lines[3]}" != *target* ]]
     [ "${lines[4]}" = "false" ]
 }
@@ -451,6 +451,59 @@ fake_component() {
     [ "$(jq -r '.quantisations.default.quants[]' <<<"$output")" = "Q4_K_M" ]
     # every part has its source in the document
     [ "$(jq -c '.components' <<<"$output")" = '[{"type":"engine","name":"one","declared":true,"ram_gb":1,"disk_gb":2,"source":"guess"},{"type":"chat-interface","name":"chat","declared":true,"ram_gb":2,"disk_gb":6,"source":"measured"},{"type":"proxy","name":"prox","declared":true,"ram_gb":0.5,"disk_gb":0.5,"source":"guess"}]' ]
+}
+
+@test "plan --json-file: the text stays on stdout and the document of --json goes to the file" {
+    llmfit install
+    make_planning_llmfit
+    make_tree
+    llmfit plan hf/m --component engine/one --json
+    [ "$status" -eq 0 ]
+    expected="$output"
+    llmfit plan hf/m --component engine/one --json-file "$BATS_TEST_TMPDIR/plan.json"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Recommended VM"* ]]
+    [[ "$output" != "{"* ]]
+    [ "$(cat "$BATS_TEST_TMPDIR/plan.json")" = "$expected" ]
+    # a single llmfit sizing, no temporary file left
+    [ -z "$(ls "$BATS_TEST_TMPDIR" | grep 'plan.json.tmp' || true)" ]
+}
+
+@test "plan --json-file with --json: the JSON on stdout and the same document in the file" {
+    llmfit install
+    make_planning_llmfit
+    make_tree
+    llmfit plan hf/m --component engine/one --json --json-file "$BATS_TEST_TMPDIR/plan.json"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$BATS_TEST_TMPDIR/plan.json")" = "$output" ]
+    jq -e '.quantisations.best.ram_no_gpu.total_mb' <<<"$output" >/dev/null
+}
+
+@test "plan --json-file: an existing file is overwritten, an unwritable one is an error, the option is only for plan" {
+    llmfit install
+    make_planning_llmfit
+    make_tree
+    echo 'stale' >"$BATS_TEST_TMPDIR/plan.json"
+    llmfit plan --component engine/one --json-file "$BATS_TEST_TMPDIR/plan.json"
+    [ "$status" -eq 0 ]
+    jq -e '.stack' "$BATS_TEST_TMPDIR/plan.json" >/dev/null
+    llmfit plan --component engine/one --json-file "$BATS_TEST_TMPDIR/no-such-dir/plan.json"
+    [ "$status" -ne 0 ]
+    [[ "$stderr" == *"cannot write"* ]]
+    llmfit suggest --json-file "$BATS_TEST_TMPDIR/x.json"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"only applies to plan"* ]]
+    llmfit plan --component engine/one --json-file
+    [ "$status" -eq 2 ]
+}
+
+@test "plan --json-file: a plan that fails writes no file" {
+    llmfit install
+    make_planning_llmfit
+    make_tree
+    llmfit plan hf/m@nope --component engine/one --json-file "$BATS_TEST_TMPDIR/plan.json"
+    [ "$status" -eq 2 ]
+    [ ! -e "$BATS_TEST_TMPDIR/plan.json" ]
 }
 
 @test "plan: the three parts of the margin have the same keys, the keys of the other types only when named" {

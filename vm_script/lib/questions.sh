@@ -202,6 +202,7 @@ TARGET_RAM="" TARGET_VRAM="" TARGET_CORES=""    # the specs of the VM, kept to b
 LLMFIT_NOTICE_GIVEN=0
 MODELS_ORDER=h         # h: the models that fit the hardware, m: the hardware the models need
 SESSION_PLAN=""        # the text of `llmfit plan` for the models named in the m order, shown as it is
+SESSION_PLAN_JSON=""   # the document of the same call (plan --json-file), read at the confirmation of the VM
 
 # _llmfit_ready: the llmfit script is shipped and installed, working, on this machine.
 _llmfit_ready() {
@@ -340,13 +341,31 @@ _component_args() {
     done
 }
 
+# _run_plan <script>: one call of the plan action with the arguments in `args` of the caller: the text
+# is kept in SESSION_PLAN and the figures, from the same call (--json-file, so that llmfit is not asked
+# twice), in SESSION_PLAN_JSON. A failed call leaves both empty: no recommendation, no `resources`.
+_run_plan() {
+    local script="$1" file
+    file="$(mktemp)" || return 1
+    rm -f "$file"
+    if SESSION_PLAN="$(bash "$script" plan "${args[@]}" --json-file "$file")"; then
+        # no file (a script that does not write it): the text is shown, there is nothing to write
+        [[ ! -s "$file" ]] || SESSION_PLAN_JSON="$(<"$file")"
+        rm -f "$file"
+        return 0
+    fi
+    rm -f "$file"
+    SESSION_PLAN="" SESSION_PLAN_JSON=""
+    return 1
+}
+
 # _plan_stack: a VM that ends with no model is sized from its components alone, from the same
 # action (docs/spec-model-fit.md#a-stack-with-no-model). llmfit itself is not needed, only its
 # script: a package that ships none has no recommendation, and says so.
 _plan_stack() {
     local script args=() line
     ((${#SESSION_MODELS[@]} == 0)) || return 0
-    SESSION_PLAN=""
+    SESSION_PLAN="" SESSION_PLAN_JSON=""
     while IFS= read -r line; do args+=("$line"); done < <(_component_args)
     ((${#args[@]})) || return 0
     script="$(script_path provisioning llmfit)"
@@ -355,10 +374,7 @@ _plan_stack() {
         return 0
     fi
     [[ -z "$TARGET_CORES" ]] || args+=(--target-cpu-cores "$TARGET_CORES")
-    SESSION_PLAN="$(bash "$script" plan "${args[@]}" 2>/dev/null)" || {
-        log_warn "the components could not be sized, no VM recommendation"
-        SESSION_PLAN=""
-    }
+    _run_plan "$script" 2>/dev/null || log_warn "the components could not be sized, no VM recommendation"
 }
 
 # _plan_models <script>: what the VM needs for the models of the session, from
@@ -366,17 +382,14 @@ _plan_stack() {
 # only prints them). The action announces each model on stderr, which llmfit's slowness needs.
 _plan_models() {
     local script="$1" args=() m line
-    SESSION_PLAN=""
+    SESSION_PLAN="" SESSION_PLAN_JSON=""
     ((${#SESSION_MODELS[@]})) || return 0
     # each model with the engine it goes to, and the components of the VM: their declared resources
     # make the margin
     for m in "${SESSION_MODELS[@]}"; do args+=("$m@${SEL[engine]}"); done
     while IFS= read -r line; do args+=("$line"); done < <(_component_args)
     [[ -z "$TARGET_CORES" ]] || args+=(--target-cpu-cores "$TARGET_CORES")
-    SESSION_PLAN="$(bash "$script" plan "${args[@]}")" || {
-        log_warn "llmfit could not size the models, no VM recommendation"
-        SESSION_PLAN=""
-    }
+    _run_plan "$script" || log_warn "llmfit could not size the models, no VM recommendation"
 }
 
 # _print_vm_recommendation: the characteristics to ask for when creating the VM, on stderr
@@ -385,6 +398,51 @@ _plan_models() {
 _print_vm_recommendation() {
     [[ -n "$SESSION_PLAN" ]] || return 0
     printf '%s\n' "$SESSION_PLAN" >&2
+}
+
+# _ask_vm_resources: once the summary of a VM is confirmed, write the recommendation of the VM as its
+# `resources` in PASS_CONFIG (docs/spec-model-fit.md#writing-resources-in-the-interactive-session).
+# The figures are those of `plan`, copied, never computed here. A VM that holds models gets one
+# question: the four profiles, a quantisation and CPU or GPU, each with what it writes; a stack with
+# no model has one set of figures and no question; no recommendation, nothing written.
+_ask_vm_resources() {
+    local doc="$SESSION_PLAN_JSON" i line lines choice res
+    # the four profiles, in the order shown: a quantisation (best, default) crossed with CPU only or a GPU
+    local profiles='[["best", false], ["default", false], ["best", true], ["default", true]]'
+    [[ -n "$doc" ]] || return 0
+    if jq -e '.quantisations != null' <<<"$doc" >/dev/null 2>&1; then
+        lines="$(jq -r --argjson p "$profiles" '
+            .quantisations as $qs | $p[] | . as [$k, $gpu] | $qs[$k] as $q | ($q.quants | join("/")) as $names
+            | if $gpu
+              then "With a GPU, \($k) quantisation (\($names)): \($q.gpu_memory.total_gb) GB GPU memory, \($q.gpu_ram.total_gb) GB RAM, \($q.disk.total_gb) GB disk"
+              else "CPU only, \($k) quantisation (\($names)): \($q.ram_no_gpu.total_gb) GB RAM, \($q.disk.total_gb) GB disk" end' <<<"$doc" 2>/dev/null)" || return 0
+        [[ -n "$lines" ]] || return 0
+        printf '\nWhich VM for these models? The engine loads what its model name says: this only sizes the VM.\n' >&2
+        i=0
+        while IFS= read -r line; do
+            i=$((i + 1))
+            printf '  %d) %s%s\n' "$i" "$line" "$( ((i == 2)) && printf '   [default]')" >&2
+        done <<<"$lines"
+        while :; do
+            _read "Profile (1-4)" 2
+            choice="$REPLY"
+            [[ "$choice" =~ ^[1-4]$ ]] && break
+            log_warn "'$choice' is not a valid answer, type a number from 1 to 4"
+        done
+        res="$(jq -c --argjson p "$profiles" --argjson n "$choice" --arg cores "$TARGET_CORES" '
+            $p[$n - 1] as [$k, $gpu] | .quantisations[$k] as $q
+            | (if $gpu
+               then {memory_mb: $q.gpu_ram.total_mb, disk_gb: $q.disk.total_gb, gpu_memory_gb: $q.gpu_memory.total_gb}
+               else {memory_mb: $q.ram_no_gpu.total_mb, disk_gb: $q.disk.total_gb} end)
+              + (if $cores == "" then {} else {vcpus: ($cores | tonumber)} end)' <<<"$doc")" || return 0
+    elif jq -e '.stack != null' <<<"$doc" >/dev/null 2>&1; then
+        res="$(jq -c --arg cores "$TARGET_CORES" '
+            {memory_mb: .stack.ram_no_gpu.total_mb, disk_gb: .stack.disk.total_gb}
+            + (if $cores == "" then {} else {vcpus: ($cores | tonumber)} end)' <<<"$doc")" || return 0
+    else
+        return 0
+    fi
+    PASS_CONFIG="$(jq --argjson r "$res" '.vms[0].resources = $r' <<<"$PASS_CONFIG")"
 }
 
 # _propose_proxy: the models named need a proxy to be reached from outside the VM when their engine
@@ -432,7 +490,7 @@ step_models() {
     )"
     SESSION_MODELS=()
     SESSION_FIT_WARN=()
-    SESSION_PLAN=""
+    SESSION_PLAN="" SESSION_PLAN_JSON=""
     SUGGESTIONS=()
     [[ -n "${SEL[engine]:-}" ]] || { _plan_stack; return 0; }
     # Looking for llmfit and asking its status can take a moment before anything is asked.
@@ -732,7 +790,7 @@ run_pass() {
     esac
     if [[ -n "$vm" ]]; then
         SEL=() OPTV=()
-        SESSION_MODELS=() SESSION_FIT_WARN=() SESSION_PLAN="" SUGGESTIONS=()
+        SESSION_MODELS=() SESSION_FIT_WARN=() SESSION_PLAN="" SESSION_PLAN_JSON="" SUGGESTIONS=()
         printf '\nVM %s\n' "$vm" >&2
     fi
     while :; do
@@ -758,6 +816,7 @@ run_pass() {
                 if ((SUMMARY_ERRORS)); then
                     log_warn "this configuration cannot finish, redo a step or cancel"
                 else
+                    _ask_vm_resources
                     return 0
                 fi
                 ;;
