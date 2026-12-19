@@ -746,6 +746,35 @@ expect "the engine answers the api container for the restored name" "200 true" "
 expect "the model answers through LibreChat for the restored name" reply "$(chat_through_librechat "$ENDPOINT_MANUAL")"
 rm -f "$LINKFILE"
 
+# --- 7c. the engine VM: the warning of remove, a given key; the web VM: remove-endpoint ----------------------
+
+step "7c. remove-endpoint on the web VM, the warning of remove on the engine VM, rotate-key --api-key-file"
+W ssh "sudo easy-cs-ai component chat-interface librechat remove-endpoint '$ENDPOINT_MANUAL' >/dev/null 2>&1"
+expect "remove-endpoint exits 0" 0 "$?"
+case ",$(endpoints_of_librechat W)," in *",$ENDPOINT_MANUAL,"*) listed=yes ;; *) listed=no ;; esac
+expect "the endpoint added by hand is gone" no "$listed"
+case ",$(endpoints_of_librechat W)," in *",$LINK_ENDPOINT,"*) listed=yes ;; *) listed=no ;; esac
+expect "the endpoint of the link script stays" yes "$listed"
+check "LibreChat is ready on the web VM" wait_ready W
+
+warn="$(E ssh "sudo easy-cs-ai --dry-run remove '$MODEL'" 2>&1)"
+expect "remove --dry-run exits 0" 0 "$?"
+check "it warns that other VMs show the model" grep -q "is shown by other VMs" <<<"$warn"
+check "it names the endpoint of the web VM" grep -q "the endpoint $LINK_ENDPOINT of the VM web" <<<"$warn"
+expect "the model is still served by the engine VM" "[\"$MODEL\"]" "$(out E 'sudo easy-cs-ai component engine ollama list-models' | jq -c '[.[].name]')"
+
+PREV_KEY="$(out E 'sudo easy-cs-ai component proxy nginx show-key')"
+GIVEN_KEY="multivm-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+E ssh "printf '%s' '$GIVEN_KEY' | sudo easy-cs-ai component proxy nginx rotate-key --api-key-file - >/dev/null 2>&1"
+expect "rotate-key --api-key-file - exits 0" 0 "$?"
+expect "show-key prints the given key" "$GIVEN_KEY" "$(out E 'sudo easy-cs-ai component proxy nginx show-key')"
+expect "the previous key gets a 401" 401 "$(models_code "$PREV_KEY")"
+expect "the given key gets a 200" 200 "$(models_code "$GIVEN_KEY")"
+expect "the link file of the engine VM holds the given key" "$GIVEN_KEY" "$(out E 'sudo jq -r .api_key /var/lib/easy-cs-ai/link-engine.json')"
+E ssh "printf '%s' short | sudo easy-cs-ai component proxy nginx rotate-key --api-key-file - >/dev/null 2>&1"
+expect "an invalid key exits 2" 2 "$?"
+expect "and the key is unchanged" "$GIVEN_KEY" "$(out E 'sudo easy-cs-ai component proxy nginx show-key')"
+
 # --- 8. everything out --------------------------------------------------------------------------------
 
 step "8. uninstall --all --purge leaves both machines as found"
