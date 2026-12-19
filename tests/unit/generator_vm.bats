@@ -689,6 +689,14 @@ JSON
 make_llmfit() {
     cat >"$EASY_CS_AI_HOME/provisioning/llmfit.sh" <<'FAKE'
 #!/usr/bin/env bash
+# the call is logged and shown without the file of --json-file, which is a temporary name
+args=() skip=0
+for x in "$@"; do
+    if ((skip)); then skip=0; continue; fi
+    if [[ "$x" == --json-file ]]; then skip=1; continue; fi
+    args+=("$x")
+done
+set -- "${args[@]}"
 echo "$*" >>"$CALLS"
 case "$1" in
 describe) jq -n '{name: "llmfit", type: "provisioning", component_version: "9.9", requires: [], platforms: ["debian","ubuntu"], options: []}' ;;
