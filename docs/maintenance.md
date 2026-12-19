@@ -206,7 +206,7 @@ easy-cs-ai relink /root/link-engine1.json --host engine1=10.0.0.6      # the add
 
 ## Where each task is covered
 
-Audit of 2026-12-18: each command of this page was checked against the code (the options exist) and against the tests (a bats test of `tests/unit` that names it, a step of `tests/integration`). *VM* is a run on libvirt VMs (Ubuntu 24.04, CPU only) on 2026-12-11, by `lifecycle.sh` (one VM) or `multi-vm.sh` (an engine VM and a web VM). The runs to come (the package that will be tagged, twice in a row, [exit criterion 2](rc4.md#exit-criteria)) are not counted.
+Audit of 2026-12-18: each command of this page was checked against the code (the options exist) and against the tests (a bats test of `tests/unit` that names it, a step of `tests/integration`). *VM* is a run on libvirt VMs (Ubuntu 24.04, CPU only) on 2026-12-11, 2026-12-18 and 2026-12-19, by `lifecycle.sh` (one VM) or `multi-vm.sh` (an engine VM and a web VM). The last runs, on the `.deb` at `0.1.0-rc4`, are `lifecycle.sh` twice (131 passed each) and `multi-vm.sh` twice (211 passed each) on 2026-12-19.
 
 | Task | Command | bats | Scenario step | VM |
 | ---- | ------- | ---- | ------------- | -- |
@@ -227,11 +227,11 @@ Audit of 2026-12-18: each command of this page was checked against the code (the
 | | `show-certificate` | yes | `multi-vm.sh` | yes |
 | | `remove-endpoint`, `run-phase link --prune` | yes | none | no |
 | | `relink`, `relink --endpoint`, `export-link --refresh` | yes | `multi-vm.sh` steps 6 and 7 | yes |
-| | `relink --dry-run`, `relink --as`, `add-endpoint --replaces` and `--dry-run` | yes | none | no |
+| | `relink --dry-run`, `relink --as`, `add-endpoint --replaces` and `--dry-run` | yes | `multi-vm.sh` step 7b | yes |
 | Close the registration | `install chat-interface librechat --allow-registration false` | yes | `lifecycle.sh` step 4 | yes |
 | Update | the scripts of a new generation, with and without `--upgrade`; the old script that stops | yes | `lifecycle.sh` step 1b, `multi-vm.sh` step 4 | yes |
 | | `apply`, `apply --upgrade`, `apply --dry-run` typed by hand | yes | none (the install scripts run `apply`) | by the scripts only |
-| | a component that really moves to a newer version | with fakes only | none (`ECSAI_UPDATE_OLLAMA_VERSION` unset) | no |
+| | a component that really moves to a newer version | yes | `lifecycle.sh` step 1b, `multi-vm.sh` step 4 (Ollama 0.35.1 to 0.40.24, a message written before the update read back after it) | yes |
 | Remove the stack | `uninstall <type> <name>` | yes | `lifecycle.sh` step 5 | yes |
 | | `uninstall --all --purge` | yes | `lifecycle.sh` step 7, `multi-vm.sh` step 8 | yes |
 | | `uninstall --all`, `--dry-run` | yes | none | no |
@@ -239,4 +239,4 @@ Audit of 2026-12-18: each command of this page was checked against the code (the
 | | `--purge` of one component; `--purge` of a Let's Encrypt certificate | one component: yes; the certificate: no | none | no |
 | Replace the engine VM | the install script again, `relink`, `relink --endpoint` | yes | `multi-vm.sh` step 7 | yes |
 
-What no row covers: a component that really moves with a new package, and a message written before an update ([TODO.md](../TODO.md#release-candidate-4)). Every command of the page has a bats test, except the deletion of a Let's Encrypt certificate by `--purge`, which needs `certbot` and is documented as untested above. The rows with *no* in the last column are what the next runs on VMs have to add, or what the page keeps saying is not run.
+Every command of the page has a bats test, except the deletion of a Let's Encrypt certificate by `--purge`, which needs `certbot` and is documented as untested above. The rows with *no* in the last column are what the next runs on VMs have to add, or what the page keeps saying is not run.
