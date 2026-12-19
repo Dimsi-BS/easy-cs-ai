@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** describes `main` on 2026-12-11. The [README](../README.md) has the short path of the latest release (`v0.1.0-rc3`); this page goes further. Two commands below, `config new` and `script`, are on `main` and **not in `v0.1.0-rc3`**, whose generator is `easy-cs-ai generate`: until the next release, install the package built from `main` to use them.
+**Status:** describes `v0.1.0-rc4`. The [README](../README.md) has the short path of the latest release; this page goes further.
 
 What works today (tested on a throw-away Ubuntu 24.04 VM, CPU only): installing an inference engine (Ollama), the HTTPS and API key reverse proxy (nginx, self-signed certificate), a chat interface (LibreChat) and a first model, then using them. vLLM (needs an NVIDIA GPU) is written but untested on one, and AnythingLLM is not integrated yet (see the [status](status.md)).
 
@@ -13,7 +13,7 @@ You need an Ubuntu 24.04 machine (a VM is ideal, see [supported distributions](s
 From the [releases](https://github.com/Dimsi-BS/easy-cs-ai/releases) (a version marked *Pre-release* is a test version; check the exact version there):
 
 ```bash
-VERSION=0.1.0-rc3
+VERSION=0.1.0-rc4
 curl -fsSLO "https://github.com/Dimsi-BS/easy-cs-ai/releases/download/v$VERSION/easy-cs-ai_${VERSION}_all.deb"
 curl -fsSLO "https://github.com/Dimsi-BS/easy-cs-ai/releases/download/v$VERSION/easy-cs-ai_${VERSION}_all.deb.sha256"
 sha256sum -c "easy-cs-ai_${VERSION}_all.deb.sha256"

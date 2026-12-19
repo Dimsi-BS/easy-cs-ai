@@ -27,7 +27,7 @@ easy-cs-ai component chat-interface librechat list-endpoints
 
 - **State left:** none, these commands only read. `status` exits 0 when every component is healthy, 6 when one is installed and not healthy, 1 when a state file is unreadable; a failed install left behind is a `WARN` line that names the `uninstall` command to clean it.
 - `list-models` gives the models of the engine, `list-upstreams` the models the proxy fronts with the URL a client of another VM uses, `list-endpoints` the models the chat interface shows (the ones created by a link script are marked `link-script`). None prints a secret.
-- **Test:** `status`: bats (`cli.bats`: the list, exit 6, `--json`, a failed install), scenario (`lifecycle.sh`: the health of the four components after each step, and `status` reporting the failed install of step 6; run on a VM on 2026-12-11). `list-models`, `list-upstreams`, `list-endpoints`: bats (`ollama.bats`, `nginx.bats`, `librechat.bats`) and read by `lifecycle.sh` and `multi-vm.sh` (the endpoint seen by LibreChat, marked `link-script` or not; run on VMs on 2026-12-11). **Not run on a VM:** `status --json` typed as such (the scenarios read the human output and the exit code).
+- **Test:** `status`: bats (`cli.bats`: the list, exit 6, `--json`, a failed install), scenario (`lifecycle.sh`: the health of the four components after each step, and `status` reporting the failed install of step 6; run on a VM on 2026-12-11). `list-models`, `list-upstreams`, `list-endpoints`: bats (`ollama.bats`, `nginx.bats`, `librechat.bats`) and read by `lifecycle.sh` and `multi-vm.sh` (the endpoint seen by LibreChat, marked `link-script` or not; run on VMs on 2026-12-11). `status --json` typed as such was run on a VM on 2026-12-19 (`lifecycle.sh` step 5d).
 
 ## Add a model
 
@@ -39,7 +39,7 @@ easy-cs-ai add llama3.2:3b --engine ollama --chat-interface librechat
 - **State left:** the model is downloaded by the engine, fronted by the proxy when the engine is not protected, shown in the chat interface **of the same VM** (an endpoint, with no API key since both are on the VM), and recorded in the state of the engine. Run again, it exits 0 with `already added`. A model that does not fit the VM is refused (exit 4) unless `--force`; a model that llmfit does not know is added with a `WARN` (the fit is not checked). A step that fails undoes the steps of this run, and the exit code is the step's.
 - `--dry-run` prints the plan and changes nothing.
 - **A model of an engine VM shown by the chat interface of another VM** is not made by `add`: see [the link between VMs](#link-and-unlink-a-chat-interface).
-- **Test:** bats (`cli_models.bats`: the plan of `--dry-run`, `already added`, a model that does not fit and `--force`, `--engine` and `--chat-interface`, the rollback of a failed step). Scenario: `lifecycle.sh` step 8 (`install --defaults` serves and links the default model, which is an `add`; run on a VM on 2026-12-11) and step 5 (`add` links the model again after LibreChat is installed again). **Not run on a VM:** `--dry-run`, `--force`, `--engine` and `--chat-interface`, and the rollback.
+- **Test:** bats (`cli_models.bats`: the plan of `--dry-run`, `already added`, a model that does not fit and `--force`, `--engine` and `--chat-interface`, the rollback of a failed step). Scenario: `lifecycle.sh` step 8 (`install --defaults` serves and links the default model, which is an `add`; run on a VM on 2026-12-11) and step 5 (`add` links the model again after LibreChat is installed again). `--dry-run`, `--dry-run --force`, `--engine` and `--chat-interface` were run on a VM on 2026-12-19 (`lifecycle.sh` step 5d). **Not run on a VM:** the refusal of a model that does not fit (exit 4, a real `add`: bats only) and the rollback.
 
 ## Remove a model
 
@@ -50,7 +50,7 @@ easy-cs-ai remove --all
 
 - **State left:** the model is unlinked from the chat interface and the proxy **of this VM**, then deleted from the engine with its files. The proxy, the chat interface and the engine stay. There is no rollback (the model would have to be downloaded again): a failure stops at its step and running `remove` again resumes.
 - An endpoint of **another VM** that shows this model is not reachable from here and stays: see [the link between VMs](#link-and-unlink-a-chat-interface). When the **link file of this VM** (`/var/lib/easy-cs-ai/link-<vm>.json`) names the model, `remove` prints before it removes a `WARN` that names each endpoint to take care of on the other VMs (it does not stop and does not ask: the exit code is unchanged; with `--json` it is a `warnings` entry `model_linked_elsewhere` of the result document). The file may be stale (written before a link was configured): the warning says what the file knows.
-- **Test:** bats (`cli_models.bats`, the warning included, and `remove --all`, alone or limited to an engine), scenario (`lifecycle.sh` step 5c: the model gone from LibreChat, the proxy and the engine, the rest still answering; run on a VM on 2026-12-11). **Not run on a VM:** `remove --all` and the warning of a link file that names the model.
+- **Test:** bats (`cli_models.bats`, the warning included, and `remove --all`, alone or limited to an engine), scenario (`lifecycle.sh` step 5c: the model gone from LibreChat, the proxy and the engine, the rest still answering; run on a VM on 2026-12-11). `remove --all` (`lifecycle.sh` step 5d) and the warning of a link file that names the model (`multi-vm.sh` step 7c, with `--dry-run`) were run on a VM on 2026-12-19.
 
 ## Change the options of a component
 
@@ -83,7 +83,7 @@ easy-cs-ai component proxy nginx show-key
 - **The same key again** (`--api-key-file` with the key already installed): `the key is already this one`, exit 0, nothing rewritten or reloaded. Without `--api-key-file` every run is a new key.
 - **A failure** before the end puts the old files back and reloads nginx again (the old key stays the key, exit 6); if that rollback fails too, exit 7, and running `rotate-key` again converges. The link file is rewritten last, so a failed rotation leaves it untouched. `--dry-run` says what it would do and changes nothing.
 - **What it does not do:** a chat interface on another VM keeps the **old** key in its endpoint, so its models stop answering until the link is made again with the new file: copy the link file to that VM and run the link script there, or, with no bundle at hand, [`relink`](#link-again-after-a-change-of-the-engine-vm). On the VM of the engine itself nothing needs the key (the chat interface reaches the engine on the loopback). There is no period where both keys work (accepted: the outage is the time of the copy, rotate when it is acceptable).
-- **Test:** bats (`nginx.bats`: a generated and a given key, from a file and from the standard input, the same key unchanged, an invalid key, the other options untouched, the link file rewritten, a failed reload and a failed rollback, `--dry-run`, the output holds neither key). Run once on Ubuntu 24.04 (WSL) with the real nginx: the old key got a 401, the new one a 200. Run on the VMs of `multi-vm.sh` (step `rotate`, 2026-12-11): the old key gets a 401 and the new one a 200, the link file holds the new key, both endpoints of the web VM stop answering and answer again through LibreChat after `relink`. **Not run on a VM:** `rotate-key --api-key-file` (a given key, from a file or the standard input: bats only) and the rotation that fails and rolls back.
+- **Test:** bats (`nginx.bats`: a generated and a given key, from a file and from the standard input, the same key unchanged, an invalid key, the other options untouched, the link file rewritten, a failed reload and a failed rollback, `--dry-run`, the output holds neither key). Run once on Ubuntu 24.04 (WSL) with the real nginx: the old key got a 401, the new one a 200. Run on the VMs of `multi-vm.sh` (step `rotate`, 2026-12-11): the old key gets a 401 and the new one a 200, the link file holds the new key, both endpoints of the web VM stop answering and answer again through LibreChat after `relink`. `rotate-key --api-key-file -` (a given key, an invalid key refused with exit 2 and the key unchanged) was run on a VM on 2026-12-19 (`lifecycle.sh` step 5d, `multi-vm.sh` step 7c). **Not run on a VM:** a key from a file (not the standard input) and the rotation that fails and rolls back (bats only).
 
 ## Link and unlink a chat interface
 
@@ -118,7 +118,7 @@ easy-cs-ai relink /root/link-engine1.json --host engine1=10.0.0.5      # an addr
 - **The host** is the one of the link script: the `server_name` of the file, else the first name the certificate covers that answers on the HTTPS port; `--host <engine-vm>=<host>` gives it (a name the certificate covers).
 - **It never creates and never removes an endpoint.** A link of the file for this VM with no endpoint on it is reported and the exit code is 4 (nothing is created: the first link of a model is the link script's). A link of the same file for **another** web VM (the file serves several) is only reported as skipped, and does not change the exit code. A file that names an engine VM under another name is a change of configuration: the link script of the new generation, with `--prune`. `--endpoint <name>=<model>` repoints an endpoint added by hand (its model is found in the file); `--as <new-name>` renames it in the same run (one recreation of the API container: the new endpoint replaces the old one in one call). `--dry-run` prints `relink <endpoint>: <old url> -> <new url> (key: changed|same, certificate: changed|same)` and connects to nothing (the comparison needs root, else it says `not compared`).
 - **Which tasks it closes:** replace an engine VM, after a key rotation, after a new `--server-name`, after a new certificate ([spec: maintenance commands](spec-maintenance-commands.md#the-tasks-it-closes)).
-- **Test:** bats (`cli_relink.bats`: an endpoint repointed, `unchanged` on a second run, the host rule and `--host`, `--endpoint`, `--as`, an endpoint missing here, a model absent from the file, a file readable by others, a file of another generation, a link for another web VM, the dry-run comparison, several files, a partial run, the copy kept or removed, no key in the output or on a command line; `nginx.bats`: `export-link --refresh`, the `install` warning; `librechat.bats`: `changed`, `--replaces` and `--dry-run` of `add-endpoint`). Run on VMs on 2026-12-11 by the steps `rotate` and `replace` of `multi-vm.sh` (`export-link --refresh`, `relink` and `relink --endpoint`, a second `relink` with the same file that says `unchanged` and recreates nothing, an engine VM replaced and the web VM answering again through LibreChat, no script generated again). **Not run on a VM:** `relink --dry-run`, `relink --as` and the `--replaces` and `--dry-run` of `add-endpoint` ([TODO](../TODO.md#maintenance-by-hand-gaps)).
+- **Test:** bats (`cli_relink.bats`: an endpoint repointed, `unchanged` on a second run, the host rule and `--host`, `--endpoint`, `--as`, an endpoint missing here, a model absent from the file, a file readable by others, a file of another generation, a link for another web VM, the dry-run comparison, several files, a partial run, the copy kept or removed, no key in the output or on a command line; `nginx.bats`: `export-link --refresh`, the `install` warning; `librechat.bats`: `changed`, `--replaces` and `--dry-run` of `add-endpoint`). Run on VMs on 2026-12-11 by the steps `rotate` and `replace` of `multi-vm.sh` (`export-link --refresh`, `relink` and `relink --endpoint`, a second `relink` with the same file that says `unchanged` and recreates nothing, an engine VM replaced and the web VM answering again through LibreChat, no script generated again). `relink --dry-run`, `relink --as` and the `--replaces` and `--dry-run` of `add-endpoint` were run on a VM on 2026-12-18 (`multi-vm.sh` step 7b).
 
 ## Close the registration of LibreChat
 
@@ -158,7 +158,7 @@ sudo easy-cs-ai apply stack.json --upgrade
 - **What the run says:** each component is `unchanged`, `reconfigured` or `upgraded <old> -> <new>` (a first install is `installed`), in the log and in the `components` of the result of `--json` (`apply` and `run-phase install`). A run with the same package and the same file changes nothing: every component `unchanged`, the state files byte for byte the same.
 - **An old script cannot downgrade:** an install script of an older generation, run on a VM whose package is newer, stops with exit 1 before downloading or running anything, and says to generate the scripts again with `--package-version <installed>`. An unreadable installed version stops it the same way.
 - **When something fails:** the failing component stops the run with the exit code of its script, the components already upgraded stay upgraded (no global rollback), read the log, fix, run again. A state this package cannot read (a `schema_version` higher than it knows) stops `apply` before any change.
-- **Test:** bats (`cli_apply.bats`, `cli_phase.bats`, `generator_vm.bats`, `common_state.bats`: unchanged, available, `--upgrade`, pin, dry run, `--json`, failure and resume, unreadable state, the no-downgrade rule of the script), scenarios run on VMs on 2026-12-11 (`multi-vm.sh` step 4, `lifecycle.sh` step 1b: without and with `--upgrade`, the models, the accounts and the secrets kept, the script of the old generation stops with exit 1, the new scripts a second time change nothing). **Not run on a VM:** a component that really moves (the default of the new package is the version already installed, unless `ECSAI_UPDATE_OLLAMA_VERSION` names another), and a message written in a conversation before the update (only the account is checked).
+- **Test:** bats (`cli_apply.bats`, `cli_phase.bats`, `generator_vm.bats`, `common_state.bats`: unchanged, available, `--upgrade`, pin, dry run, `--json`, failure and resume, unreadable state, the no-downgrade rule of the script), scenarios run on VMs on 2026-12-11 (`multi-vm.sh` step 4, `lifecycle.sh` step 1b: without and with `--upgrade`, the models, the accounts and the secrets kept, the script of the old generation stops with exit 1, the new scripts a second time change nothing). A component that really moves (Ollama 0.35.1 to 0.40.24) and a message written before the update, read back after it, were run on VMs on 2026-12-18.
 
 ## Remove the stack of a VM
 
@@ -170,7 +170,7 @@ easy-cs-ai uninstall --all --dry-run
 
 - **State left:** the services, the units, the configuration and the state of the components removed are gone; the **data is kept**: the models of the engine, the database of LibreChat and its secrets (the database password). Installing again finds them. **The proxy is the exception:** `uninstall` removes its configuration, its certificate **and its API key** (and, on an engine VM, the link file that holds the key), so installing it again makes a new key (and a new link file to copy to the web VMs). A component another one needs is refused (exit 4, the list of dependents is printed) unless you remove the dependents first, which `--all` does in the right order. The wiring left in other components is cleaned (the models of a removed engine are unlinked). A failure stops the run, and running it again resumes with what is left. On an engine VM the link file is removed with the key it holds.
 - A failed install leaves a manifest that `status` reports, and `uninstall <type> <name>` cleans.
-- **Test:** bats (`cli.bats`: `--all`, the order, the dependents refused, `--dry-run`, a failed install cleaned; `ollama.bats`, `librechat.bats`, `nginx.bats`: what each component removes and keeps, the link file of the proxy removed). Scenario, run on a VM on 2026-12-11: `lifecycle.sh` step 5 (`uninstall chat-interface librechat`, the data found again) and, at its end and at the end of `multi-vm.sh`, `uninstall --all --purge`. **Not run on a VM:** `uninstall --all` without `--purge` (the same removals, the data kept), and `--dry-run`.
+- **Test:** bats (`cli.bats`: `--all`, the order, the dependents refused, `--dry-run`, a failed install cleaned; `ollama.bats`, `librechat.bats`, `nginx.bats`: what each component removes and keeps, the link file of the proxy removed). Scenario, run on a VM on 2026-12-11: `lifecycle.sh` step 5 (`uninstall chat-interface librechat`, the data found again) and, at its end and at the end of `multi-vm.sh`, `uninstall --all --purge`. `uninstall --all` without `--purge` (the data kept, found again by `install --defaults`) and `--dry-run` were run on a VM on 2026-12-19 (`lifecycle.sh` step 8).
 
 ## Wipe the data
 
@@ -180,7 +180,7 @@ easy-cs-ai uninstall --all --purge
 
 - **State left:** as the task above, and the data too: the models of the engine, the database volume, the images of LibreChat and its secrets (the database password and the keys of the endpoints). The VM is as before the first install, apart from the packages the install added (nginx, Docker). **It cannot be undone.** The accounts of LibreChat and the models are lost; a model is downloaded again by `add`.
 - `--purge` also applies to one component: `easy-cs-ai uninstall chat-interface librechat --purge`. For the proxy it only adds the deletion of a Let's Encrypt certificate (a self-signed one and the API key are removed by `uninstall` itself).
-- **Test:** bats (`ollama.bats`, `librechat.bats`: the data kept without `--purge`, removed with it; `llmfit.bats`: accepted, nothing more to remove). Scenario, run on a VM on 2026-12-11: `lifecycle.sh` step 7 and the end of `multi-vm.sh` (no state, file, unit, nginx configuration, container, volume, image, binary, user or listening port left). **Not run on a VM:** `--purge` of a single component, and the deletion of a Let's Encrypt certificate by `--purge` (not even in bats: it needs `certbot`).
+- **Test:** bats (`ollama.bats`, `librechat.bats`: the data kept without `--purge`, removed with it; `llmfit.bats`: accepted, nothing more to remove). Scenario, run on a VM on 2026-12-11: `lifecycle.sh` step 7 and the end of `multi-vm.sh` (no state, file, unit, nginx configuration, container, volume, image, binary, user or listening port left). `--purge` of a single component was run on a VM on 2026-12-19 (`lifecycle.sh` step 6). **Not run, not even in bats:** the deletion of a Let's Encrypt certificate by `--purge` (it needs `certbot`).
 
 ## Replace the engine VM
 
@@ -206,37 +206,40 @@ easy-cs-ai relink /root/link-engine1.json --host engine1=10.0.0.6      # the add
 
 ## Where each task is covered
 
-Audit of 2026-12-18: each command of this page was checked against the code (the options exist) and against the tests (a bats test of `tests/unit` that names it, a step of `tests/integration`). *VM* is a run on libvirt VMs (Ubuntu 24.04, CPU only) on 2026-12-11, by `lifecycle.sh` (one VM) or `multi-vm.sh` (an engine VM and a web VM). The runs to come (the package that will be tagged, twice in a row, [exit criterion 2](rc4.md#exit-criteria)) are not counted.
+Audit of 2026-12-18: each command of this page was checked against the code (the options exist) and against the tests (a bats test of `tests/unit` that names it, a step of `tests/integration`). *VM* is a run on libvirt VMs (Ubuntu 24.04, CPU only) on 2026-12-11, 2026-12-18 and 2026-12-19, by `lifecycle.sh` (one VM) or `multi-vm.sh` (an engine VM and a web VM). The last runs, on the `.deb` at `0.1.0-rc4`, are `lifecycle.sh` twice (131 passed each) and `multi-vm.sh` twice (211 passed each) on 2026-12-19.
 
 | Task | Command | bats | Scenario step | VM |
 | ---- | ------- | ---- | ------------- | -- |
 | See what runs | `status` | yes | `lifecycle.sh` (health after each step, step 6 for a failed install) | yes |
-| | `status --json` | yes | none | no |
+| | `status --json` | yes | `lifecycle.sh` step 5d | yes |
 | | `list-models`, `list-upstreams`, `list-endpoints` | yes | `lifecycle.sh`, `multi-vm.sh` | yes |
 | Add a model | `add <model>` | yes | `lifecycle.sh` steps 5 and 8 | yes |
-| | `add --dry-run`, `--force`, `--engine`, `--chat-interface` | yes | none | no |
+| | `add --dry-run`, `--dry-run --force`, `--engine`, `--chat-interface` | yes | `lifecycle.sh` step 5d | yes (the refusal of a model that does not fit, exit 4, is bats only) |
 | Remove a model | `remove <model>` | yes | `lifecycle.sh` step 5c | yes |
-| | `remove --all`, the warning of a link file | yes | none | no |
+| | `remove --all`, alone and with nothing to remove | yes | `lifecycle.sh` step 5d | yes |
+| | the warning of a link file that names the model | yes | `multi-vm.sh` step 7c (`--dry-run`) | yes |
 | Change the options | `install … --keep-options`, the warning of the options that go back | yes | `lifecycle.sh` step 4 | yes |
 | | a new port or bind of Ollama, the warning | yes | `lifecycle.sh` step 5b | yes |
 | | `component … install --dry-run` | yes | `lifecycle.sh` step 4 | yes |
 | Rotate the API key | `rotate-key` (generated key), `show-key` | yes | `multi-vm.sh` step 6 | yes |
-| | `rotate-key --api-key-file`, a failed rotation | yes | none | no |
+| | `rotate-key --api-key-file`, an invalid key | yes | `lifecycle.sh` step 5d, `multi-vm.sh` step 7c | yes |
 | Link, unlink | the link script, `list-endpoints` | yes | `multi-vm.sh` step 3 | yes |
 | | `add-endpoint` | yes | `multi-vm.sh` step 3 (the second endpoint) | yes |
 | | `show-certificate` | yes | `multi-vm.sh` | yes |
-| | `remove-endpoint`, `run-phase link --prune` | yes | none | no |
+| | `remove-endpoint` | yes | `lifecycle.sh` step 5d, `multi-vm.sh` step 7c | yes |
+| | `run-phase link --prune` | yes | none | no |
 | | `relink`, `relink --endpoint`, `export-link --refresh` | yes | `multi-vm.sh` steps 6 and 7 | yes |
-| | `relink --dry-run`, `relink --as`, `add-endpoint --replaces` and `--dry-run` | yes | none | no |
+| | `relink --dry-run`, `relink --as`, `add-endpoint --replaces` and `--dry-run` | yes | `multi-vm.sh` step 7b | yes |
 | Close the registration | `install chat-interface librechat --allow-registration false` | yes | `lifecycle.sh` step 4 | yes |
 | Update | the scripts of a new generation, with and without `--upgrade`; the old script that stops | yes | `lifecycle.sh` step 1b, `multi-vm.sh` step 4 | yes |
 | | `apply`, `apply --upgrade`, `apply --dry-run` typed by hand | yes | none (the install scripts run `apply`) | by the scripts only |
-| | a component that really moves to a newer version | with fakes only | none (`ECSAI_UPDATE_OLLAMA_VERSION` unset) | no |
+| | a component that really moves to a newer version | yes | `lifecycle.sh` step 1b, `multi-vm.sh` step 4 (Ollama 0.35.1 to 0.40.24, a message written before the update read back after it) | yes |
 | Remove the stack | `uninstall <type> <name>` | yes | `lifecycle.sh` step 5 | yes |
 | | `uninstall --all --purge` | yes | `lifecycle.sh` step 7, `multi-vm.sh` step 8 | yes |
-| | `uninstall --all`, `--dry-run` | yes | none | no |
+| | `uninstall --all` (data kept, then found again), `--dry-run` | yes | `lifecycle.sh` step 8 | yes |
 | Wipe the data | `uninstall --all --purge` | yes (`ollama.bats`, `librechat.bats`) | `lifecycle.sh` step 7, `multi-vm.sh` step 8 | yes |
-| | `--purge` of one component; `--purge` of a Let's Encrypt certificate | one component: yes; the certificate: no | none | no |
+| | `--purge` of one component | yes | `lifecycle.sh` step 6 | yes |
+| | `--purge` of a Let's Encrypt certificate | no | none | no |
 | Replace the engine VM | the install script again, `relink`, `relink --endpoint` | yes | `multi-vm.sh` step 7 | yes |
 
-What no row covers: a component that really moves with a new package, and a message written before an update ([TODO.md](../TODO.md#release-candidate-4)). Every command of the page has a bats test, except the deletion of a Let's Encrypt certificate by `--purge`, which needs `certbot` and is documented as untested above. The rows with *no* in the last column are what the next runs on VMs have to add, or what the page keeps saying is not run.
+Every command of the page has a bats test, except the deletion of a Let's Encrypt certificate by `--purge`, which needs `certbot` and is documented as untested above. The rows with *no* in the last column are what the page keeps saying is not run: `apply` typed by hand, `run-phase link --prune` and the Let's Encrypt certificate.

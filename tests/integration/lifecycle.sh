@@ -438,6 +438,52 @@ expect "the API with the key" 200 "$(api_code /easy-cs-ai/health)"
 expect "the site" 200 "$(site_code)"
 expect "the account still logs in" 200 "$(login_code)"
 
+# --- 5d. plans, flags and keys ------------------------------------------------------------------
+# Run on a VM on 2026-12-19: the commands of docs/maintenance.md that no step had run before. The stack has no
+# model here (5c removed it) and Ollama is on OLLAMA_NEW_PORT.
+
+step "5d. status --json, a plan that changes nothing, --engine and --chat-interface, remove-endpoint, remove --all"
+expect "status --json lists the four components" 4 "$(out 'sudo easy-cs-ai status --json' | jq 'length')"
+"$VM" ssh "sudo easy-cs-ai --dry-run add '$MODEL' >/dev/null 2>&1"
+expect "add --dry-run exits 0" 0 "$?"
+expect "add --dry-run changed nothing: the engine serves no model" '[]' "$(models)"
+expect "and the proxy fronts none" '[]' "$(out 'sudo easy-cs-ai component proxy nginx list-upstreams' | jq -c '[.[].name]')"
+"$VM" ssh "sudo easy-cs-ai --dry-run add llama3.1:405b --force >/dev/null 2>&1"
+expect "add --dry-run --force of a model that does not fit exits 0 (the plan; the refusal is a real add, in bats)" 0 "$?"
+expect "it changed nothing" '[]' "$(models)"
+"$VM" ssh "sudo easy-cs-ai add '$MODEL' --engine ollama --chat-interface librechat >/dev/null 2>&1"
+expect "add --engine ollama --chat-interface librechat exits 0" 0 "$?"
+expect "the engine serves the model" "[\"$MODEL\"]" "$(models)"
+expect "the proxy fronts it" "[\"$UP\"]" "$(out 'sudo easy-cs-ai component proxy nginx list-upstreams' | jq -c '[.[].name]')"
+expect "LibreChat shows it" "[\"$UP\"]" "$(out 'sudo easy-cs-ai component chat-interface librechat list-endpoints' | jq -c '[.[].name]')"
+check "LibreChat answers" wait_ready
+"$VM" ssh "sudo easy-cs-ai component chat-interface librechat remove-endpoint '$UP' >/dev/null 2>&1"
+expect "remove-endpoint exits 0" 0 "$?"
+expect "LibreChat no longer shows it" '[]' "$(out 'sudo easy-cs-ai component chat-interface librechat list-endpoints' | jq -c '[.[].name]')"
+expect "the engine still serves it (remove-endpoint unlinks only)" "[\"$MODEL\"]" "$(models)"
+check "LibreChat answers" wait_ready
+"$VM" ssh 'sudo easy-cs-ai remove --all >/dev/null 2>&1'
+expect "remove --all exits 0" 0 "$?"
+expect "the engine serves no model" '[]' "$(models)"
+expect "the proxy fronts none" '[]' "$(out 'sudo easy-cs-ai component proxy nginx list-upstreams' | jq -c '[.[].name]')"
+"$VM" ssh 'sudo easy-cs-ai remove --all >/dev/null 2>&1'
+expect "remove --all again, with nothing to remove, exits 0" 0 "$?"
+check "the four components are healthy" all_healthy
+
+step "   rotate-key --api-key-file: the given key replaces the old one, an invalid key changes nothing"
+OLD_API_KEY="$(out 'sudo easy-cs-ai component proxy nginx show-key')"
+GIVEN_KEY="lifecycle-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+"$VM" ssh "printf '%s' '$GIVEN_KEY' | sudo easy-cs-ai component proxy nginx rotate-key --api-key-file - >/dev/null 2>&1"
+expect "rotate-key --api-key-file - exits 0" 0 "$?"
+expect "show-key prints the given key" "$GIVEN_KEY" "$(out 'sudo easy-cs-ai component proxy nginx show-key')"
+key_code() { out "curl -s --cacert $CERT -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $1' https://localhost/easy-cs-ai/health"; }
+expect "the old key gets a 401" 401 "$(key_code "$OLD_API_KEY")"
+expect "the given key gets a 200" 200 "$(key_code "$GIVEN_KEY")"
+"$VM" ssh "printf '%s' short | sudo easy-cs-ai component proxy nginx rotate-key --api-key-file - >/dev/null 2>&1"
+expect "an invalid key exits 2" 2 "$?"
+expect "and the key is unchanged" "$GIVEN_KEY" "$(out 'sudo easy-cs-ai component proxy nginx show-key')"
+check "the four components are healthy" all_healthy
+
 # --- 6. a failed install ------------------------------------------------------------------------
 
 step "6. an install that fails is reported and cleaned"
@@ -451,6 +497,18 @@ expect "status reports it" 1 "$(out 'sudo easy-cs-ai status 2>&1 | grep -c "fail
 expect "uninstall cleans it" 0 "$(out 'ls /var/lib/easy-cs-ai/pending | wc -l')"
 "$VM" ssh 'sudo easy-cs-ai install chat-interface librechat --allow-registration false >/dev/null 2>&1'
 expect "a normal install then resumes" 0 "$?"
+check "healthy again" all_healthy
+
+
+step "   --purge of one component: the database, the images and the secrets of LibreChat go, the rest stays"
+"$VM" ssh 'sudo easy-cs-ai uninstall chat-interface librechat --purge >/dev/null 2>&1'
+expect "uninstall chat-interface librechat --purge exits 0" 0 "$?"
+# shellcheck disable=SC2016 # the command runs on the VM
+expect "no container, volume or image of LibreChat is left" "0 0 0" "$(out 'echo "$(sudo docker ps -a -q | wc -l) $(sudo docker volume ls -q | wc -l) $(sudo docker images -q | wc -l)"')"
+expect "its secrets are gone" 0 "$(out 'ls /etc/easy-cs-ai/secrets | grep -c librechat')"
+expect "the proxy and the engine stay" "nginx.json ollama.json" "$(out 'cd /var/lib/easy-cs-ai/components && ls nginx.json ollama.json | paste -sd" "')"
+"$VM" ssh 'sudo easy-cs-ai install chat-interface librechat --allow-registration false >/dev/null 2>&1'
+expect "LibreChat can be installed again after its purge" 0 "$?"
 check "healthy again" all_healthy
 
 # --- 7. everything out --------------------------------------------------------------------------
@@ -482,6 +540,18 @@ expect "the default model answers through LibreChat (its chat route, the test ac
 expect "the same command again exits 0" 0 "$?"
 expect "and adds no model" 1 "$(out 'sudo easy-cs-ai component engine ollama list-models' | jq 'length')"
 check "still healthy" all_healthy
+"$VM" ssh 'sudo easy-cs-ai --dry-run uninstall --all >/dev/null 2>&1'
+expect "uninstall --all --dry-run exits 0" 0 "$?"
+check "and changed nothing: the four components are healthy" all_healthy
+"$VM" ssh 'sudo easy-cs-ai uninstall --all >/dev/null 2>&1'
+expect "uninstall --all (no --purge) exits 0" 0 "$?"
+expect "no component is installed" 0 "$(out 'ls /var/lib/easy-cs-ai/components 2>/dev/null | wc -l')"
+check "the data is kept: the database volume of LibreChat" test "$(out 'sudo docker volume ls -q | wc -l')" -gt 0
+check "the data is kept: the models of the engine" test "$(out 'sudo du -sm /usr/share/ollama/.ollama/models 2>/dev/null | cut -f1')" -gt 0
+"$VM" ssh 'sudo easy-cs-ai install --defaults >/dev/null 2>&1'
+expect "install --defaults finds it all again, exit 0" 0 "$?"
+check "the four components are healthy" all_healthy
+expect "the model is served again" "$DEFAULT_MODEL" "$(out 'sudo easy-cs-ai component engine ollama list-models' | jq -r '[.[].name] | join(",")')"
 "$VM" ssh 'sudo easy-cs-ai uninstall --all --purge >/dev/null 2>&1'
 expect "uninstall --all --purge exits 0" 0 "$?"
 expect "nothing of the project is left" \

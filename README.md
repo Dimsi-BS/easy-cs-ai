@@ -2,7 +2,7 @@
 
 Run AI models on your own server, chat with them in a web interface, and call them through an HTTPS API protected by a key. One install command with sensible defaults on a fresh Ubuntu machine, no cloud account, and your prompts stay on your own machine. The defaults are a starting point, not the end of the setup: a few steps stay yours (close the registration, trust or replace the certificate), see [Known limits](#known-limits).
 
-**Latest release: [v0.1.0-rc3](https://github.com/Dimsi-BS/easy-cs-ai/releases/tag/v0.1.0-rc3)** (a pre-release). This page describes that release; the [docs](docs/README.md) follow the development branch, see the [status](docs/status.md).
+**Latest release: [v0.1.0-rc4](https://github.com/Dimsi-BS/easy-cs-ai/releases/tag/v0.1.0-rc4)** (a pre-release). This page describes that release; the [docs](docs/README.md) follow the development branch, see the [status](docs/status.md).
 
 ## What you get
 
@@ -18,7 +18,7 @@ Run AI models on your own server, chat with them in a web interface, and call th
 You need an Ubuntu 24.04 machine (a VM is ideal), root access, internet access, and about 10 GB of disk and 6 GB of RAM for the default model.
 
 ```bash
-VERSION=0.1.0-rc3
+VERSION=0.1.0-rc4
 curl -fsSLO "https://github.com/Dimsi-BS/easy-cs-ai/releases/download/v$VERSION/easy-cs-ai_${VERSION}_all.deb"
 curl -fsSLO "https://github.com/Dimsi-BS/easy-cs-ai/releases/download/v$VERSION/easy-cs-ai_${VERSION}_all.deb.sha256"
 sha256sum -c "easy-cs-ai_${VERSION}_all.deb.sha256"
@@ -52,8 +52,6 @@ easy-cs-ai script my-stack.json --output-in ./scripts  # one folder: an install 
 ```
 
 Then run `easy-cs-ai-1-install-<engine-vm>.sh` and `easy-cs-ai-1-install-<web-vm>.sh` as root on each VM, copy the **link file** of the engine VM (`/var/lib/easy-cs-ai/link-<vm>.json`, it holds the API key) to the web VM, and run `sudo ./easy-cs-ai-2-link-<web-vm>.sh ./link-<engine-vm>.json` there. [Install on several VMs](docs/several-vms.md) gives each step, and [maintenance](docs/maintenance.md) what to type afterwards (add a model, rotate the key, update, replace the engine VM).
-
-`config new` and `script` are not in `v0.1.0-rc3` (its generator is `easy-cs-ai generate`): they come with the next release, or with a package built from `main`.
 
 ## Known limits
 
