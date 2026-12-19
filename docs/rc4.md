@@ -63,7 +63,7 @@ Two decisions of the review change or add behaviour, so each needs a specificati
 
 ### 1. Run what is only written
 
-Written and unit-tested, then run on libvirt VMs (Ubuntu 24.04, CPU only): `multi-vm.sh` on three VMs on 2026-12-04, then on two VMs, with the update, the conversation through LibreChat, `rotate` and `replace`, and `lifecycle.sh` on one VM, on 2026-12-11. What those runs do not cover is in [TODO.md](../TODO.md).
+Written and unit-tested, then run on libvirt VMs (Ubuntu 24.04, CPU only): `multi-vm.sh` on three VMs on 2026-12-04, then on two VMs, with the update, the conversation through LibreChat, `rotate` and `replace`, and `lifecycle.sh` on one VM, on 2026-12-11. What those runs do not cover is in [TODO.md](../TODO.md). The runs of 2026-12-18 and 2026-12-19 on the `.deb` are in the [exit criteria](#exit-criteria).
 
 - [x] `tests/integration/multi-vm.sh` after #17, on one engine VM and one web VM (run on 2026-12-11): the install scripts of one generation, the link script with the link file, the conversation through LibreChat, a second run changing nothing, then `uninstall --all --purge` leaving nothing. The new options of `vm.sh` (`--reuse`, `link`, `--update`, `--previous`) were exercised by these runs.
 - [x] `tests/integration/certificates.sh` (`provided`, and `letsencrypt` against Pebble) on `origin/main` after #81 to #84, on an Ubuntu 24.04 VM (run on 2026-12-12): 65 passed, 0 failed. Let's Encrypt itself (staging or production) is not covered.
@@ -86,15 +86,15 @@ Written and unit-tested, then run on libvirt VMs (Ubuntu 24.04, CPU only): `mult
 
 ### 4. Update and maintenance by hand
 
-- [ ] A page `docs/maintenance.md`, task by task, each with the command and the state it leaves: see what runs, add and remove a model, change the options of a component, rotate the API key, link and unlink a chat interface, close the registration of LibreChat, update to a newer package, remove the stack of a VM, wipe the data.
+- [x] A page `docs/maintenance.md`, task by task, each with the command and the state it leaves: see what runs, add and remove a model, change the options of a component, rotate the API key, link and unlink a chat interface, close the registration of LibreChat, update to a newer package, remove the stack of a VM, wipe the data.
 - [x] **Replacing the engine VM**: the commands that make the change exist (`show-certificate`, `rotate-key`, `export-link --refresh`, `relink`: [spec: maintenance commands](spec-maintenance-commands.md), accepted, implemented and unit-tested with fake components), and the sequence is documented in [maintenance](maintenance.md#replace-the-engine-vm): the install script of the VM it replaces on the new VM, its link file copied to each web VM, `relink` there, the old VM deleted. The step `replace` of `multi-vm.sh` was run on VMs on 2026-12-11. `relink --dry-run`, `relink --as` and the `--replaces` and `--dry-run` of `add-endpoint` were run on a VM on 2026-12-18 (step 7b of `multi-vm.sh`). The reset of the options of an install again is [decided](decision-reinstall-options.md) (option C).
 - [x] **Update** is specified ([spec: update](spec-update.md), approved), implemented and unit-tested with fake components: install the new package, run the scripts or `apply` again (`--upgrade` moves the components); models, accounts and data are kept. The `update` step of `multi-vm.sh` and `lifecycle.sh` was run on VMs on 2026-12-11 ([exit criterion 3](#exit-criteria)); run again on 2026-12-18 with Ollama really moving (0.35.1 to 0.40.24) and a message written before the update read back after it.
-- [ ] Each task of the page is tested (a bats test with fake components, or a step of an integration scenario) and has been run on a VM. A command that is documented and not tested is removed from the page.
+- [ ] Each task of the page is tested (a bats test with fake components, or a step of an integration scenario) and has been run on a VM. A command that is documented and not tested is removed from the page. **Open:** `apply` typed by hand, `run-phase link --prune` and the deletion of a Let's Encrypt certificate by `--purge` have a bats test (the last one none) and no run on a VM; the page says so. To decide: keep them as stated limits, or run them.
 
 ### 5. Keep the documents true
 
-- [ ] The [status page](status.md) (status paragraph and roadmap) and the table of [supported distributions](supported-distributions.md) say exactly what was run and what was not, after the runs above.
-- [ ] [TODO.md](../TODO.md) is updated in the same changes ([AGENTS.md](../AGENTS.md)): the lines on the several-VM scenario and on the follow-up scripts are removed once run, and what stays is stated as a limit.
+- [x] The [status page](status.md) (status paragraph and roadmap) and the table of [supported distributions](supported-distributions.md) say exactly what was run and what was not, after the runs above (brought up to date on 2026-12-19).
+- [x] [TODO.md](../TODO.md) is updated in the same changes ([AGENTS.md](../AGENTS.md)): the lines on the several-VM scenario and on the follow-up scripts are removed once run, and what stays is stated as a limit.
 
 ## Exit criteria
 
