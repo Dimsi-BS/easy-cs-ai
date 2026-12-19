@@ -8,7 +8,7 @@ What was run: the scenario of several VMs, on three libvirt VMs (one engine VM, 
 
 ## 1. Describe the VMs: `config new`
 
-Install the CLI on **your own machine** (step 1 of [Getting started](getting-started.md#1-install-the-cli); `config new` and `script` are not in `v0.1.0-rc3`, see the note there), then:
+Install the CLI on **your own machine** (step 1 of [Getting started](getting-started.md#1-install-the-cli)), then:
 
 ```bash
 easy-cs-ai config new
