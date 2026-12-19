@@ -42,7 +42,7 @@ Without `--json`, a table (type, name, rank, description, platforms, requires). 
       "type": "engine",
       "name": "ollama",
       "rank": 1,
-      "default_model": "llama3.2:3b",
+      "default_model": "qwen2.5:1.5b-instruct-q8_0",
       "describe": { "...": "the describe of the script, verbatim" }
     }
   ]

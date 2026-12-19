@@ -489,7 +489,10 @@ cmd_check() {
     require_installed
     bin="$(llmfit_bin)"
     if ! entry="$(fit_entry "$bin" "$model")"; then
-        die "$EXIT_ERROR" "llmfit does not know '$model'. It knows Hugging Face names and the Ollama tags of the models that fit this machine; use --force to skip the check"
+        # Not knowing a model is not a verdict: fits is null and the caller decides (add warns and
+        # goes on, it does not refuse on an absence of information).
+        jq -n --arg m "$model" '{fits: null, reason: "llmfit does not know \($m) (it knows Hugging Face names and the Ollama tags of the models that fit this machine), so the fit is not checked"}'
+        return 0
     fi
     # Too Tight is the only level that does not fit; Perfect, Good and Marginal do.
     jq '{

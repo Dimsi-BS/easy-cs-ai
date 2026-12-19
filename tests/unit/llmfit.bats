@@ -217,11 +217,12 @@ llmfit() { run --separate-stderr bash "$SCRIPT" "$@"; }
     [ "$(jq -r .fits <<<"$output")" = "true" ]
 }
 
-@test "check of an unknown model is exit 1 and suggests --force; no name is exit 2" {
+@test "check of an unknown model is not a verdict: exit 0, fits null, the reason says so; no name is exit 2" {
     llmfit install
     llmfit check nosuchmodel
-    [ "$status" -eq 1 ]
-    [[ "$stderr" == *"does not know 'nosuchmodel'"*"--force"* ]]
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '.fits' <<<"$output")" = "null" ]
+    [[ "$(jq -r '.reason' <<<"$output")" == *"does not know nosuchmodel"*"the fit is not checked"* ]]
     llmfit check
     [ "$status" -eq 2 ]
 }

@@ -138,6 +138,13 @@ calls() { cat "$CALLS"; }
     [[ "$stderr" == *"fit check skipped"* ]]
 }
 
+@test "add: a model llmfit does not know is added with a warning, not refused" {
+    FAKE_FITS=null cli add odd:1b
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"WARN"*"odd:1b"*"adding it anyway"* ]]
+    grep -q "eng add-model odd:1b" "$CALLS"
+}
+
 @test "add resolution errors are exit 4: no engine, unknown name" {
     cli add m --engine nope
     [ "$status" -eq 4 ]
