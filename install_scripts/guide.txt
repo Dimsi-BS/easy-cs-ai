@@ -44,6 +44,11 @@ Procedure
        a total as measured. Do not pick GPU or CPU for them. "components"
        lists what each component declares (with its source) and "undeclared"
        what it could not cover: say so, the margin is then incomplete.
+    Once the user has picked the quantisation (best or default) and GPU or CPU,
+    write the figures you read, not your own, as that VM's "resources" in the
+    configuration: memory_mb = ram_no_gpu.total_mb (gpu_ram.total_mb with a
+    GPU), disk_gb = disk.total_gb, gpu_memory_gb = gpu_memory.total_gb
+    only with a GPU, vcpus only if the user gave cores. Integrations size the VM from it.
     These are early opinions: the fit is checked again on the VM.
     llmfit must be installed (easy-cs-ai install provisioning llmfit): ask
     the user before installing it. Without --json, suggest and plan print a

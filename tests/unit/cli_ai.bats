@@ -774,11 +774,13 @@ make_tls_proxy() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"catalog --json"*"host --json"*"config schema"*"config validate"*"apply FILE --json"* ]]
     [[ "$output" == *"Never"* || "$output" == *"Never run"* ]]
-    [ "$(wc -l <<<"$output")" -lt 80 ]
+    [ "$(wc -l <<<"$output")" -lt 90 ]
     # the two orders of the model choice are a step of their own, with what an agent needs to read the answers
     [[ "$output" == *" 3. Choose the models. There are TWO ORDERS"* ]]
     [[ "$output" == *"HARDWARE FIRST"*"provisioning llmfit suggest --json"*"check MODEL"* ]]
     [[ "$output" == *"MODELS FIRST"*"provisioning llmfit plan MODEL@ENGINE... --json"*"--component TYPE/NAME"*"quantisations.best"*"margin_gb"*"unsized"*"ESTIMATE"* ]]
+    # the recommended VM is written as the "resources" of the VM, copied from the plan, never computed
+    [[ "$output" == *'"resources"'*"memory_mb = ram_no_gpu.total_mb"*"disk_gb = disk.total_gb"*"gpu_memory_gb = gpu_memory.total_gb"*"vcpus only if the user gave cores"* ]]
     [[ "$output" == *" 9. Never run"* ]]
     [[ "$output" != "{"* ]]
     cli guide now
