@@ -34,6 +34,7 @@ COUNT=$SUGGEST_COUNT    # suggest: how many models to list
 PLAN_CORES=""           # plan: the vCPU of the VM, reported as given
 CHAT_INTERFACE=0        # plan: a chat interface is in the stack (shorthand of --component chat-interface/librechat)
 PLAN_COMPONENTS=()      # plan: the components of the VM, as <type>/<name>
+PLAN_JSON_FILE=""       # plan: a file that also receives the JSON document
 
 usage() {
     cat <<EOF
@@ -62,6 +63,8 @@ Options of plan:
                           a component of the VM (repeatable): its declared resources join
                           the margin
   --chat-interface        shorthand of --component chat-interface/librechat
+  --json-file <file>      also write the JSON document of --json to <file> (temporary file,
+                          then renamed; none written on failure); the text stays on stdout
 
 Options:
   --version <x.y.z>       llmfit version (default $DEFAULT_VERSION, EASY_CS_AI_LLMFIT_VERSION)
@@ -163,6 +166,19 @@ parse_args() {
             [[ "$ACTION" == plan ]] || die "$EXIT_USAGE" "--chat-interface only applies to plan"
             CHAT_INTERFACE=1
             ;;
+        --json-file | --json-file=*)
+            once_only --json-file
+            [[ "$ACTION" == plan ]] || die "$EXIT_USAGE" "--json-file only applies to plan"
+            if [[ "$opt" == *=* ]]; then
+                value="${opt#*=}"
+            else
+                [[ $# -gt 0 ]] || die "$EXIT_USAGE" "--json-file needs a file name"
+                value="$1"
+                shift
+            fi
+            [[ -n "$value" ]] || die "$EXIT_USAGE" "--json-file needs a file name"
+            PLAN_JSON_FILE="$value"
+            ;;
         --component | --component=*)
             [[ "$ACTION" == plan ]] || die "$EXIT_USAGE" "--component only applies to plan"
             if [[ "$opt" == *=* ]]; then
@@ -223,7 +239,8 @@ describe() {
           plan: [
             { name: "target-cpu-cores", type: "integer", min: 1, description: "vCPU of the VM, reported as given: llmfit does not size them" },
             { name: "component", type: "string", repeatable: true, description: "A component of the VM, as <type>/<name>: its declared resources join the estimated margin" },
-            { name: "chat-interface", type: "boolean", description: "Shorthand of --component chat-interface/librechat" }
+            { name: "chat-interface", type: "boolean", description: "Shorthand of --component chat-interface/librechat" },
+            { name: "json-file", type: "string", description: "Also write the JSON document of --json to this file (temporary file, then renamed): the text stays on stdout" }
           ],
           check: [
             { name: "target-ram", type: "integer", min: 1, description: "RAM in GB of the machine to size for, instead of this one" },
@@ -731,6 +748,15 @@ cmd_plan() {
     doc="$(jq -n --argjson sized "$sized" --argjson unsized "$unsized" --argjson comps "$comps" --arg cores "$PLAN_CORES" \
         --argjson modelsnamed "$( ((${#names[@]})) && printf true || printf false)" \
         --argjson sys_ram "$PLAN_SYSTEM_RAM_GB" --argjson sys_disk "$PLAN_SYSTEM_DISK_GB" "$PLAN_JQ")"
+    # The file comes before the print: a write that fails is reported before anything is shown,
+    # and it is written aside then renamed, so that no reader sees half a document.
+    if [[ -n "$PLAN_JSON_FILE" ]]; then
+        local tmp="$PLAN_JSON_FILE.tmp.$$"
+        if ! { printf '%s\n' "$doc" >"$tmp" && mv -f "$tmp" "$PLAN_JSON_FILE"; } 2>/dev/null; then
+            rm -f "$tmp"
+            die "$EXIT_ERROR" "cannot write $PLAN_JSON_FILE"
+        fi
+    fi
     if wants_json; then
         printf '%s\n' "$doc"
     else

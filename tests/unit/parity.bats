@@ -64,14 +64,33 @@ FAKE
 make_llmfit() {
     cat >"$EASY_CS_AI_HOME/provisioning/llmfit.sh" <<'FAKE'
 #!/usr/bin/env bash
-echo "$*" >>"$CALLS"
+# the call is logged without the file of --json-file, which is a temporary name
+log=() skip=0 jf="" named=0
+for x in "$@"; do
+    if ((skip)); then skip=0; jf="$x"; continue; fi
+    if [[ "$x" == --json-file ]]; then skip=1; continue; fi
+    log+=("$x")
+    [[ "$x" == *@* ]] && named=1
+done
+echo "${log[*]}" >>"$CALLS"
 case "$1" in
 describe) jq -n '{name: "llmfit", type: "provisioning", component_version: "9.9", requires: [], platforms: ["debian","ubuntu"], options: []}' ;;
 status)
     [[ -e "$LLMFIT_READY" ]] || { echo '{"installed":false,"running":false,"healthy":false}'; exit 4; }
     echo '{"installed":true,"running":true,"healthy":true}' ;;
 suggest) printf '   1) llama3.2:3b                  Good, needs 2.4 GB\n   2) small:1b                     Perfect, needs 1.2 GB\n' ;;
-plan) printf '\nFAKE RECOMMENDATION\n' ;;
+plan)
+    printf '\nFAKE RECOMMENDATION\n'
+    # the document of --json-file, as the real plan writes it: figures for the models, or for a stack alone
+    if [[ -n "$jf" ]]; then
+        if ((named)); then
+            jq -n '{quantisations: {
+                best: {quants: ["Q8_0"], ram_no_gpu: {total_gb: 15, total_mb: 15360}, gpu_ram: {total_gb: 5, total_mb: 5120}, gpu_memory: {total_gb: 13}, disk: {total_gb: 27}},
+                default: {quants: ["Q4_K_M"], ram_no_gpu: {total_gb: 11, total_mb: 11264}, gpu_ram: {total_gb: 5, total_mb: 5120}, gpu_memory: {total_gb: 9}, disk: {total_gb: 23}}}}' >"$jf"
+        else
+            jq -n '{quantisations: null, stack: {ram_no_gpu: {total_gb: 3, total_mb: 3072}, disk: {total_gb: 16}}}' >"$jf"
+        fi
+    fi ;;
 check) echo '{"fits":true,"reason":"ok"}' ;;
 esac
 FAKE
