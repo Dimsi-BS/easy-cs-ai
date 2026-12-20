@@ -130,6 +130,39 @@ easy-cs-ai install chat-interface librechat --keep-options --allow-registration 
 - Registration is open after a first install: the first account created becomes the administrator. It does not close by itself yet ([TODO](../TODO.md#components)).
 - **Test:** bats (`librechat.bats`), scenario (`lifecycle.sh`, step 4).
 
+## Stop, start, and the automatic start
+
+easy-cs-ai has no `stop` or `start` command: it installs **systemd units** and leaves them to `systemctl`. Every component is enabled at install (`enable --now`), so the whole stack starts again at boot. On a VM with several components, stop the chat interface first and the engine last, and start in the opposite order.
+
+| Component | Unit | What `stop` does |
+| --------- | ---- | ---------------- |
+| LibreChat | `easy-cs-ai-librechat.service` | `docker compose down`: the three containers are removed, the database volume and the images are kept |
+| nginx (proxy) | `nginx.service` | the proxy no longer answers; the configuration and the key are untouched |
+| Ollama | `ollama.service` | the engine no longer answers; the models stay on disk |
+| vLLM | `vllm@<instance>.service`, one per model (`systemctl list-units 'vllm@*'`) | the model is unloaded from memory |
+
+```powershell
+# stop the stack of the VM, until the next boot
+systemctl stop easy-cs-ai-librechat.service nginx.service ollama.service
+# start it again
+systemctl start ollama.service nginx.service easy-cs-ai-librechat.service
+
+# do not start at boot any more (and stop now)
+systemctl disable --now easy-cs-ai-librechat.service nginx.service ollama.service
+# start at boot again (and start now)
+systemctl enable --now ollama.service nginx.service easy-cs-ai-librechat.service
+
+# what is enabled, what runs
+systemctl is-enabled ollama.service
+systemctl is-active ollama.service
+```
+
+- **Stop the LibreChat unit, do not stop its containers one by one.** The containers have `restart: unless-stopped`: Docker brings back, at its own start, every container that was running when it stopped. `systemctl disable easy-cs-ai-librechat.service` **alone** therefore does not keep LibreChat from starting at boot while it runs; `disable --now` (or `stop` first) removes the containers, so Docker has nothing to bring back. Docker itself (`docker.service`) stays enabled: other containers of the machine may need it.
+- **`status` reports a stopped component as not healthy** (exit 6): it asks systemd whether the unit is active. This is expected while you stopped it on purpose.
+- **`disable` does not uninstall:** the state, the configuration, the data and the secrets stay, and `install` or `apply` on a component enables and starts its unit again. To remove a component for good, see [below](#remove-the-stack-of-a-vm).
+- **Several VMs:** the units are those of the VM you type on. A web VM whose engine VM is stopped keeps its endpoints, and its models answer an error until the engine VM is back.
+- **Test:** **not tested.** The unit names and the `enable --now` at install come from the install scripts (`install_scripts/*/*.sh`, `easy-cs-ai-librechat.service`), the commands are plain `systemctl`, but no bats test or scenario stops, disables or restarts a stack; it is a line of [TODO.md](../TODO.md#maintenance-by-hand-gaps). It is removed from this page or run on a VM before the tag.
+
 ## Update to a newer package
 
 Installing the package touches nothing on a running stack; the update is running the scripts or `apply` again. The whole specification is [spec: update](spec-update.md). One VM at a time, in any order.
@@ -231,6 +264,7 @@ Audit of 2026-12-18: each command of this page was checked against the code (the
 | | `relink`, `relink --endpoint`, `export-link --refresh` | yes | `multi-vm.sh` steps 6 and 7 | yes |
 | | `relink --dry-run`, `relink --as`, `add-endpoint --replaces` and `--dry-run` | yes | `multi-vm.sh` step 7b | yes |
 | Close the registration | `install chat-interface librechat --allow-registration false` | yes | `lifecycle.sh` step 4 | yes |
+| Stop, start | `systemctl stop`, `start`, `disable --now`, `enable --now` of the units | no | none | no (not tested) |
 | Update | the scripts of a new generation, with and without `--upgrade`; the old script that stops | yes | `lifecycle.sh` step 1b, `multi-vm.sh` step 4 | yes |
 | | `apply`, `apply --upgrade`, `apply --dry-run` typed by hand | yes | none (the install scripts run `apply`) | by the scripts only |
 | | a component that really moves to a newer version | yes | `lifecycle.sh` step 1b, `multi-vm.sh` step 4 (Ollama 0.35.1 to 0.40.24, a message written before the update read back after it) | yes |
