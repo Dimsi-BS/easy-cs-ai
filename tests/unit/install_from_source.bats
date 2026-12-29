@@ -116,7 +116,8 @@ install_from_source() { bash "$ROOT/package/install-from-source.sh" --output "$D
 @test "get-nfpm refuses a checksum that does not match and leaves nothing in the cache" {
     rm "$FAKE/nfpm"
     serve_release
-    sed -i 's/^./0/' "$WWW/checksums.txt"
+    # another first character whatever it was: a checksum starting with 0 must change too
+    sed -i 's/^0/1/;t;s/^./0/' "$WWW/checksums.txt"
     run --separate-stderr get_nfpm
     [ "$status" -ne 0 ]
     [[ "$stderr" == *"does not match"* ]]
