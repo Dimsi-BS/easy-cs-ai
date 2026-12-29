@@ -15,7 +15,7 @@ Unless the task is a well-defined TODO, do not start implementing right away: se
 ## Branches and pull requests
 
 - Start from up-to-date remote refs: run `git fetch --all --prune`, never from a stale local branch.
-- On Windows, if WSL is available, prefer to clone the repository inside the WSL file system (for example under `~`, not under `/mnt/c`), check out the working branch there and work from that clone: it is faster. The WSL home directory (`~`) may contain its own `AGENTS.md`: if it does, read it and follow it.
+- On Windows, if WSL is available, prefer to work in WSL, and read [agents/WSL.md](agents/WSL.md) first.
 - The base branch is not always `main` (a version may have its own branch). Before creating the branch, ask the developer which branch to start from, or at least look at the remote branches and state your choice: the pull request targets that same branch.
 - One branch and one pull request per task. Work on a branch, never directly on `main`.
 - Open the pull request on the first push, as a draft while the work is not ready. The developer decides when it is merged.
