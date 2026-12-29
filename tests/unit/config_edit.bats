@@ -291,7 +291,7 @@ JSON
 @test "saving regenerates nothing: the scripts of an older generation stay untouched, script writes a new folder" {
     two_vm_file f.json
     mkdir out
-    EASY_CS_AI_GENERATION_TIME=20261204-100000 gen f.json --output out "${PKG[@]}"
+    EASY_CS_AI_GENERATION_TIME=20261204-100000 gen f.json --output-in out "${PKG[@]}"
     [ "$status" -eq 0 ]
     first=out/easy-cs-ai-20261204-100000
     [ -f $first/easy-cs-ai-1-install-engine.sh ] && [ -f $first/easy-cs-ai-1-install-web.sh ]
@@ -301,7 +301,7 @@ JSON
     [ "$status" -eq 0 ]
     [ "$(ls out)" = "easy-cs-ai-20261204-100000" ]
     [ "$(cat $first/*.sh | md5sum)" = "$sum" ]
-    EASY_CS_AI_GENERATION_TIME=20261204-100100 gen f.json --output out "${PKG[@]}"
+    EASY_CS_AI_GENERATION_TIME=20261204-100100 gen f.json --output-in out "${PKG[@]}"
     [ "$status" -eq 0 ]
     [ -f out/easy-cs-ai-20261204-100100/easy-cs-ai-1-install-site.sh ]
     [ ! -e out/easy-cs-ai-20261204-100100/easy-cs-ai-1-install-web.sh ]

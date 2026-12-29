@@ -8,7 +8,7 @@ This directory contains design decisions and write-ups about the project, comple
 
 - [Getting started](getting-started.md) — install the CLI, the default stack and a first model, use it, remove it; a fleet of VMs; an AI agent driving it
 - [Status and roadmap](status.md) — what is built and what has run on a VM, component by component, on `main`
-- [Supported distributions](supported-distributions.md) — Ubuntu 24.04 (run), Debian 12 and 13 (targeted, not run), the others
+- [Supported distributions](supported-distributions.md) — Ubuntu 24.04 (run), the others
 - [Architecture](architecture.md) — the layers and how they call one another, one machine, several VMs and their link, the integrations that create VMs (`deliver`, `kvm`, `cloudstack`) and the CloudStack page, the files passed between the parts (proposed)
 - [Release candidate 4](rc4.md) — what is stabilized for a local AI on several VMs (first install by scripts, maintenance by hand), the work left and the exit criteria (proposed)
 - [Decision: branches and delivery](decision-branching.md) — `main` is what is delivered, each version has its own integration branch, `hotfix/<version>` corrects a delivered version (proposed)
