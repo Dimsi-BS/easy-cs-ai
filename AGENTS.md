@@ -24,6 +24,7 @@ Versions follow [Semantic Versioning](https://semver.org), in the initial develo
 
 - `main` holds only what is delivered (tagged), and no work is developed on it. The version in progress has an integration branch named after it, `<version>` (currently `0.2.0`): see [the decision](docs/decision-branching.md).
 - Start from up-to-date remote refs: run `git fetch --all --prune`, never from a stale local branch.
+- On Windows, if WSL is available, prefer to work in WSL, and read [agents/WSL.md](agents/WSL.md) first.
 - The base branch is `origin/<version>` by default, but ask the developer which branch to start from, or at least look at the remote branches and state your choice: the pull request targets that same branch.
 - One branch and one pull request per task, targeting its base branch. Work on a branch, never directly on `main` or `<version>`.
 - A fix of a delivered version goes on `hotfix/<version>`, created from the tag, and is merged back into `<version>`.
