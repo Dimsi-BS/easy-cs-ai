@@ -144,6 +144,7 @@ easy-cs-ai: ollama install end exit=0 duration=48s
   "provides": ["openai-api"],
   "platforms": ["debian", "ubuntu"],
   "health_timeout": 60,
+  "service": { "units": ["ollama.service"], "per_model": false, "stop_on_disable": false },
   "native": { "command": "ollama", "env": { "OLLAMA_HOST": "{bind}:{port}" } },
   "resources": { "ram_gb": 1, "disk_gb": 2, "per_model": false, "gpu": { "utilization": 0.9, "fixed_gb": 1 }, "source": "guess", "basis": "…" },
   "options": [
@@ -152,6 +153,8 @@ easy-cs-ai: ollama install end exit=0 duration=48s
   "actions": ["install", "uninstall", "status", "describe", "add-model", "remove-model", "list-models"]
 }
 ```
+
+The optional `service` object declares the systemd units of the component (`units`; `per_model: true` when each model also has a unit of its own, listed in the state) and `stop_on_disable: true` when disabling the unit while it runs is not enough to keep the component from starting at boot (LibreChat: its containers restart with Docker): `easy-cs-ai service disable` then stops it too. Adding it is not a bump of `schema_version`, see [spec: service commands](spec-service-commands.md).
 
 `describe` is the single source for `--help` text, CLI completion, and the parameter list that `apply` and the generator validate against.
 

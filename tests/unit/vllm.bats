@@ -278,6 +278,16 @@ fake_program() { # <name> <exit code> [<output>]
     [ "$(state '[.models[].port] | map(tostring) | join(",")')" = "8300,8301" ]
 }
 
+@test "urls holds one local address per model, and follows add-model and remove-model" {
+    vllm install --base-port 8300
+    [ "$(state '(.urls // []) | length')" = "0" ]
+    vllm add-model a/one --gpu-memory-percent 40
+    vllm add-model b/two --gpu-memory-percent 40
+    [ "$(jq -c .urls "$STATE/components/vllm.json")" = '[{"url":"http://127.0.0.1:8300","scope":"local","model":"a/one"},{"url":"http://127.0.0.1:8301","scope":"local","model":"b/two"}]' ]
+    vllm remove-model a/one
+    [ "$(jq -c .urls "$STATE/components/vllm.json")" = '[{"url":"http://127.0.0.1:8301","scope":"local","model":"b/two"}]' ]
+}
+
 @test "add-model refuses a second model when the GPU memory would be over-committed (exit 4)" {
     vllm install
     vllm add-model a/one

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # easy-cs-ai: dispatcher over the layer 1 install scripts, see docs/spec-cli.md.
-# Implemented: help, version, status, install, uninstall, add, remove (in
+# Implemented: help, version, status, service (lib/cli-service.sh), install, uninstall, add, remove (in
 # lib/cli-models.sh), apply (lib/cli-apply.sh), component (contract actions of a
-# component, and the lists), integration (hand over to vm_script/lib), exec (native tool commands), config new, config edit, script and deliver (hand over to
-# vm_script/).
+# component, and the lists), integration (hand over to vm_script/lib), exec (native tool commands),
+# config new, config edit, script and deliver (hand over to vm_script/).
 set -euo pipefail
 
 readonly CLI_VERSION=0.1.0-rc4
@@ -58,6 +58,8 @@ source "$EASY_CS_AI_LIB/cli-ai.sh"
 source "$EASY_CS_AI_LIB/cli-phase.sh"
 # shellcheck source=../../install_scripts/lib/cli-relink.sh
 source "$EASY_CS_AI_LIB/cli-relink.sh"
+# shellcheck source=../../install_scripts/lib/cli-service.sh
+source "$EASY_CS_AI_LIB/cli-service.sh"
 
 DRY=0
 GFLAGS=()
@@ -127,6 +129,12 @@ print_tree() {
     tree_row 0 '' "$T" 'run-phase <install|link> <bundle> [link-file...]' 'used by the generated scripts'
     tree_row 0 '' "$T" 'relink <link-file>... [--host <vm>=<host>]' 'repoint a web VM to an engine VM again'
     tree_row 0 '' "$T" 'integration [<name> [plan|apply|status|destroy <file> --target <file> ...]]' 'VMs of a file, created where they live'
+    tree_row 0 '' "$T" 'service' 'start, stop and the start at boot of the units'
+    tree_row 1 "$V" "$T" 'status [<type> <name>]' 'the state of the units'
+    tree_row 1 "$V" "$T" 'start <type> <name> | [<type>] --all [--health-timeout <s>] [--no-wait]'
+    tree_row 1 "$V" "$T" 'stop <type> <name> | [<type>] --all [--force]'
+    tree_row 1 "$V" "$T" 'enable <type> <name> | [<type>] --all [--now]'
+    tree_row 1 "$V" "$L" 'disable <type> <name> | [<type>] --all [--now] [--force]'
     tree_row 0 '' "$T" 'component' 'the types and their components'
     last_type="${TYPES[${#TYPES[@]} - 1]}"
     for t in "${TYPES[@]}"; do
@@ -214,7 +222,7 @@ cmd_status() {
         if ! json="$(state_read "$name" 2>/dev/null)"; then
             log_error "state of $name cannot be read ($(state_dir)/components/$name.json)"
             unreadable=1
-            rows+=("$(jq -nc --arg n "$name" '{name: $n, type: null, version: "?", default: false, running: null, healthy: null, models: []}')")
+            rows+=("$(jq -nc --arg n "$name" '{name: $n, type: null, version: "?", default: false, running: null, healthy: null, models: [], urls: []}')")
             continue
         fi
         type="$(jq -r '.type' <<<"$json")"
@@ -227,7 +235,11 @@ cmd_status() {
         [[ "$(jq -r '.healthy' <<<"$status_json")" == true ]] || unhealthy=1
         rows+=("$(jq -nc --argjson s "$json" --argjson st "$status_json" '{
             name: $s.name, type: $s.type, version: $s.version, default: ($s.default // false),
-            running: $st.running, healthy: $st.healthy, models: [($s.models // [])[].name]
+            running: $st.running, healthy: $st.healthy, models: [($s.models // [])[].name],
+            urls: ($s.urls // (
+                if $s.endpoint.url? then [{url: $s.endpoint.url}]
+                elif $s.url? then [{url: $s.url}] else [] end
+                | map(. + {scope: (if (.url | test("^[a-z]+://(localhost|127\\.|\\[::1\\])")) then "local" else "public" end)})))
           }')")
     done
     local all='[]'
@@ -242,23 +254,32 @@ cmd_status() {
         if use_color 1; then
             bold="$(_color_code bold)" red="$(_color_code red)" green="$(_color_code green)" reset=$'\033[0m'
         fi
-        printf '%s%-14s%-16s%-10s%-9s%-9s%-9s%s%s\n' "$bold" COMPONENT TYPE VERSION DEFAULT RUNNING HEALTHY MODELS "$reset"
-        jq -r '.[] | [.name, .type // "?", .version // "?",
+        local lines=() mw=6 line m
+        while IFS= read -r line; do
+            lines+=("$line")
+            IFS=$'\t' read -r _ _ _ _ _ _ m _ <<<"$line"
+            ((${#m} <= mw)) || mw=${#m}
+        done < <(jq -r '.[] | [.name, .type // "?", .version // "?",
             (if .default then "yes" else "no" end),
             (if .running == null then "?" elif .running then "yes" else "no" end),
             (if .healthy == null then "?" elif .healthy then "yes" else "no" end),
-            (if (.models | length) > 0 then (.models | join(",")) else "-" end)] | @tsv' <<<"$all" |
-            while IFS=$'\t' read -r c t v d r h m; do
-                # pad before coloring: escape codes would count in the width
-                local pr ph
-                printf -v pr '%-9s' "$r"
-                printf -v ph '%-9s' "$h"
-                if [[ -n "$green" ]]; then
-                    case "$r" in yes) pr="$green$pr$reset" ;; no) pr="$red$pr$reset" ;; esac
-                    case "$h" in yes) ph="$green$ph$reset" ;; no) ph="$red$ph$reset" ;; esac
-                fi
-                printf '%-14s%-16s%-10s%-9s%s%s%s\n' "$c" "$t" "$v" "$d" "$pr" "$ph" "$m"
-            done
+            (if (.models | length) > 0 then (.models | join(", ")) else "-" end),
+            (if (.urls | length) > 0 then ([.urls[].url] | join(", ")) else "-" end)] | @tsv' <<<"$all")
+        mw=$((mw + 2))
+        printf '%s%-14s%-16s%-10s%-9s%-9s%-9s%-*s%s%s\n' "$bold" COMPONENT TYPE VERSION DEFAULT RUNNING HEALTHY "$mw" MODELS URL "$reset"
+        local c t v d r h u
+        for line in "${lines[@]}"; do
+            IFS=$'\t' read -r c t v d r h m u <<<"$line"
+            # pad before coloring: escape codes would count in the width
+            local pr ph
+            printf -v pr '%-9s' "$r"
+            printf -v ph '%-9s' "$h"
+            if [[ -n "$green" ]]; then
+                case "$r" in yes) pr="$green$pr$reset" ;; no) pr="$red$pr$reset" ;; esac
+                case "$h" in yes) ph="$green$ph$reset" ;; no) ph="$red$ph$reset" ;; esac
+            fi
+            printf '%-14s%-16s%-10s%-9s%s%s%-*s%s\n' "$c" "$t" "$v" "$d" "$pr" "$ph" "$mw" "$m" "$u"
+        done
     fi
     if [[ -z "$names" ]]; then
         log_info "nothing installed, try: easy-cs-ai install engine ollama"
@@ -335,6 +356,9 @@ install_one() {
         log_info "dry run: would install $type $name $*"
         warn_options_reset "$type" "$name" "$@"
         return 0
+    fi
+    if svc_was_down "$name"; then
+        log_info "$name: its units were stopped or disabled, install starts and enables them again"
     fi
     run_script "$type" "$name" install "$@" || rc=$?
     return "$rc"
@@ -770,7 +794,7 @@ main() {
     local command="$1" a rest=()
     shift
     case "$command" in
-    status | add | remove | apply | config | script | deliver | catalog | host | guide | run-phase | relink)
+    status | service | add | remove | apply | config | script | deliver | catalog | host | guide | run-phase | relink)
         # the general options are also accepted after these commands
         for a in "$@"; do
             case "$a" in
@@ -808,6 +832,7 @@ main() {
         # the dry run of apply prints the document of config validate itself
         if ((DRY)); then cmd_apply "$@"; else changing apply cmd_apply "$@"; fi
         ;;
+    service) cmd_service "$@" ;;
     exec) cmd_exec "$@" ;;
     run-phase) changing run-phase cmd_run_phase "$@" ;;
     relink) changing relink cmd_relink "$@" ;;

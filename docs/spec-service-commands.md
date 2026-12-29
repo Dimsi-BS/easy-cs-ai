@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, **not implemented**, to be approved by the developer before any code ([AGENTS.md](../AGENTS.md)). Not part of rc4. All the open questions are settled (see the end of the page); what is left is the approval of the whole page. It closes the two lines of [TODO.md](../TODO.md#maintenance-by-hand-gaps) about stopping, starting and the automatic start. The points that are the developer's to settle are in [Open questions](#open-questions), each with a recommendation; the rest is written as decided so that approving the page approves them.
+**Status:** approved by the developer (the pull request of this spec was merged), **implemented and unit-tested** (`install_scripts/lib/cli-service.sh`, `tests/unit/cli_service.bats`); **not run on a VM**: step 3b of `lifecycle.sh`, described in the [test plan](#test-plan), is not written yet. Not part of rc4. All the open questions are settled (see the end of the page). It closes the two lines of [TODO.md](../TODO.md#maintenance-by-hand-gaps) about stopping, starting and the automatic start. The points that are the developer's to settle are in [Open questions](#open-questions), each with a recommendation; the rest is written as decided so that approving the page approves them.
 
 ## Purpose
 

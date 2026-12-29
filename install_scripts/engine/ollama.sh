@@ -179,6 +179,7 @@ describe() {
         schema_version: 1, name: "ollama", type: "engine", script_version: $sv,
         component_version: $cv, requires: [], provides: ["openai-api"],
         platforms: ["debian", "ubuntu"], health_timeout: $ht,
+        service: { units: ["ollama.service"], per_model: false, stop_on_disable: false },
         native: { command: "ollama", env: { OLLAMA_HOST: "{bind}:{port}" } },
         resources: { ram_gb: 1, disk_gb: 2, per_model: false, gpu: { utilization: 0.9, fixed_gb: 1 }, source: "guess", basis: "The process of the engine; the disk is the release archive, about 1.4 GB with its GPU libraries, rounded up" },
         options: [
@@ -314,11 +315,11 @@ record_state() {
         jq -sc '[.[] | (.data_dirs // [])[]] + ["/usr/share/ollama/.ollama"] | unique')"
     json="$(jq -n --arg v "$VERSION" --arg sv "$SCRIPT_VERSION" --arg port "$PORT" --arg bind "$BIND" \
         --arg url "$(base_url)" --arg unit "$UNIT" --argjson files "$files" --argjson dirs "$dirs" \
-        --argjson default "$MAKE_DEFAULT" '{
+        --argjson urls "[$(url_entry "$(base_url)")]" --argjson default "$MAKE_DEFAULT" '{
         name: "ollama", type: "engine", version: $v, script_version: $sv,
         params: { port: $port, bind: $bind },
-        endpoint: { url: $url, openai_base_url: ($url + "/v1"), protected: false },
-        service: { unit: $unit }, requires: [], files: $files, data_dirs: $dirs, secrets: []
+        endpoint: { url: $url, openai_base_url: ($url + "/v1"), protected: false }, urls: $urls,
+        service: { unit: $unit, units: [$unit] }, requires: [], files: $files, data_dirs: $dirs, secrets: []
       } + (if $default == 1 then { default: true } else {} end)')"
     if ! state_read "$NAME" >/dev/null 2>&1; then
         json="$(jq '. + { models: [] }' <<<"$json")"

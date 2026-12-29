@@ -81,6 +81,14 @@ nginx() { run --separate-stderr bash "$SCRIPT" "$@"; }
 
 # --- install -----------------------------------------------------------------------
 
+@test "install records the address of the proxy in urls: the name and the port, no port for 443" {
+    nginx install --server-name ai.test --port 8443
+    [ "$status" -eq 0 ]
+    [ "$(jq -c .urls "$STATE/components/nginx.json")" = '[{"url":"https://ai.test:8443","scope":"public"}]' ]
+    nginx install --server-name ai.test --port 443
+    [ "$(jq -c .urls "$STATE/components/nginx.json")" = '[{"url":"https://ai.test","scope":"public"}]' ]
+}
+
 @test "install records the state, the configuration, the key and the certificate" {
     nginx install --server-name ai.test
     [ "$status" -eq 0 ]
