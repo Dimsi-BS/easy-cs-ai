@@ -113,6 +113,7 @@ The default component of a type is **explicit**: it is the one whose file has `"
 | `params` | object | Resolved **non-secret** parameters, so a re-install or a generated script reproduces the setup |
 | `endpoint` | object, optional | How other components reach this one. `protected` is `true` when it already enforces HTTPS and API key itself (so `add` does not wrap it with the proxy); it repeats what the `describe` of the engine declares as its [`endpoint.protected`](spec-script-contract.md#describe) |
 | `service` | object | `unit` is the systemd unit that runs the component, and `units` (array) the units that `easy-cs-ai service` acts on (a state written before `units` existed is read through `unit`) (systemd is mandatory, see the [script contract](spec-script-contract.md#platform)). `compose_file`, optional, is the path of the Compose file the unit runs, for Docker-based components (LibreChat, AnythingLLM). Absent for an engine with one instance per model (see below) |
+| `urls` | array, optional | The addresses of the component, each `{ "url", "scope": "public" \| "local" }` (and `model` for an engine with one instance per model), `public` first: what `status` shows in its `URL` column ([spec](spec-status-url.md)). Written by the scripts; for a state without it, `status` falls back on `endpoint.url` and `url` |
 | `requires` | array of names | Components that must stay installed; `uninstall` of any of them is refused without `--force` |
 | `files` | array of paths | Everything the script created outside data directories; removed by `uninstall` |
 | `data_dirs` | array of paths | User data, kept by `uninstall` unless `--purge` |
@@ -157,11 +158,13 @@ The default component of a type is **explicit**: it is the one whose file has `"
 `easy-cs-ai status` lists every `components/*.json` and, for each, calls `<script> status` (live probe). The output merges both:
 
 ```text
-COMPONENT     TYPE            VERSION   DEFAULT  RUNNING  HEALTHY  MODELS
-ollama        engine          0.5.7     yes      yes      yes      llama3.2:3b
-nginx         proxy           1.24.0    yes      yes      yes      -
-librechat     chat-interface  0.8.7     yes      yes      yes      -
+COMPONENT     TYPE            VERSION   DEFAULT  RUNNING  HEALTHY  MODELS       URL
+ollama        engine          0.5.7     yes      yes      yes      llama3.2:3b  http://127.0.0.1:11434
+nginx         proxy           1.24.0    yes      yes      yes      -            https://ai.example.org:8443
+librechat     chat-interface  0.8.7     yes      yes      yes      -            https://ai.example.org:8444/, http://127.0.0.1:3080
 ```
+
+The `URL` column comes from the optional `urls` field of the state ([spec](spec-status-url.md)).
 
 A component with a state file but a failing probe is shown as installed and not healthy, never silently hidden. A component running on the machine but absent from the state is not reported: the state only covers what the tool installed.
 

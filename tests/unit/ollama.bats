@@ -130,6 +130,14 @@ ollama() { run --separate-stderr bash "$SCRIPT" "$@"; }
     [ "$(jq -r .endpoint.url "$STATE/components/ollama.json")" = "http://127.0.0.1:11500" ]
 }
 
+@test "install records its address in urls: local, and the loopback for a wildcard bind" {
+    ollama install --port 11500 --bind 0.0.0.0
+    [ "$status" -eq 0 ]
+    [ "$(jq -c .urls "$STATE/components/ollama.json")" = '[{"url":"http://127.0.0.1:11500","scope":"local"}]' ]
+    ollama install --port 11500 --bind 192.168.1.20
+    [ "$(jq -c .urls "$STATE/components/ollama.json")" = '[{"url":"http://192.168.1.20:11500","scope":"public"}]' ]
+}
+
 @test "installing again with one option leaves the others at their default: the options to keep are given again" {
     ollama install --port 11500 --bind 0.0.0.0
     ollama install --bind 0.0.0.0

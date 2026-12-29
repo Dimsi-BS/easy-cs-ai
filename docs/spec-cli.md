@@ -178,11 +178,12 @@ Implemented: [the tree of commands](#the-tree-of-commands) in the help text and 
 Reads every `components/*.json`, then calls `<script> status` for each (live probe, in order, each limited to 15 s: a timeout is reported as not healthy). Output as in [state format](spec-state-format.md#what-status-combines):
 
 ```text
-COMPONENT     TYPE            VERSION   DEFAULT  RUNNING  HEALTHY  MODELS
-ollama        engine          0.5.7     yes      yes      yes      llama3.2:3b
+COMPONENT     TYPE            VERSION   DEFAULT  RUNNING  HEALTHY  MODELS       URL
+ollama        engine          0.5.7     yes      yes      yes      llama3.2:3b  http://127.0.0.1:11434
 ```
 
-- `--json` prints one array of objects instead: `name`, `type`, `version`, `default`, `models` (an array of names) from the state, and `running`, `healthy` from the script's `status` JSON. Sorted by type, then name. Other fields are not repeated: the state files are readable by anyone.
+`URL` lists the addresses of the component (the one a user reaches first, then the local one), joined by `, `, `-` when there is none; see [spec: the `URL` column](spec-status-url.md). The models of `MODELS` are joined by `, ` as well.
+- `--json` prints one array of objects instead: `name`, `type`, `version`, `default`, `models` (an array of names) and `urls` (an array of `{ url, scope }`, `public` first, `[]` for none) from the state, and `running`, `healthy` from the script's `status` JSON. Sorted by type, then name. Other fields are not repeated: the state files are readable by anyone.
 - A component whose state file cannot be read (unknown higher `schema_version`, invalid JSON) is shown with `VERSION` and flags as `?`, and an `ERROR` line on stderr names the file. It is never hidden.
 - A pending manifest without state (failed install) is not listed as a component: one `WARN` line on stderr names it and the `uninstall` command that cleans it. It does not change the exit code.
 - Nothing installed prints the header and a hint (`easy-cs-ai install engine ollama`) on stderr.

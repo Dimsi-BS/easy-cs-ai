@@ -189,6 +189,15 @@ client_host() {
     esac
 }
 
+# models_urls: from a JSON array of { name, port } on stdin, the `urls` of the state: one local address
+# per model, since each instance has a port of its own (an engine with no model has none).
+models_urls() {
+    local name port
+    while IFS=$'\t' read -r name port; do
+        url_entry "http://$(client_host "$BIND"):$port" "$name"
+    done < <(jq -r '.[] | [.name, .port] | @tsv') | jq -sc .
+}
+
 # adopt_recorded_params: for actions on an installed engine, use the parameters
 # recorded at install unless the caller gave others.
 adopt_recorded_params() {
@@ -566,7 +575,7 @@ write_env_file() {
 }
 
 do_add_model() {
-    local model="$1" instance unit port percent asked other json
+    local model="$1" instance unit port percent asked other json urls
     instance="$(instance_of "$model")"
     unit="vllm@$instance.service"
     json="$(state_read "$NAME")"
@@ -594,9 +603,10 @@ do_add_model() {
         rm -f "$(root_path "$ENV_DIR/$instance.env")"
         exit "$EXIT_VERIFY"
     fi
+    urls="$(jq -c --arg m "$model" --argjson p "$port" '[(.models // [])[] | { name, port }] + [{ name: $m, port: $p }]' <<<"$json" | models_urls)"
     state_write "$NAME" "$(jq --arg m "$model" --arg d "$(_state_now)" --arg u "$unit" --argjson p "$port" \
-        --argjson g "$percent" --arg l "$MAX_MODEL_LEN" '{
-        name: .name, type: .type,
+        --argjson g "$percent" --arg l "$MAX_MODEL_LEN" --argjson urls "$urls" '{
+        name: .name, type: .type, urls: $urls,
         models: ((.models // []) + [{
             name: $m, added_at: $d, exposed_via: null, linked_to: [], unit: $u, port: $p,
             options: ({ "gpu-memory-percent": $g } + (if $l == "" then {} else { "max-model-len": ($l | tonumber) } end))
@@ -617,13 +627,14 @@ cmd_add_model() {
 }
 
 do_remove_model() {
-    local model="$1" json unit
+    local model="$1" json unit urls
     json="$(state_read "$NAME")"
     unit="$(jq -r --arg m "$model" '(.models // [])[] | select(.name == $m) | .unit' <<<"$json")"
     [[ -n "$unit" ]] || die "$EXIT_PRECONDITION" "model $model is not served by $NAME"
     systemd_disable_now "$unit"
     rm -f "$(root_path "$ENV_DIR/$(instance_of "$model").env")"
-    state_write "$NAME" "$(jq --arg m "$model" '{ name: .name, type: .type, models: ((.models // []) | map(select(.name != $m))) }' <<<"$json")"
+    urls="$(jq -c --arg m "$model" '[(.models // [])[] | select(.name != $m) | { name, port }]' <<<"$json" | models_urls)"
+    state_write "$NAME" "$(jq --arg m "$model" --argjson urls "$urls" '{ name: .name, type: .type, urls: $urls, models: ((.models // []) | map(select(.name != $m))) }' <<<"$json")"
     log_info "model $model is removed (its files stay in $DATA_DIR until uninstall --purge)"
 }
 
