@@ -19,6 +19,7 @@ This directory contains design decisions and write-ups about the project, comple
 - [CLI commands](cli-commands.md) — the planned `easy-cs-ai` command reference
 - [Decision: scripting language](decision-scripting-language.md) — bash (+ `jq`), conventions and when to revisit
 - [Decision: packaging and entry point](decision-packaging.md) — single CLI distributed as tarball, `.deb` and `.rpm`; snap dropped
+- [Decision: build and install the package from the sources](decision-build-from-source.md) — one script from a checkout (`package/install-from-source.sh`) builds the `.deb` and installs it with `apt-get`; nfpm as its released binary, no Go, shared with the release workflow (proposed)
 - [Decision: integration order](decision-integration-order.md) — ranking of alternative components per function (inference engine, chat interface)
 - [Decision: TLS certificates of the reverse proxy](decision-nginx-certificates.md) — self-signed by default, certificate provided by the customer, or Let's Encrypt
 - [Decision: how vLLM is installed](decision-vllm-install.md) — Python venv by default, Docker reserved (proposed)

@@ -40,6 +40,10 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 - [ ] **Check the `URL` column on a VM**: `status --json` has a `public` first URL for the proxy and the chat interface, and it answers (step 5d of `tests/integration/lifecycle.sh`); the column itself is implemented and unit-tested ([spec](docs/spec-status-url.md#tests)).
 - [ ] **A command that repoints the chain after a new port (or bind) of Ollama.** Decided: the install warns and does not repoint. `add` writes the URL the engine has at that time in the upstream of the proxy and the endpoint of the chat interface; installing the engine again repoints neither (each component only knows itself). `ollama.sh` prints a WARN (with `--dry-run` too, and an `engine_address_changed` entry in the `warnings` of `--json`) that names the models and the way out (`remove` then `add`, or keep the address); unit-tested in `ollama.bats` and run on a VM (step 5b of `tests/integration/lifecycle.sh`, 2026-12-11: the warning, the chain still on the old address, no answer through the API). What is left: a command that repoints the chain would be an enclosing command of the CLI, specified first ([AGENTS.md](AGENTS.md)) if the warning proves not enough, and vLLM (a port per model) is not covered.
 
+## Packaging
+
+- [ ] **Build and install the package from the sources in one command** (`package/install-from-source.sh` and the `package/get-nfpm.sh` shared with `release.yml` and `tests/packaging/packages.sh`): specified, `proposed`, not implemented, waiting for the developer's approval ([decision](docs/decision-build-from-source.md)). Today: Go, `nfpm`, `package/build.sh` and `package/build-native.sh` by hand.
+
 ## Components
 
 - [ ] **AnythingLLM** as a second chat interface: [ranking](docs/decision-integration-order.md) `proposed`, not integrated.
