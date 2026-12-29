@@ -88,7 +88,7 @@ expect "the extracted short name reports the version" "$VERSION" "$("$TREE/bin/e
 # --- the deb and the rpm ---------------------------------------------------------------------
 
 step "deb and rpm"
-NFPM="$("$ROOT/package/get-nfpm.sh")" || die "cannot get nfpm (set ECSAI_NFPM to a binary, or check the network)"
+NFPM="$(bash "$ROOT/package/get-nfpm.sh")" || die "cannot get nfpm (set ECSAI_NFPM to a binary, or check the network)"
 "$ROOT/package/build-native.sh" --nfpm "$NFPM" --output "$DIST" >"$WORK/nfpm.log" 2>&1 || { cat "$WORK/nfpm.log" >&2; die "package/build-native.sh failed"; }
 check "the deb has the name the generated scripts download" test -f "$DIST/$DEB"
 check "the rpm has the name the generated scripts download" test -f "$DIST/$RPM"

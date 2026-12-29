@@ -36,7 +36,7 @@ jobs:
 
       - name: deb and rpm
         run: |
-          package/build-native.sh --nfpm "$(package/get-nfpm.sh)" --output dist
+          package/build-native.sh --nfpm "$(bash package/get-nfpm.sh)" --output dist
           ls -l dist
 
       - name: Packaging tests
