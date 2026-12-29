@@ -1,0 +1,75 @@
+# Spec: options of the command line
+
+[← Back to docs](README.md)
+
+**Status:** proposed, not implemented. It replaces the "Global options" rule of [spec: CLI](spec-cli.md#command-line) once accepted.
+
+## Why
+
+`sudo easy-cs-ai uninstall --all --dry-run` changes the machine: the option reaches the component scripts, which only print their plan, but the CLI does not see it and goes on removing the upstreams from the proxy (nginx is then reloaded, or enabled and started). Today `--dry-run` is only safe before the command (`easy-cs-ai --dry-run uninstall --all`). Other options are accepted and ignored.
+
+## Rule
+
+**An option or an argument that does not exist, is misplaced or has no effect on the command is reported, and nothing is run.**
+
+- Exit code 2 (usage), one `ERROR` line naming the word, and where it goes when it only is misplaced (`--dry-run goes after the command: easy-cs-ai uninstall --all --dry-run`).
+- The **whole** command line is checked **before anything changes**, including before the first component of `--all` or `--defaults`.
+- It holds for the CLI, the component scripts and the programs of the VM generator.
+
+## Position
+
+**Options go after the command.** "The command" is all its command words: `uninstall`, `service stop`, `config validate`, `run-phase link`, `component <type> <name> <action>`. After them, options and arguments are in any order, as today.
+
+- `--dry-run`, `--json` and `--verbose` are refused before the command.
+- `--help` and `--version` are accepted before the command only, and alone.
+- `exec` is the exception: everything after `<name>` belongs to the tool, so the options of easy-cs-ai go between `exec` and `<type>` (`easy-cs-ai exec --dry-run engine ollama ps`).
+
+This breaks `easy-cs-ai --dry-run <command>` and `easy-cs-ai --json <command>`. There is no transition period (`0.y.z`, see [versioning](../AGENTS.md#versioning)).
+
+## General options
+
+`--verbose` is accepted by every command.
+
+| Command | `--dry-run` | `--json` |
+| --- | --- | --- |
+| `install`, `uninstall`, `add`, `remove`, `apply`, `script`, `run-phase`, `relink` | yes | yes |
+| `service start`, `stop`, `enable`, `disable` | yes | yes |
+| `component … <action>` that changes the component | yes | yes |
+| `component … <action>` that only reads | no | yes |
+| `status`, `service status`, `catalog`, `host`, `guide`, `config validate`, `config schema` | no | yes |
+| `config new`, `config edit` | yes | no |
+| `exec` | yes | no |
+| `component`, `component <type>`, `help`, `version` | no | no |
+
+## Options of each command
+
+Only what is listed is accepted, plus the general options above.
+
+| Command | Options |
+| --- | --- |
+| `install <type> <name>` | `--default`, `--keep-options`, `--lock-timeout`, and the `install` options the component declares in `describe` |
+| `install [<type>] --defaults` | the same, **only if every component of the run accepts the option** |
+| `uninstall <type> <name>`, `uninstall [<type>] --all` | `--purge`, `--force`, `--lock-timeout` |
+| `add <model>` | `--engine`, `--chat-interface`, `--no-chat-interface`, `--defaults`, `--force` |
+| `remove <model>`, `remove --all` | `--engine` |
+| `apply <file>` | `--vm`, `--prune`, `--upgrade` |
+| `service …` | as [spec: service commands](spec-service-commands.md), already enforced |
+| `script <file>` | `--output-in`, `--output-as`, `--package-url`, `--package-version`, `--package-format`, `--package-sha256`, `--package-file`, `--upgrade` |
+| `config validate` | `--target`, `--vm` |
+| `run-phase`, `relink` | as [spec: CLI](spec-cli.md#run-phase) and [spec: maintenance commands](spec-maintenance-commands.md) |
+| `component … <action>` | the options of that action: `action_options` of `describe`, or the usage of the action in the [script contract](spec-script-contract.md) |
+
+- An option of an action is refused on another action: `install … --purge` and `status --port 1` are errors.
+- `uninstall … --purge` stays valid on a component that keeps no data (`llmfit`): it asks to delete all data, and there is none.
+- A missing value is a usage error, as today.
+
+## Tests
+
+- One refusal test per command and per script action: unknown option, option of another action, option before the command, unexpected argument. Each checks exit 2 and that the state and the files are unchanged.
+- `uninstall --all --dry-run` on an installed stack changes nothing (state, proxy configuration, no reload).
+- The existing tests, the [guide](../install_scripts/guide.txt), the help tree, the generated scripts and the documentation move `--dry-run` and `--json` after the command.
+
+## Open questions
+
+1. **`--help` after a command** (`easy-cs-ai install --help`): proposed here as an error that points to `easy-cs-ai help`, except `component <type> <name> --help`. A help per command would be a new feature.
+2. **Repeated option** (`--vm a --vm b`): today the last one wins on some commands and is refused on others. Refuse it everywhere, except an option declared repeatable?
