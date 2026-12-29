@@ -6,7 +6,11 @@
 
 ## Why
 
-`sudo easy-cs-ai uninstall --all --dry-run` changes the machine: the option reaches the component scripts, which only print their plan, but the CLI does not see it and goes on removing the upstreams from the proxy (nginx is then reloaded, or enabled and started). Today `--dry-run` is only safe before the command (`easy-cs-ai --dry-run uninstall --all`). Other options are accepted and ignored.
+This spec is about the handling of options in general. One case, given here as an example, triggered the wider question.
+
+**The example:** `sudo easy-cs-ai uninstall --all --dry-run` changes the machine. The option reaches the component scripts, which only print their plan, but the CLI does not see it and goes on removing the upstreams from the proxy (nginx is then reloaded, or enabled and started). Today `--dry-run` is only safe before the command (`easy-cs-ai --dry-run uninstall --all`).
+
+**The wider problem:** nothing says where an option goes, and some options are accepted and ignored. The rule below covers all of them, not only `--dry-run` on `uninstall`.
 
 ## Rule
 
