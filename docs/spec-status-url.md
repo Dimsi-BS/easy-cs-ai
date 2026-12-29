@@ -47,7 +47,7 @@ Not shown, on purpose: the address of the proxy for each model (`https://<name>:
 
 ### 3. Several addresses: separated by a comma in the table, a list in `--json`
 
-In the table, the addresses of a cell are joined with `,` **without a space**, as the models of `MODELS` are: one cell stays one word for `awk` and `cut`, and no address contains a comma. In `--json`, `urls` is an **array of objects**:
+In the table, the items of a list cell are joined with `, ` (a comma **and a space**), for the addresses of `URL` and **also for the models of `MODELS`**, which are joined with a bare `,` today: a list is easier to read with the space. The columns are padded, so a reader that splits the table must not rely on whitespace inside a cell; a program uses `--json`. In `--json`, `urls` is an **array of objects**:
 
 ```json
 "urls": [
@@ -74,7 +74,7 @@ For a component installed before the change, the CLI **falls back** on what the 
 COMPONENT     TYPE            VERSION   DEFAULT  RUNNING  HEALTHY  MODELS         URL
 ollama        engine          0.5.7     yes      yes      yes      llama3.2:3b    http://127.0.0.1:11434
 nginx         proxy           1.24.0    yes      yes      yes      -              https://ai.example.org:8443
-librechat     chat-interface  0.8.7     yes      yes      yes      -              https://ai.example.org:8444/,http://127.0.0.1:3080
+librechat     chat-interface  0.8.7     yes      yes      yes      -              https://ai.example.org:8444/, http://127.0.0.1:3080
 llmfit        provisioning    0.6.2     yes      yes      yes      -              -
 ```
 
@@ -83,6 +83,10 @@ llmfit        provisioning    0.6.2     yes      yes      yes      -            
 **Recommendation.** As above: no `--wide` option, no truncation by the width of the terminal (a rendering that depends on the terminal is not the [plain, reproducible one](spec-rendering.md) the table must stay when piped). If one day a line is too long to read, the cell of `URL` can go on its own line: that is a later rendering, not this spec.
 
 Colors: none on `URL` (the existing ones are for `RUNNING` and `HEALTHY` and remain).
+
+## What changes besides the column
+
+- The `MODELS` separator goes from `,` to `, ` (in the table only; `--json` holds an array).
 
 ## What does not change
 
@@ -93,7 +97,7 @@ Colors: none on `URL` (the existing ones are for `RUNNING` and `HEALTHY` and rem
 
 ## Tests
 
-- `cli.bats` (fake components): the header with `URL` last; a component with two addresses (the `public` one first, joined by `,`), one with none (`-`), one that has no `urls` but has `endpoint.url` / `url` (the fallback), an unreadable state (`?`, no URL); `status --json`: `urls` present, ordered, `[]` for none, the existing fields untouched. The tests that read the table by position keep passing since no column moves.
+- `cli.bats` (fake components): the header with `URL` last; a component with two addresses (the `public` one first, joined by `, `), models joined by `, `, one with none (`-`), one that has no `urls` but has `endpoint.url` / `url` (the fallback), an unreadable state (`?`, no URL); `status --json`: `urls` present, ordered, `[]` for none, the existing fields untouched. The tests that read the table by position keep passing since no column moves.
 - `ollama.bats`, `vllm.bats`, `nginx.bats`, `librechat.bats`: the `urls` each script writes (loopback and bind, one per model for vLLM, name and ports for nginx, the site and the local address for LibreChat, a re-install that changes the port or the name).
 - `lifecycle.sh` step 5d: `status --json` has a `public` first URL for the proxy and the chat interface, which answers (the one `curl` used by the step already).
 
