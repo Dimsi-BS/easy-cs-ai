@@ -34,14 +34,9 @@ jobs:
       - name: Tarball
         run: package/build.sh --version "$VERSION" --output dist
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version: stable
-
       - name: deb and rpm
         run: |
-          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.47.0
-          package/build-native.sh --nfpm "$(go env GOPATH)/bin/nfpm" --output dist
+          package/build-native.sh --nfpm "$(package/get-nfpm.sh)" --output dist
           ls -l dist
 
       - name: Packaging tests
