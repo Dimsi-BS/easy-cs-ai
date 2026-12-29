@@ -12,9 +12,13 @@ This spec is about the handling of options in general. One case, given here as a
 
 **The wider problem:** nothing says where an option goes, and some options are accepted and ignored. The rule below covers all of them, not only `--dry-run` on `uninstall`.
 
-## Rule
+## General rule
 
-**An option or an argument that does not exist, is misplaced or has no effect on the command is reported, and nothing is run.**
+> **A wrong option makes the command fail.** An option or an argument that does not exist, is misplaced or has no effect on the command is reported, and nothing is run.
+
+This is a **general principle** of the project, not a fix for `--dry-run` or for a list of commands. It applies to **every command and every script, existing and future**: a new command or option follows it without having to say so. Ignoring a wrong option, or running the rest of the command anyway, is always a defect. The tables below only say what is right for each command; a case they do not mention is refused.
+
+How it fails:
 
 - Exit code 2 (usage), one `ERROR` line naming the word, and where it goes when it only is misplaced (`--dry-run goes after the command: easy-cs-ai uninstall --all --dry-run`).
 - The **whole** command line is checked **before anything changes**, including before the first component of `--all` or `--defaults`.
