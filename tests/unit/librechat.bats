@@ -471,6 +471,22 @@ lc() { run --separate-stderr bash "$SCRIPT" "$@"; }
     [ "$(grep -c 'name: "e1"' "$CONF/librechat.yaml")" -eq 1 ]
 }
 
+@test "add-endpoint of an endpoint that exists keeps its place: the same call again recreates nothing, a new URL keeps the order" {
+    lc install
+    lc add-endpoint e1 http://127.0.0.1:11434/v1 --model m1
+    lc add-endpoint e2 http://127.0.0.1:8001/v1 --model m2
+    : >"$CALLS"
+    lc add-endpoint e1 http://127.0.0.1:11434/v1 --model m1
+    [ "$status" -eq 0 ]
+    [ "$(jq -r .changed <<<"$output")" = "false" ]
+    [[ "$stderr" != *"force-recreate"* ]]
+    [ "$(jq -c '.endpoints | map(.name)' "$STATE/components/librechat.json")" = '["e1","e2"]' ]
+    lc add-endpoint e1 http://127.0.0.1:11435/v1 --model m1
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '.endpoints | map(.name)' "$STATE/components/librechat.json")" = '["e1","e2"]' ]
+    [ "$(grep -n 'name: "e[12]"' "$CONF/librechat.yaml" | sed 's/.*name: //' | tr '\n' ' ')" = '"e1" "e2" ' ]
+}
+
 @test "several endpoints coexist" {
     lc install
     lc add-endpoint e1 http://127.0.0.1:11434/v1 --model m1

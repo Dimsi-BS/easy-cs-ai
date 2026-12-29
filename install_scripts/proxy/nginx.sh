@@ -70,9 +70,9 @@ Options:
   --health-timeout <s>    seconds to wait for the proxy (default $HEALTH_TIMEOUT)
   --lock-timeout <s>      wait for a busy component lock instead of failing
   --vm <name>             export-link: the name of this VM in the configuration (none for a lone VM with no name)
-  --generation <id>       export-link: the generation of the script that calls it
+  --scripts <id>          export-link: the generation of the scripts (the folder name) whose install script calls it
   --links <path|->        export-link: the links that leave this VM (JSON array), from a file or stdin
-  --refresh               export-link: rewrite the existing link file (no --vm, --generation or --links)
+  --refresh               export-link: rewrite the existing link file (no --vm, --scripts or --links)
   --default               install: make nginx the default proxy
   --force                 uninstall: even if another component requires it
   --purge                 uninstall: also delete the Let's Encrypt certificate of this name
@@ -127,17 +127,17 @@ parse_args() {
             shift
             ;;
         --tls-key-file=*) TLS_KEY_FILE="${opt#*=}" ;;
-        --vm | --generation | --links)
+        --vm | --scripts | --links)
             [[ $# -gt 0 ]] || die "$EXIT_USAGE" "$opt needs a value"
             case "$opt" in
             --vm) LINK_VM="$1" ;;
-            --generation) LINK_GENERATION="$1" ;;
+            --scripts) LINK_GENERATION="$1" ;;
             --links) LINK_LINKS="$1" ;;
             esac
             shift
             ;;
         --vm=*) LINK_VM="${opt#*=}" ;;
-        --generation=*) LINK_GENERATION="${opt#*=}" ;;
+        --scripts=*) LINK_GENERATION="${opt#*=}" ;;
         --links=*) LINK_LINKS="${opt#*=}" ;;
         --tls-accept-terms)
             # a bare flag means true; apply passes the value as text
@@ -705,19 +705,23 @@ render_all() {
 }
 
 record_state() {
-    local json files
+    local json files secrets_before
     files="$( (pending_read "$NAME"; state_read "$NAME" 2>/dev/null || true) | jq -sc '[.[] | (.files // [])[]] | unique')"
+    # the secrets already recorded (the link file of export-link among them) stay, sorted and unique as export-link
+    # writes them, minus the two keys of this install: a run with no change then writes the state once, not twice
+    # (the file differed in order and in the link file at each run, which moved updated_at for nothing)
+    secrets_before="$(state_read "$NAME" 2>/dev/null | jq -c '.secrets // []' 2>/dev/null || echo '[]')"
     json="$(jq -n --arg v "$(nginx_version)" --arg sv "$SCRIPT_VERSION" --arg port "$PORT" --arg bind "$BIND" --arg sport "$SITE_PORT" \
         --arg sn "$SERVER_NAME" --arg tls "$TLS" --arg unit "$UNIT" --arg cert "$(cert_path)" \
         --arg email "$(get_option "$NAME" tls-email)" \
         --arg apikey "$(secret_file)" --arg tlskey "$(tls_key_file)" --argjson files "$files" \
-        --argjson default "$MAKE_DEFAULT" '{
+        --argjson before "$secrets_before" --argjson default "$MAKE_DEFAULT" '{
         name: "nginx", type: "proxy", version: $v, script_version: $sv,
         params: ({ port: $port, bind: $bind, "site-port": $sport, "server-name": $sn, tls: $tls }
           + (if $tls == "letsencrypt" and $email != "" then { "tls-email": $email } else {} end)),
         listen: { address: $bind, port: ($port | tonumber), site_port: ($sport | tonumber), tls: $tls, certificate: $cert },
         service: { unit: $unit }, requires: [], files: $files, data_dirs: [],
-        secrets: ([$apikey] + (if $tls == "letsencrypt" then [] else [$tlskey] end))
+        secrets: ((($before - [$apikey, $tlskey]) + [$apikey] + (if $tls == "letsencrypt" then [] else [$tlskey] end)) | unique)
       } + (if $default == 1 then { default: true } else {} end)')"
     if ! state_read "$NAME" >/dev/null 2>&1; then
         json="$(jq '. + { upstreams: [], sites: [] }' <<<"$json")"
@@ -1361,7 +1365,7 @@ cmd_export_link() {
     [[ "${#POSITIONAL[@]}" -le 1 ]] || die "$EXIT_USAGE" "export-link takes at most one path"
     if ((REFRESH)); then
         [[ -z "$LINK_VM$LINK_GENERATION$LINK_LINKS" ]] ||
-            die "$EXIT_USAGE" "export-link --refresh takes no --vm, --generation or --links: they come from the link file"
+            die "$EXIT_USAGE" "export-link --refresh takes no --vm, --scripts or --links: they come from the link file"
         path="$(refresh_target)"
     fi
     [[ -n "$path" ]] || path="$(link_file_path)"
@@ -1370,7 +1374,7 @@ cmd_export_link() {
         local old
         require_root
         old="$(root_path "$path")"
-        [[ -f "$old" ]] || die "$EXIT_PRECONDITION" "no link file at $path: it is written by the install script of this VM (easy-cs-ai-1-install-<vm>.sh); export-link --vm … --generation … --links … writes one by hand"
+        [[ -f "$old" ]] || die "$EXIT_PRECONDITION" "no link file at $path: it is written by the install script of this VM (easy-cs-ai-1-install-<vm>.sh); export-link --vm … --scripts … --links … writes one by hand"
         jq -e 'type == "object" and .schema_version == 1 and has("api_key") and has("proxy") and has("models")' "$old" >/dev/null 2>&1 ||
             die "$EXIT_USAGE" "not a link file (schema_version 1): $path"
         LINK_VM="$(jq -r '.vm // ""' "$old")"

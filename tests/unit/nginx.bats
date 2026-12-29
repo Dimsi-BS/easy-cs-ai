@@ -790,7 +790,7 @@ link_setup() {
 
 @test "export-link writes the link file: key, certificate, the models of the links, mode 0600" {
     link_setup
-    nginx export-link --vm engine --generation easy-cs-ai-20261204-103000 --links "$LINKS"
+    nginx export-link --vm engine --scripts easy-cs-ai-20261204-103000 --links "$LINKS"
     [ "$status" -eq 0 ]
     [ "$output" = "/var/lib/easy-cs-ai/link-engine.json" ]
     f="$STATE/link-engine.json"
@@ -830,6 +830,20 @@ link_setup() {
     [ "$output" = "number" ]
     # the other fields of the state are kept
     [ "$(jq -r '.upstreams | length' "$STATE/components/nginx.json")" -eq 2 ]
+}
+
+@test "install then export-link a second time leaves the state of the component as it was, updated_at included" {
+    link_setup
+    nginx export-link --vm engine --links "$LINKS"
+    [ "$status" -eq 0 ]
+    before="$(cat "$STATE/components/nginx.json")"
+    sleep 1.1
+    # what the install script of an engine VM does again on a run with no change
+    nginx install --server-name ai.test
+    [ "$status" -eq 0 ]
+    nginx export-link --vm engine --links "$LINKS"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$STATE/components/nginx.json")" = "$before" ]
 }
 
 @test "export-link without --links gives every upstream and no links; a lone VM has link.json" {
@@ -1227,7 +1241,7 @@ keyfile() {
 
 @test "rotate-key rewrites the link file: new key and date, everything else kept, mode 0600" {
     link_setup
-    nginx export-link --vm engine --generation easy-cs-ai-20261204-103000 --links "$LINKS"
+    nginx export-link --vm engine --scripts easy-cs-ai-20261204-103000 --links "$LINKS"
     f="$STATE/link-engine.json"
     before="$(jq -S 'del(.api_key, .written)' "$f")"
     old_written="$(jq -r '.written' "$f")"
@@ -1351,7 +1365,7 @@ keyfile() {
 
 refresh_setup() {
     link_setup
-    nginx export-link --vm engine --generation easy-cs-ai-20261204-103000 --links "$LINKS"
+    nginx export-link --vm engine --scripts easy-cs-ai-20261204-103000 --links "$LINKS"
     [ "$status" -eq 0 ]
     LINKFILE="$STATE/link-engine.json"
 }
@@ -1445,12 +1459,12 @@ refresh_setup() {
     [[ "$stderr" == *"link-engine.json"* && "$stderr" == *"link-other.json"* ]]
 }
 
-@test "export-link --refresh takes no --vm, --generation or --links (exit 2) and the file is untouched" {
+@test "export-link --refresh takes no --vm, --scripts or --links (exit 2) and the file is untouched" {
     refresh_setup
     cp "$LINKFILE" "$BATS_TEST_TMPDIR/before.json"
     nginx export-link --refresh --vm engine
     [ "$status" -eq 2 ]
-    nginx export-link --refresh --generation g
+    nginx export-link --refresh --scripts g
     [ "$status" -eq 2 ]
     nginx export-link --refresh --links "$LINKS"
     [ "$status" -eq 2 ]
