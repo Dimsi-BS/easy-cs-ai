@@ -60,7 +60,7 @@ An `install` of a component (and `apply`, which runs the same step for each comp
 
 ### The state of the units: `service status`, not new columns of `status`
 
-**Recommendation: a command `service status`, and `status` untouched.**
+**Decided (approved by the developer): a command `service status`, and `status` untouched.**
 
 ```text
 COMPONENT  UNIT                           ACTIVE    ENABLED
@@ -71,7 +71,7 @@ librechat  easy-cs-ai-librechat.service   active    enabled
 
 - `ACTIVE` is the `systemctl is-active` word, `ENABLED` the `is-enabled` one (`enabled`, `disabled`, `static`, `not-found`). One row per unit (vLLM has a row per model). `--json` is an array of the same fields. **Exit 0 whenever it could read**, since it reports and does not judge (`status` is the one that exits 6 on an unhealthy component): a stopped component is not a failure of this command.
 - Why not the columns of `status`: `status` already carries `RUNNING` (the unit is active) and `HEALTHY`, and only `enabled` is new; the table is already wide, one row per component cannot show a vLLM with a unit per model, and `status` is the command whose exit code means "something is unhealthy", which a deliberately disabled unit must not change.
-- **Point of contact with the specification of `status`** (the `URL` column, [TODO.md](../TODO.md#components), specified in parallel): this spec adds **nothing** to the table or to the `status --json` objects, so the two specs do not collide. If the developer prefers an `ENABLED` column in `status`, it must be decided together with the width and the order of columns settled for `URL`, and the rule for a component with several units (an `enabled` that is `partial`?) goes there; this page does not decide it.
+- **Point of contact with the specification of `status`** (the `URL` column, [TODO.md](../TODO.md#components), specified in parallel): this spec adds **nothing** to the table or to the `status --json` objects, so the two specs do not collide. The developer chose not to add an `ENABLED` column to `status`; a later change of that choice would be decided together with the width and the order of columns settled for `URL`, and the rule for a component with several units (an `enabled` that is `partial`?) would go there.
 
 ## Contract and CLI additions
 
@@ -109,4 +109,4 @@ The vLLM instances are run in the `vllm-gpu.sh` scenario, not here (they need a 
 1. ~~`disable` of LibreChat without `--now`~~ **Settled:** implied stop with a `WARN` (see [above](#enable-and-disable-act-on-the-boot-only)).
 2. **A `restart`** (`service restart`, for a configuration edited by hand): not proposed, `install --keep-options` already restarts what changed ([update](spec-update.md)); say if it is wanted, it would follow the rules of `stop` then `start`.
 3. **`apply` of a stopped component** reports `started` and starts it ([above](#install-and-apply-bring-a-component-back)): confirm that a file is stronger than a `service disable`; the alternative is for `apply` to leave a disabled component alone, which makes "the machine matches the file" false.
-4. **`status` and the `enabled` column:** left to the specification of the `URL` column, see the [point of contact](#the-state-of-the-units-service-status-not-new-columns-of-status).
+4. ~~`status` and the `enabled` column~~ **Settled:** `service status` is kept, `status` is left as it is ([above](#the-state-of-the-units-service-status-not-new-columns-of-status)).
