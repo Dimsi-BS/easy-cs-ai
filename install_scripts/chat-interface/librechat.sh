@@ -266,6 +266,7 @@ describe() {
         schema_version: 1, name: "librechat", type: "chat-interface", script_version: $sv,
         component_version: $cv, requires: [$proxy], provides: ["chat-ui"],
         platforms: ["debian", "ubuntu"], health_timeout: $ht,
+        service: { units: ["easy-cs-ai-librechat.service"], per_model: false, stop_on_disable: true },
         native: { command: "docker compose -f {compose_file}" },
         resources: { ram_gb: 2, disk_gb: 6.2, source: "guess", basis: "api, FerretDB and PostgreSQL measured at 694 MiB at idle on 2026-10-16 with an empty database, declared three times higher for accounts and conversations (a guess); the images take about 6.2 GB (measured)" },
         options: [
@@ -556,7 +557,7 @@ record_state() {
         --argjson default "$MAKE_DEFAULT" '{
         name: "librechat", type: "chat-interface", version: $v, script_version: $sv,
         params: { port: $port, bind: $bind, "db-port": $dbport, "allow-registration": $reg },
-        service: { unit: $unit, compose_file: $cf }, requires: [$proxy],
+        service: { unit: $unit, units: [$unit], compose_file: $cf }, requires: [$proxy],
         files: $files, data_dirs: $vols, secrets: $secrets
       } + (if $default == 1 then { default: true } else {} end)')"
     if ! state_read "$NAME" >/dev/null 2>&1; then

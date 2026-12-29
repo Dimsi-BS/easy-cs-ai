@@ -165,7 +165,7 @@ The CLI resolves names against the scripts actually shipped (`<libdir>/<type>/<n
 
 ### Privileges
 
-`install`, `uninstall`, `add`, `remove`, `apply` (except with `--dry-run`) and the changing component actions require root. The CLI checks it first and fails with exit 4 and a message suggesting `sudo`; it never re-executes itself through `sudo`. `status`, `--help`, `describe` and the read-only actions run unprivileged (the state is world-readable, see [state format](spec-state-format.md#layout)).
+`install`, `uninstall`, `add`, `remove`, `apply` (except with `--dry-run`), `service start|stop|enable|disable` (except with `--dry-run`) and the changing component actions require root. `service status` does not. The CLI checks it first and fails with exit 4 and a message suggesting `sudo`; it never re-executes itself through `sudo`. `status`, `--help`, `describe` and the read-only actions run unprivileged (the state is world-readable, see [state format](spec-state-format.md#layout)).
 
 `exec` is not checked for root: the tool decides. It is also outside the state, the lock and the journal: a model pulled or removed with `exec engine ollama pull` / `rm` is unknown to `status` and `apply`, as with the expert actions of [Dispatch](#dispatch) that do not do the wiring of `add`. It is for expert use, and an agent never runs it on its own initiative (see [spec: machine interface](spec-journey.md#what-a-program-never-does-on-its-own)).
 

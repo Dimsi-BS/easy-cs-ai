@@ -299,6 +299,7 @@ describe() {
         schema_version: 1, name: "nginx", type: "proxy", script_version: $sv,
         component_version: "distribution package", requires: [], provides: ["https", "api-key"],
         platforms: ["debian", "ubuntu"], health_timeout: $ht,
+        service: { units: ["nginx.service"], per_model: false, stop_on_disable: false },
         native: { command: "nginx" },
         resources: { ram_gb: 0, disk_gb: 0, source: "guess", basis: "Small beside the rest, to measure" },
         options: [
@@ -720,7 +721,7 @@ record_state() {
         params: ({ port: $port, bind: $bind, "site-port": $sport, "server-name": $sn, tls: $tls }
           + (if $tls == "letsencrypt" and $email != "" then { "tls-email": $email } else {} end)),
         listen: { address: $bind, port: ($port | tonumber), site_port: ($sport | tonumber), tls: $tls, certificate: $cert },
-        service: { unit: $unit }, requires: [], files: $files, data_dirs: [],
+        service: { unit: $unit, units: [$unit] }, requires: [], files: $files, data_dirs: [],
         secrets: ((($before - [$apikey, $tlskey]) + [$apikey] + (if $tls == "letsencrypt" then [] else [$tlskey] end)) | unique)
       } + (if $default == 1 then { default: true } else {} end)')"
     if ! state_read "$NAME" >/dev/null 2>&1; then

@@ -210,6 +210,7 @@ describe() {
         schema_version: 1, name: "vllm", type: "engine", script_version: $sv,
         component_version: $cv, requires: [], provides: ["openai-api"],
         platforms: ["debian", "ubuntu"], health_timeout: $ht,
+        service: { units: [], per_model: true, stop_on_disable: false },
         resources: { ram_gb: 4, disk_gb: 15, per_model: true, gpu: { utilization: 0.9, fixed_gb: 2 }, source: "guess", basis: "One process per model that holds the model in the GPU and some host memory; the disk is the Python environment with PyTorch and CUDA, several GB, to measure" },
         options: [
           { name: "method", env: "EASY_CS_AI_VLLM_METHOD", default: "venv", secret: false, type: "enum", values: ["venv", "docker"], description: "How vLLM is installed (docker is not implemented yet)" },
