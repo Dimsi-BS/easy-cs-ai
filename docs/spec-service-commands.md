@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, **not implemented**, to be approved by the developer before any code ([AGENTS.md](../AGENTS.md)). Not part of rc4. It closes the two lines of [TODO.md](../TODO.md#maintenance-by-hand-gaps) about stopping, starting and the automatic start. The points that are the developer's to settle are in [Open questions](#open-questions), each with a recommendation; the rest is written as decided so that approving the page approves them.
+**Status:** proposed, **not implemented**, to be approved by the developer before any code ([AGENTS.md](../AGENTS.md)). Not part of rc4. All the open questions are settled (see the end of the page); what is left is the approval of the whole page. It closes the two lines of [TODO.md](../TODO.md#maintenance-by-hand-gaps) about stopping, starting and the automatic start. The points that are the developer's to settle are in [Open questions](#open-questions), each with a recommendation; the rest is written as decided so that approving the page approves them.
 
 ## Purpose
 
@@ -56,7 +56,7 @@ easy-cs-ai service disable (<type> <name> | [<type>] --all) [--now] [--force] [-
 
 ### `install` and `apply` bring a component back
 
-An `install` of a component (and `apply`, which runs the same step for each component of a file) leaves it **enabled and started**, whatever `service` did before: it is what [maintenance](maintenance.md#stop-start-and-the-automatic-start) already says, and what "make the machine match a file" means. It is not a surprise but it must not be silent: the script says `INFO <unit> was disabled, enabled again` or `was stopped, started again`, and an `apply` of a stopped component reports it as `started` in its [result](spec-update.md#what-changes) rather than `unchanged`. A component that `service disable` turned off therefore stays off only until the next `apply`. **To verify at implementation:** what `apply` does today for an `unchanged` component whose unit is stopped (the scripts call `systemd_enable_now` on a path that may be skipped when nothing changed); the rule above is the target, and if it needs a change in the scripts it is a line of this spec's implementation, not of [TODO.md](../TODO.md).
+An `install` of a component (and `apply`, which runs the same step for each component of a file) leaves it **enabled and started**, whatever `service` did before: it is what [maintenance](maintenance.md#stop-start-and-the-automatic-start) already says, and what "make the machine match a file" means. It is not a surprise but it must not be silent: the script says `INFO <unit> was disabled, enabled again` or `was stopped, started again`, and an `apply` of a stopped component reports it as `started` in its [result](spec-update.md#what-changes) rather than `unchanged`. A component that `service disable` turned off therefore stays off only until the next `apply`. **To verify at implementation:** what `apply` does today for an `unchanged` component whose unit is stopped (the scripts call `systemd_enable_now` on a path that may be skipped when nothing changed); the rule above is **decided (approved by the developer)**, and if it needs a change in the scripts it is a line of this spec's implementation, not of [TODO.md](../TODO.md).
 
 ### The state of the units: `service status`, not new columns of `status`
 
@@ -108,5 +108,5 @@ The vLLM instances are run in the `vllm-gpu.sh` scenario, not here (they need a 
 
 1. ~~`disable` of LibreChat without `--now`~~ **Settled:** implied stop with a `WARN` (see [above](#enable-and-disable-act-on-the-boot-only)).
 2. ~~A `restart`~~ **Settled (developer): not added for now.** `service stop` then `service start`, or `install --keep-options` ([update](spec-update.md)), do the job; a `restart` can be added later as a `stop` then a `start` with the rules above, without changing anything else.
-3. **`apply` of a stopped component** reports `started` and starts it ([above](#install-and-apply-bring-a-component-back)): confirm that a file is stronger than a `service disable`; the alternative is for `apply` to leave a disabled component alone, which makes "the machine matches the file" false.
+3. ~~`apply` of a stopped component~~ **Settled (developer): `apply` starts it again** and reports `started` ([above](#install-and-apply-bring-a-component-back)); a file is stronger than a `service disable`.
 4. ~~`status` and the `enabled` column~~ **Settled:** `service status` is kept, `status` is left as it is ([above](#the-state-of-the-units-service-status-not-new-columns-of-status)).
