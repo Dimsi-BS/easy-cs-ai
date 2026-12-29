@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # easy-cs-ai: dispatcher over the layer 1 install scripts, see docs/spec-cli.md.
-# Implemented: help, version, status, install, uninstall, add, remove (in
+# Implemented: help, version, status, service (lib/cli-service.sh), install, uninstall, add, remove (in
 # lib/cli-models.sh), apply (lib/cli-apply.sh), component (contract actions of a
 # component, and the lists), exec (native tool commands), config new, config edit and script (hand over to
 # vm_script/).
@@ -58,6 +58,8 @@ source "$EASY_CS_AI_LIB/cli-ai.sh"
 source "$EASY_CS_AI_LIB/cli-phase.sh"
 # shellcheck source=../../install_scripts/lib/cli-relink.sh
 source "$EASY_CS_AI_LIB/cli-relink.sh"
+# shellcheck source=../../install_scripts/lib/cli-service.sh
+source "$EASY_CS_AI_LIB/cli-service.sh"
 
 DRY=0
 GFLAGS=()
@@ -125,6 +127,12 @@ print_tree() {
     tree_row 0 '' "$T" 'script <file> [--output-in <dir> | --output-as <dir>] [package options]' 'VM post-install scripts from a file'
     tree_row 0 '' "$T" 'run-phase <install|link> <bundle> [link-file...]' 'used by the generated scripts'
     tree_row 0 '' "$T" 'relink <link-file>... [--host <vm>=<host>]' 'repoint a web VM to an engine VM again'
+    tree_row 0 '' "$T" 'service' 'start, stop and the start at boot of the units'
+    tree_row 1 "$V" "$T" 'status [<type> <name>]' 'the state of the units'
+    tree_row 1 "$V" "$T" 'start <type> <name> | [<type>] --all [--health-timeout <s>] [--no-wait]'
+    tree_row 1 "$V" "$T" 'stop <type> <name> | [<type>] --all [--force]'
+    tree_row 1 "$V" "$T" 'enable <type> <name> | [<type>] --all [--now]'
+    tree_row 1 "$V" "$L" 'disable <type> <name> | [<type>] --all [--now] [--force]'
     tree_row 0 '' "$T" 'component' 'the types and their components'
     last_type="${TYPES[${#TYPES[@]} - 1]}"
     for t in "${TYPES[@]}"; do
@@ -346,6 +354,9 @@ install_one() {
         log_info "dry run: would install $type $name $*"
         warn_options_reset "$type" "$name" "$@"
         return 0
+    fi
+    if svc_was_down "$name"; then
+        log_info "$name: its units were stopped or disabled, install starts and enables them again"
     fi
     run_script "$type" "$name" install "$@" || rc=$?
     return "$rc"
@@ -706,7 +717,7 @@ main() {
     local command="$1" a rest=()
     shift
     case "$command" in
-    status | add | remove | apply | config | script | catalog | host | guide | run-phase | relink)
+    status | service | add | remove | apply | config | script | catalog | host | guide | run-phase | relink)
         # the general options are also accepted after these commands
         for a in "$@"; do
             case "$a" in
@@ -744,6 +755,7 @@ main() {
         # the dry run of apply prints the document of config validate itself
         if ((DRY)); then cmd_apply "$@"; else changing apply cmd_apply "$@"; fi
         ;;
+    service) cmd_service "$@" ;;
     exec) cmd_exec "$@" ;;
     run-phase) changing run-phase cmd_run_phase "$@" ;;
     relink) changing relink cmd_relink "$@" ;;
