@@ -14,7 +14,8 @@ Unless the task is a well-defined TODO, do not start implementing right away: se
 
 ## Branches and pull requests
 
-- Start from up-to-date remote refs: run `git fetch --all --prune` and base the work on `origin/main`, never on a stale local branch.
+- Start from up-to-date remote refs: run `git fetch --all --prune`, never from a stale local branch.
+- The base branch is not always `main` (a version may have its own branch). Before creating the branch, ask the developer which branch to start from, or at least look at the remote branches and state your choice: the pull request targets that same branch.
 - One branch and one pull request per task. Work on a branch, never directly on `main`.
 - Open the pull request on the first push, as a draft while the work is not ready. The developer decides when it is merged.
 - Once the pull request exists, the name of the working session (the agent or contributor session tied to the branch) must start with the pull request number, for example `#57 Short description`. Rename the session right after opening the pull request.
