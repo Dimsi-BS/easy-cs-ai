@@ -372,6 +372,57 @@ with_fit_stack() {
     [[ "$output" == *"?"* ]]
 }
 
+# set_state <name> <jq filter>: change the state of a fake component
+set_state() {
+    local f="$STATE/components/$1.json"
+    jq "$2" "$f" >"$f.new" && mv "$f.new" "$f"
+}
+
+@test "status has an URL column last: the addresses of a component joined by a comma and a space" {
+    cli install --defaults
+    set_state chat '. + {urls: [{url: "https://ai.example.org:8444/", scope: "public"}, {url: "http://127.0.0.1:3080", scope: "local"}]}'
+    set_state eng '. + {urls: [{url: "http://127.0.0.1:11434", scope: "local"}], models: [{name: "a:1"}, {name: "b:2"}]}'
+    cli status
+    [ "$status" -eq 0 ]
+    [[ "${lines[0]}" == COMPONENT*MODELS*URL ]]
+    [[ "$output" == *"https://ai.example.org:8444/, http://127.0.0.1:3080"* ]]
+    [[ "$output" == *"a:1, b:2"*"http://127.0.0.1:11434"* ]]
+}
+
+@test "status prints - for a component with no address, and the table stays aligned" {
+    cli install --defaults
+    set_state eng '. + {models: [{name: "a-long-model-name:7b"}]}'
+    cli status
+    [ "$status" -eq 0 ]
+    local col
+    col="$(awk 'NR == 1 { print index($0, "URL") }' <<<"$output")"
+    while IFS= read -r line; do
+        [[ "${line:$((col - 1))}" == "-" ]] || continue
+        found=1
+    done <<<"$(tail -n +2 <<<"$output")"
+    [ "${found:-0}" -eq 1 ]
+}
+
+@test "status falls back on endpoint.url of an engine and url of a chat interface when there is no urls" {
+    cli install --defaults
+    set_state eng '. + {endpoint: {url: "http://127.0.0.1:11434"}}'
+    set_state chat '. + {url: "https://ai.example.org:8444/"}'
+    cli --json status
+    run jq -c '[.[] | {name, urls}] | map(select(.urls | length > 0))' <<<"$output"
+    [ "$output" = '[{"name":"chat","urls":[{"url":"https://ai.example.org:8444/","scope":"public"}]},{"name":"eng","urls":[{"url":"http://127.0.0.1:11434","scope":"local"}]}]' ]
+}
+
+@test "status --json has urls on every component, [] for none, and an unreadable state has none" {
+    cli install --defaults
+    set_state prox '. + {urls: [{url: "https://ai.example.org:8443", scope: "public"}]}'
+    echo '{broken' >"$STATE/components/eng.json"
+    cli --json status
+    run jq -c 'map({name, urls}) | map(select(.name == "prox" or .name == "eng" or .name == "chat"))' <<<"$output"
+    [[ "$output" == *'{"name":"chat","urls":[]}'* ]]
+    [[ "$output" == *'{"name":"eng","urls":[]}'* ]]
+    [[ "$output" == *'{"name":"prox","urls":[{"url":"https://ai.example.org:8443","scope":"public"}]}'* ]]
+}
+
 @test "status warns about a failed install left as a manifest" {
     mkdir -p "$STATE/pending"
     echo '{"name":"eng","type":"engine"}' >"$STATE/pending/eng.json"

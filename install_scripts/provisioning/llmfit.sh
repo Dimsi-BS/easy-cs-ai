@@ -221,6 +221,7 @@ describe() {
         schema_version: 1, name: "llmfit", type: "provisioning", script_version: $sv,
         component_version: $cv, requires: [], provides: ["model-fit"],
         platforms: ["debian", "ubuntu"], health_timeout: $ht,
+        service: { units: [], per_model: false, stop_on_disable: false },
         native: { command: "llmfit" },
         resources: { ram_gb: 0, disk_gb: 0, source: "guess", basis: "A binary and a catalogue, no service" },
         options: [

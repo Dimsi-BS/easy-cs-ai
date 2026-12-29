@@ -593,7 +593,7 @@ apply_plan_versions() {
 # run_with_result): installed (it was not there), upgraded (its version changed, both are given),
 # reconfigured (the content of its state changed) or unchanged. Uses the last apply_versions call.
 apply_report_component() {
-    local type="$1" name="$2" before="$3" after="$4" status from to note="" avail=""
+    local type="$1" name="$2" before="$3" after="$4" was_down="${5:-0}" status from to note="" avail=""
     from="$(jq -r '.version // empty' <<<"${before:-null}" 2>/dev/null || true)"
     to="$(jq -r '.version // empty' <<<"${after:-null}" 2>/dev/null || true)"
     if [[ -z "$before" ]]; then
@@ -605,12 +605,17 @@ apply_report_component() {
     else
         status=unchanged
     fi
+    # a component whose units were stopped or disabled is started again by the run (spec: service commands)
+    if ((was_down)) && [[ "$status" == unchanged || "$status" == reconfigured ]]; then
+        status=started
+    fi
     [[ "$status" != unchanged && "$status" != reconfigured ]] || note="$(apply_available_note)"
     [[ -z "$note" ]] || avail="$APPLY_V_AVAILABLE"
     case "$status" in
     installed) log_info "$type $name: installed ${to:+($to)}" ;;
     upgraded) log_info "$type $name: upgraded $from -> $to" ;;
     reconfigured) log_info "$type $name: reconfigured (${to:-no version})$note" ;;
+    started) log_info "$type $name: started again (${to:-no version}), its units were stopped or disabled" ;;
     *) log_info "$type $name: unchanged (${to:-no version})$note" ;;
     esac
     [[ -z "${EASY_CS_AI_STEPS_FILE:-}" ]] ||
@@ -693,6 +698,8 @@ cmd_apply() {
         [[ -z "$APPLY_V_PASS" ]] || args+=(--version "$APPLY_V_PASS")
         local before after=""
         before="$(state_read "$name" 2>/dev/null || true)"
+        local was_down=0
+        ! svc_was_down "$name" || was_down=1
         step=$((step + 1))
         progress "$step" "$steps" "install $type $name"
         (
@@ -704,7 +711,7 @@ cmd_apply() {
             break
         }
         after="$(state_read "$name" 2>/dev/null || true)"
-        apply_report_component "$type" "$name" "$before" "$after"
+        apply_report_component "$type" "$name" "$before" "$after" "$was_down"
     done <<<"$order"
     if ((rc == 0)); then
         while IFS=$'\t' read -r model engine chat force; do

@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, not implemented. Waiting for the approval of the developer ([AGENTS.md](../AGENTS.md)). It extends [`status`](spec-cli.md#status) and the table of [what `status` combines](spec-state-format.md#what-status-combines); once approved, those two sections point here. Each question below has a recommendation, written as the rule of the spec: the developer approves it or changes it.
+**Status:** accepted, implemented (unit-tested; `lifecycle.sh` step 5d not extended, see [Tests](#tests)). It extends [`status`](spec-cli.md#status) and the table of [what `status` combines](spec-state-format.md#what-status-combines); once approved, those two sections point here. Each question below has a recommendation, written as the rule of the spec: the developer approves it or changes it.
 
 ## Purpose
 
@@ -99,7 +99,7 @@ Colors: none on `URL` (the existing ones are for `RUNNING` and `HEALTHY` and rem
 
 - `cli.bats` (fake components): the header with `URL` last; a component with two addresses (the `public` one first, joined by `, `), models joined by `, `, one with none (`-`), one that has no `urls` but has `endpoint.url` / `url` (the fallback), an unreadable state (`?`, no URL); `status --json`: `urls` present, ordered, `[]` for none, the existing fields untouched. The tests that read the table by position keep passing since no column moves.
 - `ollama.bats`, `vllm.bats`, `nginx.bats`, `librechat.bats`: the `urls` each script writes (loopback and bind, one per model for vLLM, name and ports for nginx, the site and the local address for LibreChat, a re-install that changes the port or the name).
-- `lifecycle.sh` step 5d: `status --json` has a `public` first URL for the proxy and the chat interface, which answers (the one `curl` used by the step already).
+- `lifecycle.sh` step 5d: `status --json` has a `public` first URL for the proxy and the chat interface, which answers (the one `curl` used by the step already). Not written yet: it needs a run on a VM.
 
 ## Open questions
 
@@ -110,4 +110,4 @@ Every question above has its recommendation. These two are the likeliest to be c
 
 ## Implementation status
 
-Not implemented. Tracked in [TODO.md](../TODO.md).
+Implemented: `url_scope` and `url_entry` in `lib/common.sh`; the `urls` field written by `ollama.sh`, `vllm.sh` (one per model, kept by `add-model` and `remove-model`), `nginx.sh` and `librechat.sh` (the HTTPS site once served, then the local address); the column, the fallback and `urls` of `--json` in `cmd_status`. Unit-tested in `cli.bats`, `ollama.bats`, `vllm.bats`, `nginx.bats` and `librechat.bats`. Not done: the check of `status --json` on a VM in `lifecycle.sh` step 5d.
