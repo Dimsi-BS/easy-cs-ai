@@ -161,10 +161,14 @@ add_steps() {
         log_warn "fit check skipped (--force)"
     elif ! has_model "$A_ENGINE" "$A_MODEL"; then
         out="$(step run_script provisioning "$A_FIT" check "$A_MODEL")" || return "$?"
-        if [[ "$(jq -r '.fits' <<<"$out")" != true ]]; then
+        case "$(jq -r '.fits' <<<"$out")" in
+        true) ;;
+        null) log_warn "$A_MODEL: $(jq -r '.reason // "the fit is not checked"' <<<"$out"); adding it anyway" ;;
+        *)
             log_error "$A_MODEL does not fit this machine: $(jq -r '.reason // "no reason given"' <<<"$out")"
             return "$EXIT_PRECONDITION"
-        fi
+            ;;
+        esac
     fi
 
     # 2. engine

@@ -12,9 +12,10 @@
 # endpoint to the same model is then added on the web VM by hand, with the commands of the component,
 # which stay tested (`add-endpoint`, then `relink --endpoint`).
 # Each endpoint is checked down to a conversation through the chat route of LibreChat, with a test account
-# (chat_through_librechat, the helper of lib/librechat-chat.sh shared with lifecycle.sh; written, not run on a VM), after
+# (chat_through_librechat, the helper of lib/librechat-chat.sh shared with lifecycle.sh), after
 # the link, the update, the second run, `rotate` and `replace`.
-# Then (written, not run) `rotate` (the key rotated, relink) and `replace` (the engine VM replaced, relink) with no new generation.
+# Then `rotate` (the key rotated, relink) and `replace` (the engine VM replaced, relink) with no new generation.
+# Run on two VMs on 2026-12-11, every step included.
 # Leaves both machines empty (`uninstall --all --purge`), unless --keep or a failure. Exit 0 when every
 # check passes.
 set -uo pipefail
@@ -98,11 +99,20 @@ healthy() { # <E|W> <number of components>
     out "$1" 'sudo easy-cs-ai --json status' | jq -e --argjson n "$2" 'length == $n and all(.[]; .healthy == true)' >/dev/null
 }
 
-login_code() { out "$1" "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3080/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"multivm@example.test\",\"password\":\"$PW\"}'"; }
+# (LibreChat answers 429 after 7 logins in 5 minutes: wait for the window, a refusal for that reason says nothing of the account)
+login_code() {
+    local c _
+    for _ in 1 2 3 4 5 6 7 8; do
+        c="$(out "$1" "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3080/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"multivm@example.test\",\"password\":\"$PW\"}'")"
+        [[ "$c" != 429 ]] && break
+        sleep 40
+    done
+    printf '%s' "$c"
+}
 register_code() { out "$1" "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3080/api/auth/register -H 'Content-Type: application/json' -d '{\"name\":\"Multi VM\",\"username\":\"multivm\",\"email\":\"multivm@example.test\",\"password\":\"$PW\",\"confirm_password\":\"$PW\"}'"; }
 
 # endpoints_of_librechat <E|W>: the names of the endpoints LibreChat lists for the test account
-endpoints_of_librechat() { out "$1" "TOK=\$(curl -s -X POST http://127.0.0.1:3080/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"multivm@example.test\",\"password\":\"$PW\"}' | jq -r .token); curl -s http://127.0.0.1:3080/api/endpoints -H \"Authorization: Bearer \$TOK\" | jq -r 'keys | join(\",\")'"; }
+endpoints_of_librechat() { out "$1" "TOK=; for _ in 1 2 3 4 5 6 7 8; do TOK=\$(curl -s -X POST http://127.0.0.1:3080/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"multivm@example.test\",\"password\":\"$PW\"}' | jq -r '.token // empty'); [ -n \"\$TOK\" ] && break; sleep 40; done; curl -s http://127.0.0.1:3080/api/endpoints -H \"Authorization: Bearer \$TOK\" | jq -r 'keys | join(\",\")'"; }
 
 wait_ready() { # <E|W>, LibreChat, up to 5 minutes
     local _
@@ -176,7 +186,15 @@ EOF
 
 # created_by_of <endpoint>: who made that endpoint of the web VM, as list-endpoints says (`link-script`, or `null`
 # for an endpoint added by hand)
-created_by_of() { out W 'sudo easy-cs-ai component chat-interface librechat list-endpoints' | jq -r --arg e "$1" '.[] | select(.name == $e) | .created_by'; }
+created_by_of() {
+    local v
+    for _ in 1 2 3; do
+        v="$(out W 'sudo easy-cs-ai component chat-interface librechat list-endpoints' | jq -r --arg e "$1" '.[] | select(.name == $e) | .created_by')"
+        [[ -z "$v" ]] || break
+        sleep 2
+    done
+    printf '%s' "$v"
+}
 
 # endpoint_checks <endpoint>: what an endpoint of the web VM to the engine VM must be, whoever made it: listed by
 # LibreChat, its key a secret of its own, the call of the api container answered, and a conversation through LibreChat
@@ -278,7 +296,7 @@ derive_link_target() {
     LINK_URL="$URL"
     LINK_HOST=""
     if [[ "$(out W "getent hosts $HOST | wc -l")" == 0 ]]; then
-        ADDR="$(jq -r 'map(select(test("^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$") and . != "127.0.0.1"))[0]' <<<"$NAMES")"
+        ADDR="$(jq -r 'map(select(test("^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$") and . != "127.0.0.1"))[0]' <<<"$NAMES")"
         LINK_URL="${URL/\/\/$HOST/\/\/$ADDR}"
         LINK_HOST="$ADDR"
         printf '  note  %s is not known to the DNS of the network: the address %s, which the certificate covers, is used instead\n' "$HOST" "$ADDR"
@@ -288,7 +306,7 @@ derive_link_target
 check "the URL is a public one, not the loopback of the engine" test "$HOST" != 127.0.0.1 -a "$HOST" != localhost
 # shellcheck disable=SC2016 # a jq program
 check "the host of the URL is one of the names the certificate covers" jq -e --arg h "$HOST" 'index($h) != null' <<<"$NAMES"
-check "the certificate covers an address of the engine VM too" jq -e 'any(.[]; test("^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$") and . != "127.0.0.1")' <<<"$NAMES"
+check "the certificate covers an address of the engine VM too" jq -e 'any(.[]; test("^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$") and . != "127.0.0.1")' <<<"$NAMES"
 
 step "the web VM reaches the engine VM on its HTTPS port"
 put_engine_files
@@ -307,6 +325,8 @@ linkout="$(W link "$CONFIG" --vm web "${host_args[@]}" "$LINKFILE" 2>&1)"
 rc=$?
 # what the script says (it never prints the key) is shown when it fails
 ((rc == 0)) || printf '%s\n' "$linkout" | tail -30 | sed 's/^/    | /'
+printf '  note  the link script said:\n%s\n' "$(tail -8 <<<"$linkout" | sed 's/^/    | /')"
+printf '  note  api container of the web VM: %s\n' "$(out W 'sudo docker inspect -f "started={{.State.StartedAt}}" easy-cs-ai-librechat-api-1')"
 expect "the link script exits 0" 0 "$rc"
 check "LibreChat is ready again" wait_ready W
 expect "link script: the endpoint is marked as created by the link script" link-script "$(created_by_of "$LINK_ENDPOINT")"
@@ -331,7 +351,7 @@ endpoint_checks "$ENDPOINT_MANUAL"
 rm -f "$LINKFILE"
 
 # --- 4. update ----------------------------------------------------------------------------------------
-# Written, NOT RUN yet (needs the two VMs): the proof asked by the exit criterion 3 of docs/rc4.md.
+# Run on two VMs on 2026-12-11: the proof asked by the exit criterion 3 of docs/rc4.md.
 # docs/spec-update.md#tests: a second package (this tree, its CLI_VERSION raised, see `vm.sh run --update`) is
 # installed by the scripts of a new generation, first without --upgrade (the components stay), then with it.
 # ECSAI_UPDATE_OLLAMA_VERSION, a release of Ollama other than the default of this tree, makes the package
@@ -359,15 +379,23 @@ run_update() {
 step "4. update: the package of a new version, the scripts of a new generation"
 CURV="$(sed -n 's/^readonly CLI_VERSION=//p' "$HERE/../../package/bin/easy-cs-ai")"
 NEWV="$(bump_version "$CURV")"
+# a message written before the update, to be read again after it (the conversations are in the database of LibreChat)
+MARKER="before-update-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+expect "a message holding a marker is answered through LibreChat, before the update" reply \
+    "$(LIBRECHAT_MESSAGE="Remember $MARKER and say hello." chat_through_librechat "$LINK_ENDPOINT")"
+expect "the message is in the conversations of the account, before the update" found \
+    "$(librechat_find_message 3080 multivm@example.test "$PW" "$MARKER" script_out W)"
 MODELS_BEFORE="$(out E 'sudo easy-cs-ai component engine ollama list-models' | jq -c '[.[].name]')"
 OLLAMA_BEFORE="$(out E 'sudo jq -r .version /var/lib/easy-cs-ai/components/ollama.json')"
 kept_of() { out "$1" 'sudo sh -c "cd /etc/easy-cs-ai/secrets && sha256sum * | sort"; sudo sha256sum /etc/easy-cs-ai/nginx/server.crt'; }
 declare -A KEPT_BEFORE=([E]="$(kept_of E)" [W]="$(kept_of W)")
 declare -A SNAP_BEFORE=([E]="$(snapshot E)" [W]="$(snapshot W)")
+out E 'sudo cp /var/lib/easy-cs-ai/components/nginx.json /tmp/nginx.before.json' >/dev/null
 
 step "   without --upgrade: the new package is installed, no component moves, nothing is restarted"
 # the generation is made once (E, which builds), the web VM runs its script
 run_update
+printf '  note  what changed in the nginx state of the engine VM:\n%s\n' "$(out E 'sudo diff /tmp/nginx.before.json /var/lib/easy-cs-ai/components/nginx.json | head -20')"
 for side in E W; do
     expect "$side: the installed package is the new one" "$NEWV" "$(out "$side" 'easy-cs-ai --version' | cut -d' ' -f1)"
     expect "$side: the state, the secrets, the certificate and the start times are the same" "${SNAP_BEFORE[$side]}" "$(snapshot "$side")"
@@ -404,6 +432,8 @@ expect "the engine still answers through the link, after the update" "200 true" 
 for ep in "${ENDPOINTS[@]}"; do
     expect "$(label_of "$ep"): the model answers through LibreChat, after the update" reply "$(chat_through_librechat "$ep")"
 done
+expect "the message written before the update is read again after it" found \
+    "$(librechat_find_message 3080 multivm@example.test "$PW" "$MARKER" script_out W)"
 
 step "   the script of the old generation, run once more, stops and changes nothing"
 declare -A SNAP_UPDATED=([E]="$(snapshot E)" [W]="$(snapshot W)")
@@ -426,15 +456,16 @@ done
 
 step "5. the two scripts again change nothing, and both endpoints survive"
 before_web="$(out W 'sudo sh -c "cd /etc/easy-cs-ai && sha256sum librechat/* secrets/librechat-endpoint-* | sort"')"
-before_engine="$(out E 'sudo sh -c "cd /etc/easy-cs-ai && find . -type f | sort | xargs sha256sum"')"
-second_engine="$(E run "$CONFIG" --vm engine)"
+# (read again when the answer is empty: a dropped SSH connection gave an empty snapshot once, and the comparison below failed)
+engine_files() { local v; for _ in 1 2 3; do v="$(out E 'sudo sh -c "cd /etc/easy-cs-ai && find . -type f | sort | xargs sha256sum"')"; [[ -z "$v" ]] || break; sleep 2; done; printf '%s' "$v"; }
+before_engine="$(engine_files)"
+second_engine="$(E run "$CONFIG" --vm engine --update "$NEWV" --reuse)"
 expect "the engine script exits 0" 0 "$?"
 check "it says the model is already added" grep -q 'already added' <<<"$second_engine"
-W run "$CONFIG" --vm web >/dev/null
+W run "$CONFIG" --vm web --update "$NEWV" --reuse >/dev/null
 expect "the web script exits 0" 0 "$?"
 check "the engine VM is still healthy" healthy E 3
-expect "the files of the engine VM are the same" "$before_engine" \
-    "$(out E 'sudo sh -c "cd /etc/easy-cs-ai && find . -type f | sort | xargs sha256sum"')"
+expect "the files of the engine VM are the same" "$before_engine" "$(engine_files)"
 check "the web VM is still healthy" healthy W 2
 check "LibreChat is ready on the web VM" wait_ready W
 expect "the files of the web VM, the keys and the certificates of both endpoints included, are the same" "$before_web" \
@@ -448,11 +479,14 @@ for ep in "${ENDPOINTS[@]}"; do
 done
 
 # --- 6. rotate and 7. replace ---------------------------------------------------------------------------
-# Written, NOT RUN yet (needs the two VMs): the proof asked by docs/spec-maintenance-commands.md (steps `rotate` and
+# Run on two VMs on 2026-12-11: the proof asked by docs/spec-maintenance-commands.md (steps `rotate` and
 # `replace`) and by docs/rc4.md#4. Neither step generates a script again: the web VM is repaired by `relink` from the
 # link file of the engine VM, copied by hand, and the folder of the last generation is the same before and after.
 
 # generation_sum: what the scripts of the last generation are (a new generation would change it)
+# current_generation: the name of the generation of the last scripts (step 5 generates scripts again, so the generation
+# that a link file names after it is no longer the one of step 1)
+current_generation() { sed -n "/<<'EASY_CS_AI_BUNDLE'/,/^EASY_CS_AI_BUNDLE\$/p" "$WORK/last-generation/easy-cs-ai-1-install-engine.sh" | sed '1d;$d' | jq -r .generation; }
 generation_sum() { (cd "$WORK/last-generation" && find . -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1); }
 
 # set_host_args: --host for relink, when no name of the engine VM answers (the address of derive_link_target)
@@ -532,11 +566,38 @@ after_relink() {
     expect "$1: no script was generated again" "$GEN_SUM" "$(generation_sum)"
 }
 
+# web_files: what the web VM holds for its endpoints (the configuration of LibreChat, the key of each endpoint); a
+# dry run must not change it
+web_files() { out W 'sudo sh -c "cd /etc/easy-cs-ai && sha256sum librechat/* secrets/librechat-endpoint-* | sort"'; }
+
+# relink_dry_run <label> <key: changed|same> <certificate: changed|same>: `relink --dry-run` with the file in
+# $LINKFILE prints the plan for both endpoints (the one of the link script, then the one added by hand named with
+# --endpoint) and changes nothing: no file, no new container, the old key still in the bundle
+relink_dry_run() {
+    local files start
+    files="$(web_files)"
+    start="$(api_started)"
+    set_host_args
+    relink_on --dry-run "${HOST_ARGS[@]}"
+    expect "$1: relink --dry-run exits 0" 0 "$?"
+    check "$1: the plan names the endpoint of the link script" grep -q "relink $LINK_ENDPOINT" <<<"$RELINK_OUT"
+    check "$1: the plan says the key is $2" grep -q "key: $2" <<<"$RELINK_OUT"
+    check "$1: the plan says the certificate is $3" grep -q "certificate: $3" <<<"$RELINK_OUT"
+    check "$1: it printed no key" test "$(grep -cF -e "$KEY" -e "$OLD_KEY" <<<"$RELINK_OUT")" = 0
+    relink_on --dry-run --endpoint "$ENDPOINT_MANUAL=$MODEL" "${HOST_ARGS[@]}"
+    expect "$1: relink --dry-run --endpoint exits 0" 0 "$?"
+    check "$1: the plan names the endpoint added by hand" grep -q "relink $ENDPOINT_MANUAL" <<<"$RELINK_OUT"
+    expect "$1: the dry run changed no file of the web VM" "$files" "$(web_files)"
+    expect "$1: the api container was not recreated" "$start" "$(api_started)"
+    W ssh 'rm -f /tmp/ecsai-relink.json' >/dev/null 2>&1
+}
+
 # ---- 6. rotate: a key rotated on the engine VM ----
 
 step "6. rotate: the key of the engine VM is rotated, the web VM is relinked, no script is generated again"
 GEN_SUM="$(generation_sum)"
 fetch_linkfile
+GENERATION="$(jq -r .generation "$LINKFILE")"
 derive_link_target
 OLD_KEY="$KEY"
 OLD_START="$(api_started)"
@@ -569,6 +630,9 @@ for ep in "${ENDPOINTS[@]}"; do
     check "$label: LibreChat gets no reply (the chat shows an error)" test "$(chat_through_librechat "$ep")" != reply
 done
 
+step "   relink --dry-run: the plan of the repair, nothing changed"
+relink_dry_run rotate changed same
+
 step "   relink, from the link file copied to the web VM (no bundle, no generation)"
 relink_web rotate
 check "the api container of the web VM was recreated" test "$(api_started)" != "$OLD_START"
@@ -579,14 +643,18 @@ START_RELINKED="$(api_started)"
 set_host_args
 relink_on "${HOST_ARGS[@]}"
 expect "the second relink exits 0" 0 "$?"
-check "it says the endpoint is unchanged" grep -q unchanged <<<"$RELINK_OUT"
+check "it says the endpoint is unchanged" grep -q 'endpoint .*: unchanged' <<<"$RELINK_OUT"
+check "it updated nothing" grep -q 'relinked: 0 updated' <<<"$RELINK_OUT"
 expect "the api container was not recreated" "$START_RELINKED" "$(api_started)"
+printf '  note  the second relink said:\n%s\n' "$(tail -12 <<<"$RELINK_OUT" | awk '{ print "    | " $0 }')"
+printf '  note  api container: %s\n' "$(out W 'sudo docker inspect -f "restarts={{.RestartCount}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} started={{.State.StartedAt}}" easy-cs-ai-librechat-api-1')"
 rm -f "$LINKFILE"
 
 # ---- 7. replace: an engine VM replaced by another one, same name, same script ----
 
 step "7. replace: the engine VM is destroyed and installed again from the same script, the web VM is relinked"
 GEN_SUM="$(generation_sum)"
+GENERATION="$(current_generation)"
 OLD_KEY="$NEW_KEY"
 OLD_CERT="$CERT"
 E destroy >/dev/null 2>&1
@@ -612,10 +680,100 @@ for ep in "${ENDPOINTS[@]}"; do
     check "$label: LibreChat gets no reply" test "$(chat_through_librechat "$ep")" != reply
 done
 
+step "   relink --dry-run: the plan names a new key and a new certificate, nothing changed"
+relink_dry_run replace changed changed
+
 step "   relink, from the link file of the new engine VM copied to the web VM (no bundle, no generation)"
 relink_web replace
 after_relink replace
+
+# ---- 7b. the options of the maintenance commands that no step used: --dry-run and --replaces of add-endpoint, --as of relink ----
+
+step "7b. add-endpoint --dry-run, relink --as and add-endpoint --replaces: an endpoint renamed twice, one change each"
+FILES_7B="$(web_files)"
+START_7B="$(api_started)"
+add_endpoint_by_hand() { # <name> <extra options…>: the endpoint of the engine VM (the key and the certificate of $KEY and $CERT)
+    local name="$1"
+    shift
+    put_engine_files
+    out W "sudo easy-cs-ai component chat-interface librechat add-endpoint $name '$LINK_URL' --model '$MODEL' --api-key-file /tmp/engine.key --ca-file /tmp/engine.crt $*"
+}
+dry="$(add_endpoint_by_hand "$ENDPOINT_MANUAL" --dry-run)"
+expect "add-endpoint --dry-run, the same url, key and certificate: nothing would change" \
+    "true same same same false" "$(jq -r '[.dry_run, .url, .key, .certificate, .changed] | join(" ")' <<<"$dry" 2>/dev/null)"
+check "add-endpoint --dry-run printed no key" test "$(grep -cF -e "$KEY" <<<"$dry")" = 0
+GOOD_KEY="$KEY"
+KEY="not-the-key-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+dry="$(add_endpoint_by_hand "$ENDPOINT_MANUAL" --dry-run)"
+expect "add-endpoint --dry-run with another key: the key would change, the rest not" \
+    "true same changed same true" "$(jq -r '[.dry_run, .url, .key, .certificate, .changed] | join(" ")' <<<"$dry" 2>/dev/null)"
+KEY="$GOOD_KEY"
+W ssh 'rm -f /tmp/engine.key /tmp/engine.crt' >/dev/null 2>&1
+expect "the dry runs changed no file of the web VM" "$FILES_7B" "$(web_files)"
+expect "the dry runs did not recreate the api container" "$START_7B" "$(api_started)"
+
+RENAMED=engine-renamed
+fetch_linkfile
+derive_link_target
+set_host_args
+relink_on --endpoint "$ENDPOINT_MANUAL=$MODEL" --as "$RENAMED" "${HOST_ARGS[@]}"
+expect "relink --endpoint --as exits 0" 0 "$?"
+check "the api container was recreated (the change)" test "$(api_started)" != "$START_7B"
+check "LibreChat is ready on the web VM" wait_ready W
+case ",$(endpoints_of_librechat W)," in *",$RENAMED,"*) listed=yes ;; *) listed=no ;; esac
+expect "the new name is listed" yes "$listed"
+case ",$(endpoints_of_librechat W)," in *",$ENDPOINT_MANUAL,"*) listed=yes ;; *) listed=no ;; esac
+expect "the old name is gone" no "$listed"
+expect "the new endpoint has a key of its own: mode 600" 600 "$(out W "sudo stat -c %a /etc/easy-cs-ai/secrets/librechat-endpoint-$RENAMED.env")"
+expect "the key of the old endpoint was removed with it" 0 "$(out W "ls /etc/easy-cs-ai/secrets/librechat-endpoint-$ENDPOINT_MANUAL.env 2>/dev/null | wc -l")"
+expect "the engine answers the api container for the new name" "200 true" "$(chat_from_container "$RENAMED" '')"
+expect "the model answers through LibreChat for the new name" reply "$(chat_through_librechat "$RENAMED")"
+expect "the endpoint of the link script is untouched" link-script "$(created_by_of "$LINK_ENDPOINT")"
+W ssh 'rm -f /tmp/ecsai-relink.json' >/dev/null 2>&1
+
+START_7B="$(api_started)"
+add_endpoint_by_hand "$ENDPOINT_MANUAL" --replaces "$RENAMED" >/dev/null 2>&1
+expect "add-endpoint --replaces exits 0" 0 "$?"
+W ssh 'rm -f /tmp/engine.key /tmp/engine.crt' >/dev/null 2>&1
+check "the api container was recreated (the change)" test "$(api_started)" != "$START_7B"
+check "LibreChat is ready on the web VM" wait_ready W
+case ",$(endpoints_of_librechat W)," in *",$ENDPOINT_MANUAL,"*) listed=yes ;; *) listed=no ;; esac
+expect "the original name is back" yes "$listed"
+case ",$(endpoints_of_librechat W)," in *",$RENAMED,"*) listed=yes ;; *) listed=no ;; esac
+expect "the replaced endpoint is gone" no "$listed"
+expect "the key of the replaced endpoint was removed with it" 0 "$(out W "ls /etc/easy-cs-ai/secrets/librechat-endpoint-$RENAMED.env 2>/dev/null | wc -l")"
+expect "the engine answers the api container for the restored name" "200 true" "$(chat_from_container "$ENDPOINT_MANUAL" '')"
+expect "the model answers through LibreChat for the restored name" reply "$(chat_through_librechat "$ENDPOINT_MANUAL")"
 rm -f "$LINKFILE"
+
+# --- 7c. the engine VM: the warning of remove, a given key; the web VM: remove-endpoint ----------------------
+
+step "7c. remove-endpoint on the web VM, the warning of remove on the engine VM, rotate-key --api-key-file"
+W ssh "sudo easy-cs-ai component chat-interface librechat remove-endpoint '$ENDPOINT_MANUAL' >/dev/null 2>&1"
+expect "remove-endpoint exits 0" 0 "$?"
+case ",$(endpoints_of_librechat W)," in *",$ENDPOINT_MANUAL,"*) listed=yes ;; *) listed=no ;; esac
+expect "the endpoint added by hand is gone" no "$listed"
+case ",$(endpoints_of_librechat W)," in *",$LINK_ENDPOINT,"*) listed=yes ;; *) listed=no ;; esac
+expect "the endpoint of the link script stays" yes "$listed"
+check "LibreChat is ready on the web VM" wait_ready W
+
+warn="$(E ssh "sudo easy-cs-ai --dry-run remove '$MODEL'" 2>&1)"
+expect "remove --dry-run exits 0" 0 "$?"
+check "it warns that other VMs show the model" grep -q "is shown by other VMs" <<<"$warn"
+check "it names the endpoint of the web VM" grep -q "the endpoint $LINK_ENDPOINT of the VM web" <<<"$warn"
+expect "the model is still served by the engine VM" "[\"$MODEL\"]" "$(out E 'sudo easy-cs-ai component engine ollama list-models' | jq -c '[.[].name]')"
+
+PREV_KEY="$(out E 'sudo easy-cs-ai component proxy nginx show-key')"
+GIVEN_KEY="multivm-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+E ssh "printf '%s' '$GIVEN_KEY' | sudo easy-cs-ai component proxy nginx rotate-key --api-key-file - >/dev/null 2>&1"
+expect "rotate-key --api-key-file - exits 0" 0 "$?"
+expect "show-key prints the given key" "$GIVEN_KEY" "$(out E 'sudo easy-cs-ai component proxy nginx show-key')"
+expect "the previous key gets a 401" 401 "$(models_code "$PREV_KEY")"
+expect "the given key gets a 200" 200 "$(models_code "$GIVEN_KEY")"
+expect "the link file of the engine VM holds the given key" "$GIVEN_KEY" "$(out E 'sudo jq -r .api_key /var/lib/easy-cs-ai/link-engine.json')"
+E ssh "printf '%s' short | sudo easy-cs-ai component proxy nginx rotate-key --api-key-file - >/dev/null 2>&1"
+expect "an invalid key exits 2" 2 "$?"
+expect "and the key is unchanged" "$GIVEN_KEY" "$(out E 'sudo easy-cs-ai component proxy nginx show-key')"
 
 # --- 8. everything out --------------------------------------------------------------------------------
 

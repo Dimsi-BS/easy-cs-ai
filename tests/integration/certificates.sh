@@ -129,10 +129,10 @@ config() {
     local file="$WORK/certificates-$1.json"
     cat >"$file" <<EOF
 {
-  "schema_version": 1,
-  "components": [
-    { "type": "proxy", "name": "nginx", "options": $2 }
-  ]
+  "schema_version": 2,
+  "vms": [ { "name": "vm-1", "components": [
+    { "component": "proxy/nginx", "options": $2 }
+  ] } ]
 }
 EOF
     printf '%s\n' "$file"

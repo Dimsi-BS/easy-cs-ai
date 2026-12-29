@@ -17,31 +17,39 @@ librechat_conversation() {
     local port="$1" endpoint="$2" model="$3" email="$4" password="$5"
     shift 5
     {
-        printf 'port=%q endpoint=%q model=%q\n' "$port" "$endpoint" "$model"
+        printf 'port=%q endpoint=%q model=%q text=%q\n' "$port" "$endpoint" "$model" "${LIBRECHAT_MESSAGE:-Say hello in one short sentence.}"
         printf 'login=%q\n' "$(printf '%s' "$password" | jq -Rsc --arg e "$email" '{email: $e, password: .}')"
         cat <<'SH'
 api="http://127.0.0.1:$port/api"
-tok="$(printf '%s' "$login" | curl -s -X POST "$api/auth/login" -H 'Content-Type: application/json' --data-binary @- | jq -r '.token // empty' 2>/dev/null)"
+# the routes of /api/agents refuse a client that is not a browser (middleware uaParser: 'Illegal request')
+ua='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+# LibreChat answers 429 after 7 logins in 5 minutes (LOGIN_MAX), and every conversation of a scenario logs in: wait for the window
+tok=""
+for _ in 1 2 3 4 5 6 7 8; do
+    tok="$(printf '%s' "$login" | curl -s -X POST "$api/auth/login" -A "$ua" -H 'Content-Type: application/json' --data-binary @- | jq -r '.token // empty' 2>/dev/null)"
+    [[ -z "$tok" ]] || break
+    sleep 40
+done
 [[ -n "$tok" ]] || { echo 'the test account does not log in'; exit 0; }
-body="$(jq -nc --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg e "$endpoint" --arg m "$model" '{
-    text: "Say hello in one short sentence.", sender: "User", isCreatedByUser: true, messageId: $id,
+body="$(jq -nc --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg e "$endpoint" --arg m "$model" --arg t "$text" '{
+    text: $t, sender: "User", isCreatedByUser: true, messageId: $id,
     parentMessageId: "00000000-0000-0000-0000-000000000000", conversationId: null,
     endpoint: $e, endpointType: "custom", model: $m }')"
-started="$(curl -s -X POST "$api/agents/chat/$endpoint" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d "$body")"
+started="$(curl -s -X POST "$api/agents/chat/$endpoint" -A "$ua" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d "$body")"
 stream_id="$(jq -r '.streamId // empty' <<<"$started" 2>/dev/null)"
 convo="$(jq -r '.conversationId // empty' <<<"$started" 2>/dev/null)"
 if [[ -z "$stream_id" || -z "$convo" ]]; then
     echo "the chat route started no generation: $(tr -s '\n' ' ' <<<"$started" | head -c 200)"
     exit 0
 fi
-stream="$(curl -sN --max-time 300 "$api/agents/chat/stream/$stream_id" -H "Authorization: Bearer $tok")"
+stream="$(curl -sN --max-time 300 "$api/agents/chat/stream/$stream_id" -A "$ua" -H "Authorization: Bearer $tok")"
 case "$stream" in
 *'"final":true'*) how='final event' ;;
 *'event: error'*) how="error event: $(grep -m1 '^data:' <<<"$stream" | head -c 200)" ;;
 *'Stream not found'*) how='over before the stream was followed' ;;
 *) how='no final event within 300 s' ;;
 esac
-curl -s "$api/messages/$convo" -H "Authorization: Bearer $tok" | jq -r --arg how "$how" '
+curl -s "$api/messages/$convo" -A "$ua" -H "Authorization: Bearer $tok" | jq -r --arg how "$how" '
     def text_of: ([.content[]? | select(.type == "text") | .text | if type == "object" then .value else . end | strings] | join("")) + ((.text // "") | strings);
     if type != "array" then "the conversation cannot be read (\($how))"
     else [.[] | select(.isCreatedByUser == false)] as $r
@@ -51,6 +59,42 @@ curl -s "$api/messages/$convo" -H "Authorization: Bearer $tok" | jq -r --arg how
           elif any($r[]; (text_of | length) > 0) then "reply"
           else "an empty reply (\($how))" end
     end' 2>/dev/null || echo "the conversation cannot be read ($how)"
+SH
+    } | "$@"
+}
+
+# librechat_find_message <port> <email> <password> <marker> <command…>: `found` when a message of a conversation of the
+# test account holds <marker>, else what went wrong. The messages written before an update are read back after it
+# (the conversations are kept in the database of LibreChat): the scenario sends a message with LIBRECHAT_MESSAGE set to
+# a text that holds the marker (see librechat_conversation), then asks for it again after the update. The password
+# goes as in librechat_conversation.
+librechat_find_message() {
+    local port="$1" email="$2" password="$3" marker="$4"
+    shift 4
+    {
+        printf 'port=%q marker=%q\n' "$port" "$marker"
+        printf 'login=%q\n' "$(printf '%s' "$password" | jq -Rsc --arg e "$email" '{email: $e, password: .}')"
+        cat <<'SH'
+api="http://127.0.0.1:$port/api"
+ua='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+tok=""
+for _ in 1 2 3 4 5 6 7 8; do
+    tok="$(printf '%s' "$login" | curl -s -X POST "$api/auth/login" -A "$ua" -H 'Content-Type: application/json' --data-binary @- | jq -r '.token // empty' 2>/dev/null)"
+    [[ -n "$tok" ]] || { sleep 40; continue; }
+    break
+done
+[[ -n "$tok" ]] || { echo 'the test account does not log in'; exit 0; }
+convos="$(curl -s "$api/convos?limit=100" -A "$ua" -H "Authorization: Bearer $tok" | jq -r '(if type == "array" then . else (.conversations // []) end) | .[].conversationId' 2>/dev/null)"
+[[ -n "$convos" ]] || { echo 'the account has no conversation'; exit 0; }
+n=0
+for c in $convos; do
+    n=$((n + 1))
+    if curl -s "$api/messages/$c" -A "$ua" -H "Authorization: Bearer $tok" | jq -e --arg m "$marker" 'type == "array" and any(.[]; ((.text // "") | strings | contains($m)) or any(.content[]?; (.text | if type == "object" then .value else . end | strings | contains($m))))' >/dev/null 2>&1; then
+        echo found
+        exit 0
+    fi
+done
+echo "no message holds the marker in $n conversation(s)"
 SH
     } | "$@"
 }

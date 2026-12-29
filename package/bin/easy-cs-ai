@@ -6,14 +6,14 @@
 # vm_script/).
 set -euo pipefail
 
-readonly CLI_VERSION=0.1.0-rc3
+readonly CLI_VERSION=0.1.0-rc4
 # Short commit hash, stamped by package/build.sh; empty in a checkout, where git answers.
 readonly CLI_COMMIT=
 readonly CHANGING_ACTIONS=" install uninstall add-model remove-model add-upstream remove-upstream add-site remove-site add-endpoint remove-endpoint export-link "
 
 # --- Locating the tree ----------------------------------------------------------
 
-# version_line: the version, then the short commit hash when known: 0.1.0-rc3 (abc1234)
+# version_line: the version, then the short commit hash when known: 0.1.0-rc4 (abc1234)
 version_line() {
     local commit=$CLI_COMMIT
     if [[ -z "$commit" ]]; then

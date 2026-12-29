@@ -10,7 +10,7 @@ section: admin
 priority: optional
 maintainer: Dimsi <noreply@dimsi.fr>
 description: |
-  All-in-one zero-conf local AI: installs and wires an inference engine, a
+  All-in-one local AI: installs and wires an inference engine, a
   reverse proxy and a chat interface, from the command line or a configuration.
 homepage: https://github.com/Dimsi-BS/easy-cs-ai
 
