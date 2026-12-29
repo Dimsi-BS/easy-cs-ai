@@ -107,6 +107,6 @@ The vLLM instances are run in the `vllm-gpu.sh` scenario, not here (they need a 
 ## Open questions
 
 1. ~~`disable` of LibreChat without `--now`~~ **Settled:** implied stop with a `WARN` (see [above](#enable-and-disable-act-on-the-boot-only)).
-2. **A `restart`** (`service restart`, for a configuration edited by hand): not proposed, `install --keep-options` already restarts what changed ([update](spec-update.md)); say if it is wanted, it would follow the rules of `stop` then `start`.
+2. ~~A `restart`~~ **Settled (developer): not added for now.** `service stop` then `service start`, or `install --keep-options` ([update](spec-update.md)), do the job; a `restart` can be added later as a `stop` then a `start` with the rules above, without changing anything else.
 3. **`apply` of a stopped component** reports `started` and starts it ([above](#install-and-apply-bring-a-component-back)): confirm that a file is stronger than a `service disable`; the alternative is for `apply` to leave a disabled component alone, which makes "the machine matches the file" false.
 4. ~~`status` and the `enabled` column~~ **Settled:** `service status` is kept, `status` is left as it is ([above](#the-state-of-the-units-service-status-not-new-columns-of-status)).
