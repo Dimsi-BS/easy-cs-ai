@@ -13,6 +13,7 @@
 - **`main`** holds only what is delivered. Nothing is developed on it. Each delivery is a **tag** `v<version>` on `main`.
 - **`<version>`** (for example `0.2.0`, the name of the branch is the version without `v`) is the **integration branch** of the version in progress. Task branches start from `origin/<version>`, and their pull requests target `<version>` (one branch, one pull request, squash merge, as before).
 - **Delivery.** `<version>` is merged into `main` with a **merge commit** (not a squash: a squash would make `main` and `<version>` diverge, and the next version would start from an inconsistent history), then `main` is tagged. The next branch `<next version>` is created from `main` after the delivery.
+- **Before the delivery**, check that `main` is contained in `<version>`: `git merge-base --is-ancestor origin/main origin/<version>` must succeed. If a commit reached `main` between two deliveries (a pull request opened before this rule, an exception), merge `main` into `<version>` first with a merge commit, as for any other change of `<version>`; otherwise the delivery conflicts, or hides that commit.
 - **`hotfix/<version>`** is created from the tag of a delivered version (`hotfix/0.1.0-rc4`) only when that version must be corrected before the next delivery. It is short-lived, its pull requests target it, the fix is tagged from it, and it is **merged back into the current `<version>`** so that the fix is not lost. The name says what the branch is for: a fix of a delivered version, not the preparation of a release.
 
 ## Consequences
