@@ -73,7 +73,7 @@ build() { bash "$ROOT/package/build.sh" --output "$DIST" "$@"; }
     cd "$BATS_TEST_TMPDIR"
     printf '{"schema_version":2,"vms":[{"components":[{"component":"engine/ollama"}]}]}' >cfg.json
     run --separate-stderr bash "$BATS_TEST_TMPDIR/opt/bin/easy-cs-ai" script cfg.json \
-        --package-sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --output .
+        --package-sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --output-in .
     [ "$status" -eq 0 ]
     vm=$(ls easy-cs-ai-*/easy-cs-ai-1-install*.sh | head -1)
     grep -q "^PACKAGE_VERSION='$VERSION'" "$vm"

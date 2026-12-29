@@ -2,18 +2,18 @@
 
 [← Back to docs](README.md)
 
-**Status:** describes `main` on 2026-12-11. The [README](../README.md) has the short path of the latest release (`v0.1.0-rc3`); this page goes further. Two commands below, `config new` and `script`, are on `main` and **not in `v0.1.0-rc3`**, whose generator is `easy-cs-ai generate`: until the next release, install the package built from `main` to use them.
+**Status:** describes `v0.1.0-rc4`. The [README](../README.md) has the short path of the latest release; this page goes further.
 
 What works today (tested on a throw-away Ubuntu 24.04 VM, CPU only): installing an inference engine (Ollama), the HTTPS and API key reverse proxy (nginx, self-signed certificate), a chat interface (LibreChat) and a first model, then using them. vLLM (needs an NVIDIA GPU) is written but untested on one, and AnythingLLM is not integrated yet (see the [status](status.md)).
 
-You need an Ubuntu 24.04 machine (a VM is ideal; Debian 12 or 13 is targeted too, but not run yet, see [supported distributions](supported-distributions.md)), root access, internet access, and about 10 GB of disk and 6 GB of RAM for the default model.
+You need an Ubuntu 24.04 machine (a VM is ideal, see [supported distributions](supported-distributions.md)), root access, internet access, and about 10 GB of disk and 6 GB of RAM for the default model.
 
 ## 1. Install the CLI
 
 From the [releases](https://github.com/Dimsi-BS/easy-cs-ai/releases) (a version marked *Pre-release* is a test version; check the exact version there):
 
 ```bash
-VERSION=0.1.0-rc3
+VERSION=0.1.0-rc4
 curl -fsSLO "https://github.com/Dimsi-BS/easy-cs-ai/releases/download/v$VERSION/easy-cs-ai_${VERSION}_all.deb"
 curl -fsSLO "https://github.com/Dimsi-BS/easy-cs-ai/releases/download/v$VERSION/easy-cs-ai_${VERSION}_all.deb.sha256"
 sha256sum -c "easy-cs-ai_${VERSION}_all.deb.sha256"
@@ -26,7 +26,7 @@ The command is `easy-cs-ai`, and `ecsai` (**e**asy-**cs**-**ai**) is installed n
 
 ## 2. Install the default stack and a first model
 
-llmfit, nginx, Ollama, LibreChat, then `llama3.2:3b` (about 2 GB to download):
+llmfit, nginx, Ollama, LibreChat, then `qwen2.5:1.5b-instruct-q8_0` (about 1.6 GB to download):
 
 ```bash
 sudo easy-cs-ai install --defaults
@@ -36,11 +36,11 @@ easy-cs-ai status
 ## 3. Use it
 
 - Chat: open `https://<hostname>:8443` (the site is on port 8443 and the certificate is self-signed, so the browser warns once). **Registration is open: the first account becomes the administrator.** Close it afterwards by running the install of the chat interface again with registration off: `sudo easy-cs-ai install chat-interface librechat --keep-options --allow-registration false` (`install` can be run again at any time, and `--keep-options` keeps the other options you set).
-- API: the models are served under `https://<hostname>/ollama-llama3.2-3b/v1` with the key of the proxy, which is created at install:
+- API: the models are served under `https://<hostname>/ollama-qwen2.5-1.5b-instruct-q8-0/v1` with the key of the proxy, which is created at install:
 
 ```bash
 KEY="$(sudo easy-cs-ai component proxy nginx show-key)"
-curl -k -H "Authorization: Bearer $KEY" "https://$(hostname)/ollama-llama3.2-3b/v1/models"
+curl -k -H "Authorization: Bearer $KEY" "https://$(hostname)/ollama-qwen2.5-1.5b-instruct-q8-0/v1/models"
 ```
 
 - Another model: `sudo easy-cs-ai add <model>` (llmfit checks that it fits the machine, then the model is served and offered in the chat). `sudo easy-cs-ai remove <model>` takes it away.

@@ -312,6 +312,8 @@ _check_model() {
 ' "$model" >&2
     if ! out="$(bash "$script" check "$model" "${args[@]}" 2>/dev/null)"; then
         SESSION_FIT_WARN+=("$model: not known to llmfit, the fit is not checked")
+    elif [[ "$(jq -r '.fits' <<<"$out")" == null ]]; then
+        SESSION_FIT_WARN+=("$model: not known to llmfit, the fit is not checked")
     elif [[ "$(jq -r '.fits' <<<"$out")" != true ]]; then
         SESSION_FIT_WARN+=("$model: $(jq -r '.reason' <<<"$out")")
     fi

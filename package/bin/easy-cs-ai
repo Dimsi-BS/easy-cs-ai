@@ -6,14 +6,14 @@
 # vm_script/).
 set -euo pipefail
 
-readonly CLI_VERSION=0.1.0-rc3
+readonly CLI_VERSION=0.1.0-rc4
 # Short commit hash, stamped by package/build.sh; empty in a checkout, where git answers.
 readonly CLI_COMMIT=
 readonly CHANGING_ACTIONS=" install uninstall add-model remove-model add-upstream remove-upstream add-site remove-site add-endpoint remove-endpoint export-link "
 
 # --- Locating the tree ----------------------------------------------------------
 
-# version_line: the version, then the short commit hash when known: 0.1.0-rc3 (abc1234)
+# version_line: the version, then the short commit hash when known: 0.1.0-rc4 (abc1234)
 version_line() {
     local commit=$CLI_COMMIT
     if [[ -z "$commit" ]]; then
@@ -122,7 +122,7 @@ print_tree() {
     tree_row 1 "$V" "$T" 'edit <file>' 'change a configuration (session)'
     tree_row 1 "$V" "$T" 'validate <file|-> [--target] [--vm <n>]' 'check a file, show its plan'
     tree_row 1 "$V" "$L" 'schema' 'the format, as a JSON Schema'
-    tree_row 0 '' "$T" 'script <file> [--output <path>] [package options]' 'VM post-install scripts from a file'
+    tree_row 0 '' "$T" 'script <file> [--output-in <dir> | --output-as <dir>] [package options]' 'VM post-install scripts from a file'
     tree_row 0 '' "$T" 'run-phase <install|link> <bundle> [link-file...]' 'used by the generated scripts'
     tree_row 0 '' "$T" 'relink <link-file>... [--host <vm>=<host>]' 'repoint a web VM to an engine VM again'
     tree_row 0 '' "$T" 'component' 'the types and their components'

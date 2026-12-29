@@ -260,9 +260,12 @@ expected_sha256() {
     awk -v f="$2" '{ n = $2; sub(/^\*?(\.\/)?/, "", n); if (n == f) print $1 }' <<<"$sums"
 }
 
+# install_binary <was_active>: the binary of $VERSION. A running service is stopped only once the archive is downloaded
+# and verified (a download or a checksum that fails leaves the engine running, as it was), right before it is replaced.
 install_binary() {
-    local arch archive url expected tmp actual
+    local was_active="${1:-0}" arch archive url expected tmp actual
     if is_test_root; then
+        ((!was_active)) || systemd_disable_now "$UNIT"
         log_info "(test mode) would download and unpack Ollama $VERSION"
         return 0
     fi
@@ -279,6 +282,7 @@ install_binary() {
     curl -fL --retry 3 --retry-delay 5 -sS -o "$tmp" "$url" || die "$EXIT_NETWORK" "download failed: $url"
     actual="$(sha256sum "$tmp" | awk '{print $1}')"
     [[ "$actual" == "$expected" ]] || die "$EXIT_NETWORK" "checksum mismatch for $archive"
+    ((!was_active)) || systemd_disable_now "$UNIT"
     track_file /usr/local/bin/ollama
     track_file /usr/local/lib/ollama
     rm -rf "$(root_path /usr/local/lib/ollama)"
@@ -328,8 +332,7 @@ do_install() {
     pending_begin "$TYPE" "$NAME"
     if [[ "$(recorded_version)" != "$VERSION" ]] || { ! is_test_root && [[ ! -x /usr/local/bin/ollama ]]; }; then
         changed=1
-        ((was_active)) && systemd_disable_now "$UNIT"
-        install_binary
+        install_binary "$was_active"
     fi
     ensure_user
     OLLAMA_BIND="$BIND" OLLAMA_PORT="$PORT" render_template "$TEMPLATE_DIR/ollama.service" \
