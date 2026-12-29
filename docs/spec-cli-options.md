@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted, implemented and unit-tested (not run on a VM). It replaces the "Global options" rule of [spec: CLI](spec-cli.md#command-line). The open question on a repeated option is left as it is.
+**Status:** accepted, implemented and unit-tested (not run on a VM). It replaces the "Global options" rule of [spec: CLI](spec-cli.md#command-line).
 
 ## Why
 
@@ -70,6 +70,7 @@ Only what is listed is accepted, plus the general options above.
 - An option of an action is refused on another action: `install … --purge` and `status --port 1` are errors.
 - `uninstall … --purge` stays valid on a component that keeps no data (`llmfit`): it asks to delete all data, and there is none.
 - A missing value is a usage error, as today.
+- **An option is given once.** A repetition is refused, even with the same value, unless the option is made to be repeated: `--component` of `provisioning llmfit plan` (declared `repeatable` in `describe`), `--host` of `relink` and `run-phase link` (one per engine VM) and `--endpoint` of `relink` (one per endpoint).
 
 ## Tests
 
@@ -80,7 +81,3 @@ Only what is listed is accepted, plus the general options above.
 ## Help
 
 `--help` after a command (`easy-cs-ai install --help`) is refused like any other misplaced option, except `component <type> <name> --help`. A help per command would be a new feature.
-
-## Open questions
-
-1. **Repeated option** (`--vm a --vm b`): today the last one wins on some commands and is refused on others. Refuse it everywhere, except an option declared repeatable?

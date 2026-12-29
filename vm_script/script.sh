@@ -41,6 +41,7 @@ EOF
 
 parse_args() {
     local arg
+    check_repeated "" "$@"
     while [[ $# -gt 0 ]]; do
         arg="$1"
         shift

@@ -623,7 +623,10 @@ cmd_uninstall() {
 # describe.native.env. What runs is shown on stderr
 # (--verbose) or planned (--dry-run), see docs/spec-cli.md#native-tool-commands.
 cmd_exec() {
+    local given=()
     while [[ "${1:-}" == -* ]]; do
+        given+=("$1")
+        check_repeated "" "${given[@]}"
         case "$1" in
         --dry-run) DRY=1 ;;
         --verbose) export EASY_CS_AI_VERBOSE=1 ;;
@@ -826,6 +829,13 @@ main() {
     fi
     local command="$1" a rest=() words
     shift
+    # an option is given once; component is checked by the script, exec reads its own
+    case "$command" in
+    component | exec) ;;
+    relink) check_repeated "--host --endpoint" "$@" ;;
+    run-phase) check_repeated --host "$@" ;;
+    *) check_repeated "" "$@" ;;
+    esac
     # the general options of a command of the CLI; after component they are the script's,
     # and exec reads its own, before the type
     case "$command" in

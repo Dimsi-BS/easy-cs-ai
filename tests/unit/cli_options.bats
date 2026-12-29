@@ -61,6 +61,22 @@ refused() {
     refused "install needs a component" install --help
 }
 
+@test "an option given twice is refused, unless it is made to be repeated" {
+    refused "--vm is given more than once" apply stack.json --vm a --vm b
+    refused "--dry-run is given more than once" uninstall --all --dry-run --dry-run
+    refused "--engine is given more than once" remove m --engine=a --engine b
+    refused "--port is given more than once" install engine ollama --port 1 --port 2
+    refused "--purge is given more than once" uninstall --all --purge --purge
+    refused "--verbose is given more than once" exec --verbose --verbose engine ollama ps
+    refused "--upgrade is given more than once" script stack.json --upgrade --upgrade
+    run -2 bash "$REPO/install_scripts/engine/ollama.sh" install --version 1.0.0 --component-version 1.0.0
+    [[ "$output" == *"--version is given more than once"* ]]
+    run -2 bash "$REPO/install_scripts/engine/ollama.sh" status --json --json
+    # repeatable ones pass the check and fail later, on the files that do not exist
+    cli relink missing.json --host a=1.example --host b=2.example
+    [[ "$stderr" != *"more than once"* ]]
+}
+
 @test "install checks the whole line before it installs anything" {
     refused "--purge does not apply to install" install engine ollama --purge
     refused "unknown option: --nimporte" install engine ollama --nimporte

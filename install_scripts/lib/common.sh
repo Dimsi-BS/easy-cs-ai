@@ -420,6 +420,7 @@ reject_keep_options() {
 check_action_options() {
     local allowed=" $1 " action="" arg name shown
     shift
+    check_repeated --component "$@"
     for arg in "$@"; do
         case "$arg" in
         --[a-z]* | -[a-zA-Z]) ;;
@@ -445,6 +446,23 @@ check_action_options() {
             [[ "$name" != --keep-options ]] || die "$EXIT_USAGE" "--keep-options is an option of install"
             die "$EXIT_USAGE" "$shown does not apply to $action"
         fi
+    done
+}
+
+# check_repeated <repeatable> <args…>: an option is given once, unless it is
+# listed in <repeatable>. A second value never silently replaces the first.
+check_repeated() {
+    local repeatable=" $1 " seen=" " arg name
+    shift
+    for arg in "$@"; do
+        case "$arg" in
+        --[a-z]* | -[a-zA-Z]) ;;
+        *) continue ;;
+        esac
+        name="${arg%%=*}"
+        [[ "$repeatable" != *" $name "* ]] || continue
+        [[ "$seen" != *" $name "* ]] || die "$EXIT_USAGE" "${name/#--component-version/--version} is given more than once"
+        seen+="$name "
     done
 }
 
