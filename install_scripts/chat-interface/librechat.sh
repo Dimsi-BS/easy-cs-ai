@@ -236,6 +236,15 @@ client_host() {
 
 local_url() { printf 'http://%s:%s\n' "$(client_host "$BIND")" "$PORT"; }
 
+# site_urls [<site-url>]: the `urls` of the state, the address a user opens first (the HTTPS site, once
+# the proxy serves it), then the local one, which is handy to test.
+site_urls() {
+    {
+        [[ -z "${1:-}" ]] || url_entry "$1"
+        url_entry "$(local_url)"
+    } | jq -sc .
+}
+
 # --- Paths (logical, EASY_CS_AI_ROOT is applied by root_path) ---------------------
 
 config_dir_logical() { printf '%s\n' "${EASY_CS_AI_CONFIG_DIR:-/etc/easy-cs-ai}"; }
@@ -553,8 +562,9 @@ record_state() {
     json="$(jq -n --arg v "$VERSION" --arg sv "$SCRIPT_VERSION" --arg port "$PORT" --arg bind "$BIND" \
         --arg dbport "$DB_PORT" --arg reg "$ALLOW_REG" --arg unit "$UNIT" --arg cf "$(compose_file)" \
         --arg proxy "$PROXY" --argjson vols "$(printf '%s\n' "${VOLUME_ENTRIES[@]}" | jq -R . | jq -sc .)" --argjson files "$files" --argjson secrets "$secrets" \
+        --argjson urls "$(site_urls "$(state_read "$NAME" 2>/dev/null | jq -r '.url // empty')")" \
         --argjson default "$MAKE_DEFAULT" '{
-        name: "librechat", type: "chat-interface", version: $v, script_version: $sv,
+        name: "librechat", type: "chat-interface", version: $v, script_version: $sv, urls: $urls,
         params: { port: $port, bind: $bind, "db-port": $dbport, "allow-registration": $reg },
         service: { unit: $unit, compose_file: $cf }, requires: [$proxy],
         files: $files, data_dirs: $vols, secrets: $secrets
@@ -608,7 +618,7 @@ do_install() {
 
 # record_site <url>: the public URL of the web site, once nginx serves it.
 record_site() {
-    state_write "$NAME" "$(state_read "$NAME" | jq --arg u "$1" '{ name: .name, type: .type, url: $u }')"
+    state_write "$NAME" "$(state_read "$NAME" | jq --arg u "$1" --argjson urls "$(site_urls "$1")" '{ name: .name, type: .type, url: $u, urls: $urls }')"
 }
 
 # expose_site: nginx serves the interface over HTTPS. Done once the install has

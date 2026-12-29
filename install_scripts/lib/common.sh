@@ -580,6 +580,27 @@ _require_jq() {
 # _state_now: current time, ISO 8601 UTC.
 _state_now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
+# url_scope <url>: `local` for an address on the loopback of this machine, `public` for any other
+# (a name or an address another machine can reach): the `scope` of the `urls` of the state.
+url_scope() {
+    local host="${1#*://}"
+    host="${host%%/*}"
+    case "$host" in
+    \[*) host="${host%%]*}]" ;;
+    *) host="${host%%:*}" ;;
+    esac
+    case "$host" in
+    localhost | 127.* | "[::1]") printf 'local\n' ;;
+    *) printf 'public\n' ;;
+    esac
+}
+
+# url_entry <url> [<model>]: one item of the `urls` of the state, as a compact JSON object.
+url_entry() {
+    jq -nc --arg u "$1" --arg s "$(url_scope "$1")" --arg m "${2:-}" \
+        '{ url: $u, scope: $s } + (if $m == "" then {} else { model: $m } end)'
+}
+
 # _state_check_name <name>: component names are plain words, never a path.
 _state_check_name() {
     if [[ ! "${1:-}" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then

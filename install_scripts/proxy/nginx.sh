@@ -273,6 +273,13 @@ public_url() {
     printf 'https://%s%s/%s/v1\n' "$SERVER_NAME" "$port" "$1"
 }
 
+# api_url: the address of the proxy itself, the base under which each model is served.
+api_url() {
+    local port=""
+    [[ "$PORT" == 443 ]] || port=":$PORT"
+    printf 'https://%s%s\n' "$SERVER_NAME" "$port"
+}
+
 # site_url: the public URL of a web site, which has its own port.
 site_url() { printf 'https://%s:%s/\n' "$SERVER_NAME" "$SITE_PORT"; }
 
@@ -715,12 +722,12 @@ record_state() {
         --arg sn "$SERVER_NAME" --arg tls "$TLS" --arg unit "$UNIT" --arg cert "$(cert_path)" \
         --arg email "$(get_option "$NAME" tls-email)" \
         --arg apikey "$(secret_file)" --arg tlskey "$(tls_key_file)" --argjson files "$files" \
-        --argjson before "$secrets_before" --argjson default "$MAKE_DEFAULT" '{
+        --argjson before "$secrets_before" --argjson urls "[$(url_entry "$(api_url)")]" --argjson default "$MAKE_DEFAULT" '{
         name: "nginx", type: "proxy", version: $v, script_version: $sv,
         params: ({ port: $port, bind: $bind, "site-port": $sport, "server-name": $sn, tls: $tls }
           + (if $tls == "letsencrypt" and $email != "" then { "tls-email": $email } else {} end)),
         listen: { address: $bind, port: ($port | tonumber), site_port: ($sport | tonumber), tls: $tls, certificate: $cert },
-        service: { unit: $unit }, requires: [], files: $files, data_dirs: [],
+        urls: $urls, service: { unit: $unit }, requires: [], files: $files, data_dirs: [],
         secrets: ((($before - [$apikey, $tlskey]) + [$apikey] + (if $tls == "letsencrypt" then [] else [$tlskey] end)) | unique)
       } + (if $default == 1 then { default: true } else {} end)')"
     if ! state_read "$NAME" >/dev/null 2>&1; then

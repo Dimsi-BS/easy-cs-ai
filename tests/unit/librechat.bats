@@ -274,6 +274,13 @@ lc() { run --separate-stderr bash "$SCRIPT" "$@"; }
     grep -q '^ALLOW_REGISTRATION=true$' "$SECRETS/librechat.env"
 }
 
+@test "urls holds the HTTPS site first, then the local address, and keeps the site across an install again" {
+    lc install --port 4000 --bind 0.0.0.0
+    [ "$status" -eq 0 ]
+    [ "$(jq -c .urls "$STATE/components/librechat.json")" = '[{"url":"https://ai.test:8443/","scope":"public"},{"url":"http://127.0.0.1:4000","scope":"local"}]' ]
+    [ "$(jq -r .url "$STATE/components/librechat.json")" = "https://ai.test:8443/" ]
+}
+
 @test "--port, --db-port and --bind reach the files and the state" {
     lc install --port 4000 --db-port 28017 --bind 0.0.0.0
     [ "$status" -eq 0 ]

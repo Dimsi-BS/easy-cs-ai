@@ -314,10 +314,10 @@ record_state() {
         jq -sc '[.[] | (.data_dirs // [])[]] + ["/usr/share/ollama/.ollama"] | unique')"
     json="$(jq -n --arg v "$VERSION" --arg sv "$SCRIPT_VERSION" --arg port "$PORT" --arg bind "$BIND" \
         --arg url "$(base_url)" --arg unit "$UNIT" --argjson files "$files" --argjson dirs "$dirs" \
-        --argjson default "$MAKE_DEFAULT" '{
+        --argjson urls "[$(url_entry "$(base_url)")]" --argjson default "$MAKE_DEFAULT" '{
         name: "ollama", type: "engine", version: $v, script_version: $sv,
         params: { port: $port, bind: $bind },
-        endpoint: { url: $url, openai_base_url: ($url + "/v1"), protected: false },
+        endpoint: { url: $url, openai_base_url: ($url + "/v1"), protected: false }, urls: $urls,
         service: { unit: $unit }, requires: [], files: $files, data_dirs: $dirs, secrets: []
       } + (if $default == 1 then { default: true } else {} end)')"
     if ! state_read "$NAME" >/dev/null 2>&1; then
