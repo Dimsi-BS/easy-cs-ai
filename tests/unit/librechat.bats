@@ -90,7 +90,7 @@ lc() { run --separate-stderr bash "$SCRIPT" "$@"; }
     lc --help
     [ "$status" -eq 0 ]
     [[ "$output" == *"Usage: librechat.sh"* ]]
-    lc install --version
+    lc --version
     [ "$status" -eq 0 ]
     [ "$output" = "0.1.0" ]
 }

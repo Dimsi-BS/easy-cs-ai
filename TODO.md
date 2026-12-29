@@ -42,7 +42,7 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 
 ## Command line
 
-- [ ] **Options refused when unknown, misplaced or useless; options after the command** ([spec](docs/spec-cli-options.md), proposed): today `uninstall … --dry-run` really removes the wiring (proxy upstreams, links in the state), since the CLI only sees `--dry-run` before the command, and some options are accepted and ignored.
+- [ ] **Run the refusals of options on a VM** ([spec](docs/spec-cli-options.md)): implemented and unit-tested; the integration scenarios have the new position of the options and were not run since. **A repeated option** (`--vm a --vm b`) is still accepted by some commands: open question of the spec.
 
 ## Components
 

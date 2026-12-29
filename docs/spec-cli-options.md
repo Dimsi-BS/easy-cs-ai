@@ -2,15 +2,15 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed, not implemented. It replaces the "Global options" rule of [spec: CLI](spec-cli.md#command-line) once accepted.
+**Status:** accepted, implemented and unit-tested (not run on a VM). It replaces the "Global options" rule of [spec: CLI](spec-cli.md#command-line). The open question on a repeated option is left as it is.
 
 ## Why
 
 This spec is about the handling of options in general. One case, given here as an example, triggered the wider question.
 
-**The example:** `sudo easy-cs-ai uninstall --all --dry-run` changes the machine. The option reaches the component scripts, which only print their plan, but the CLI does not see it and goes on removing the upstreams from the proxy (nginx is then reloaded, or enabled and started). Today `--dry-run` is only safe before the command (`easy-cs-ai --dry-run uninstall --all`).
+**The example:** before this spec, `sudo easy-cs-ai uninstall --all --dry-run` changed the machine. The option reached the component scripts, which only printed their plan, but the CLI did not see it and went on removing the upstreams from the proxy (nginx was then reloaded, or enabled and started). `--dry-run` was only safe before the command (`easy-cs-ai --dry-run uninstall --all`).
 
-**The wider problem:** nothing says where an option goes, and some options are accepted and ignored. The rule below covers all of them, not only `--dry-run` on `uninstall`.
+**The wider problem:** nothing said where an option goes, and some options were accepted and ignored. The rule below covers all of them, not only `--dry-run` on `uninstall`.
 
 ## General rule
 
@@ -77,7 +77,10 @@ Only what is listed is accepted, plus the general options above.
 - `uninstall --all --dry-run` on an installed stack changes nothing (state, proxy configuration, no reload).
 - The existing tests, the [guide](../install_scripts/guide.txt), the help tree, the generated scripts and the documentation move `--dry-run` and `--json` after the command.
 
+## Help
+
+`--help` after a command (`easy-cs-ai install --help`) is refused like any other misplaced option, except `component <type> <name> --help`. A help per command would be a new feature.
+
 ## Open questions
 
-1. **`--help` after a command** (`easy-cs-ai install --help`): proposed here as an error that points to `easy-cs-ai help`, except `component <type> <name> --help`. A help per command would be a new feature.
-2. **Repeated option** (`--vm a --vm b`): today the last one wins on some commands and is refused on others. Refuse it everywhere, except an option declared repeatable?
+1. **Repeated option** (`--vm a --vm b`): today the last one wins on some commands and is refused on others. Refuse it everywhere, except an option declared repeatable?

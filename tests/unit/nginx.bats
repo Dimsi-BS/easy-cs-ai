@@ -43,7 +43,7 @@ nginx() { run --separate-stderr bash "$SCRIPT" "$@"; }
     nginx --help
     [ "$status" -eq 0 ]
     [[ "$output" == *"Usage: nginx.sh"* ]]
-    nginx install --version
+    nginx --version
     [ "$status" -eq 0 ]
     [ "$output" = "0.1.0" ]
 }

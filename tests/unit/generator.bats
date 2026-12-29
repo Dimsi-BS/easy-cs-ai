@@ -480,7 +480,7 @@ embedded_config() { slice_of "$1"; }
     [ "$status" -eq 0 ]
     grep -q "^PACKAGE_VERSION='$(sed -n 's/^readonly CLI_VERSION=//p' "$CLI")'" "$(inst)"
     before="$(ls out)"
-    run --separate-stderr bash "$CLI" --dry-run script cfg.json --package-sha256 "$SHA" --output-in out
+    run --separate-stderr bash "$CLI" script cfg.json --package-sha256 "$SHA" --output-in out --dry-run
     [ "$(ls out)" = "$before" ]
 }
 
@@ -557,7 +557,7 @@ embedded_config() { slice_of "$1"; }
 @test "easy-cs-ai script forwards --json, before or after the command" {
     valid_config
     ln -s "${BATS_TEST_DIRNAME}/../../vm_script" "$BATS_TEST_TMPDIR/vm_script"
-    run --separate-stderr bash "$CLI" --json script cfg.json --dry-run "${PKG[@]}"
+    run --separate-stderr bash "$CLI" script cfg.json --dry-run "${PKG[@]}" --json
     [ "$status" -eq 0 ]
     [ "$(jq -r '.ok' <<<"$output")" = "true" ]
     run --separate-stderr bash "$CLI" script cfg.json --json --dry-run "${PKG[@]}"

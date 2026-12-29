@@ -134,7 +134,7 @@ expect() { # <description> <expected> <actual>
     fi
 }
 
-all_healthy() { out 'sudo easy-cs-ai --json status' | jq -e 'length == 4 and all(.[]; .healthy == true)' >/dev/null; }
+all_healthy() { out 'sudo easy-cs-ai status --json' | jq -e 'length == 4 and all(.[]; .healthy == true)' >/dev/null; }
 
 wait_ready() { # up to 5 minutes
     local _
@@ -332,7 +332,7 @@ expect "the account still logs in" 200 "$(login_code)"
 expect "the model answers through LibreChat, on its new port" reply "$(chat_through_librechat)"
 
 step "   without --keep-options, --dry-run names each option that would go back to its default"
-"$VM" ssh 'sudo easy-cs-ai --dry-run install chat-interface librechat --allow-registration false 2>&1' >"$WORK/reset.log"
+"$VM" ssh 'sudo easy-cs-ai install chat-interface librechat --allow-registration false --dry-run 2>&1' >"$WORK/reset.log"
 expect "the dry run exits 0" 0 "$?"
 check "it names the port" grep -q "port was $LC_NEW_PORT and goes back to its default 3080" "$WORK/reset.log"
 check "it names the database port" grep -q "db-port was $LC_NEW_DB_PORT and goes back to its default 27017" "$WORK/reset.log"
@@ -387,7 +387,7 @@ ollama_started() { out 'systemctl show -p ActiveEnterTimestampMonotonic --value 
 
 step "5b. Ollama moves to another port and address: the service restarts, the install warns that the proxy and LibreChat do not follow"
 started="$(ollama_started)"
-dry="$(out "sudo easy-cs-ai --dry-run install engine ollama --port $OLLAMA_NEW_PORT --bind 0.0.0.0 2>&1")"
+dry="$(out "sudo easy-cs-ai install engine ollama --port $OLLAMA_NEW_PORT --bind 0.0.0.0 --dry-run 2>&1")"
 check "--dry-run warns that the model is wired to the old address" grep -q "is wired to the old one" <<<"$dry"
 expect "--dry-run changes nothing" "$started" "$(ollama_started)"
 res="$(out "sudo easy-cs-ai install engine ollama --port $OLLAMA_NEW_PORT --bind 0.0.0.0 2>&1; echo rc=\$?")"
@@ -444,11 +444,11 @@ expect "the account still logs in" 200 "$(login_code)"
 
 step "5d. status --json, a plan that changes nothing, --engine and --chat-interface, remove-endpoint, remove --all"
 expect "status --json lists the four components" 4 "$(out 'sudo easy-cs-ai status --json' | jq 'length')"
-"$VM" ssh "sudo easy-cs-ai --dry-run add '$MODEL' >/dev/null 2>&1"
+"$VM" ssh "sudo easy-cs-ai add '$MODEL' --dry-run >/dev/null 2>&1"
 expect "add --dry-run exits 0" 0 "$?"
 expect "add --dry-run changed nothing: the engine serves no model" '[]' "$(models)"
 expect "and the proxy fronts none" '[]' "$(out 'sudo easy-cs-ai component proxy nginx list-upstreams' | jq -c '[.[].name]')"
-"$VM" ssh "sudo easy-cs-ai --dry-run add llama3.1:405b --force >/dev/null 2>&1"
+"$VM" ssh "sudo easy-cs-ai add llama3.1:405b --force --dry-run >/dev/null 2>&1"
 expect "add --dry-run --force of a model that does not fit exits 0 (the plan; the refusal is a real add, in bats)" 0 "$?"
 expect "it changed nothing" '[]' "$(models)"
 "$VM" ssh "sudo easy-cs-ai add '$MODEL' --engine ollama --chat-interface librechat >/dev/null 2>&1"
@@ -540,7 +540,7 @@ expect "the default model answers through LibreChat (its chat route, the test ac
 expect "the same command again exits 0" 0 "$?"
 expect "and adds no model" 1 "$(out 'sudo easy-cs-ai component engine ollama list-models' | jq 'length')"
 check "still healthy" all_healthy
-"$VM" ssh 'sudo easy-cs-ai --dry-run uninstall --all >/dev/null 2>&1'
+"$VM" ssh 'sudo easy-cs-ai uninstall --all --dry-run >/dev/null 2>&1'
 expect "uninstall --all --dry-run exits 0" 0 "$?"
 check "and changed nothing: the four components are healthy" all_healthy
 "$VM" ssh 'sudo easy-cs-ai uninstall --all >/dev/null 2>&1'

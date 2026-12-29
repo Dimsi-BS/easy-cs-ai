@@ -96,7 +96,7 @@ out() {
 script_out() { "$1" ssh 2>/dev/null; }
 
 healthy() { # <E|W> <number of components>
-    out "$1" 'sudo easy-cs-ai --json status' | jq -e --argjson n "$2" 'length == $n and all(.[]; .healthy == true)' >/dev/null
+    out "$1" 'sudo easy-cs-ai status --json' | jq -e --argjson n "$2" 'length == $n and all(.[]; .healthy == true)' >/dev/null
 }
 
 # (LibreChat answers 429 after 7 logins in 5 minutes: wait for the window, a refusal for that reason says nothing of the account)
@@ -757,7 +757,7 @@ case ",$(endpoints_of_librechat W)," in *",$LINK_ENDPOINT,"*) listed=yes ;; *) l
 expect "the endpoint of the link script stays" yes "$listed"
 check "LibreChat is ready on the web VM" wait_ready W
 
-warn="$(E ssh "sudo easy-cs-ai --dry-run remove '$MODEL'" 2>&1)"
+warn="$(E ssh "sudo easy-cs-ai remove '$MODEL' --dry-run" 2>&1)"
 expect "remove --dry-run exits 0" 0 "$?"
 check "it warns that other VMs show the model" grep -q "is shown by other VMs" <<<"$warn"
 check "it names the endpoint of the web VM" grep -q "the endpoint $LINK_ENDPOINT of the VM web" <<<"$warn"

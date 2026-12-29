@@ -37,7 +37,7 @@ ollama() { run --separate-stderr bash "$SCRIPT" "$@"; }
     ollama --help
     [ "$status" -eq 0 ]
     [[ "$output" == *"Usage: ollama.sh"* ]]
-    ollama install --version
+    ollama --version
     [ "$status" -eq 0 ]
     [ "$output" = "0.1.0" ]
 }

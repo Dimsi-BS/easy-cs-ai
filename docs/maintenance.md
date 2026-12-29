@@ -62,7 +62,7 @@ easy-cs-ai install engine ollama --port 11500 --bind 0.0.0.0
 easy-cs-ai install proxy nginx --server-name ai.example.org --keep-options
 ```
 
-`--dry-run` of the script prints the same warnings as the run, so you see what would go back to its default before running it: `easy-cs-ai component proxy nginx install --dry-run --server-name ai.example.org` (`easy-cs-ai --dry-run install` shows them too, for a component that is installed: it asks the script for its warnings and nothing else). With `--json` each one is an `option_reset` entry of the `warnings` of the result document. `--keep-options` is an option of `install` only: `apply` (whose file is the declaration) and the other actions refuse it.
+`--dry-run` of the script prints the same warnings as the run, so you see what would go back to its default before running it: `easy-cs-ai component proxy nginx install --dry-run --server-name ai.example.org` (`easy-cs-ai install … --dry-run` shows them too, for a component that is installed: it asks the script for its warnings and nothing else). With `--json` each one is an `option_reset` entry of the `warnings` of the result document. `--keep-options` is an option of `install` only: `apply` (whose file is the declaration) and the other actions refuse it.
 
 - **State left:** the configuration and the unit are rendered again, the service restarts when something changed, and the state records the new options. The models, the endpoints and the secrets are kept; a run with nothing changed changes nothing. The options of each component are the ones of `easy-cs-ai component <type> <name> --help`.
 - A new `--server-name` makes the proxy issue a certificate again: the VMs that link to it must link again (see below).

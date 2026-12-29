@@ -47,7 +47,7 @@ fake_program() { # <name> <exit code> [<output>]
     vllm --help
     [ "$status" -eq 0 ]
     [[ "$output" == *"Usage: vllm.sh"* ]]
-    vllm install --version
+    vllm --version
     [ "$status" -eq 0 ]
     [ "$output" = "0.1.0" ]
 }
