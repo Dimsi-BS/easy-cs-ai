@@ -7,15 +7,18 @@
 # Two VMs of vm.sh on one network (`ecsai-engine` and `ecsai-web`), created if absent: the engine VM
 # holds llmfit, nginx, Ollama and a model, the web VM nginx and LibreChat (the topology of rc4). The
 # scripts are generated once from one configuration that names its two VMs and links the web VM to
-# the engine VM: the install script of each VM runs (phase 1, the engine VM first, which writes its
-# link file), the link file is copied to the web VM and its link script runs (phase 2). A second
+# the engine VM, and `easy-cs-ai deliver` runs them by SSH from a hosts document that gives the address
+# of each VM (docs/spec-deliver.md): the install script of each VM (phase 1, the engine VM writes its
+# link file), then the link file carried to the web VM and its link script (phase 2). The later steps
+# (update, replace) run the scripts with vm.sh. A second
 # endpoint to the same model is then added on the web VM by hand, with the commands of the component,
 # which stay tested (`add-endpoint`, then `relink --endpoint`).
 # Each endpoint is checked down to a conversation through the chat route of LibreChat, with a test account
 # (chat_through_librechat, the helper of lib/librechat-chat.sh shared with lifecycle.sh), after
 # the link, the update, the second run, `rotate` and `replace`.
 # Then `rotate` (the key rotated, relink) and `replace` (the engine VM replaced, relink) with no new generation.
-# Run on two VMs on 2026-12-11, every step included.
+# Run on two VMs on 2026-12-11, every step included, before steps 1 and 3 went through `deliver`:
+# those are written, not run on a VM.
 # Leaves both machines empty (`uninstall --all --purge`), unless --keep or a failure. Exit 0 when every
 # check passes.
 set -uo pipefail
@@ -137,7 +140,32 @@ ports $(ss -ltn | awk "NR>1 {print \$4}" | grep -cE ":(443|8443|3080|27017|11434
 
 EMPTY="state 0 0;files 0;units 0;nginx 0 0;docker 0 0 0;ollama 0 none;llmfit 0;ports 0;"
 
+# the HTTP server of the package, while phase 1 runs
+SERVE_PID=""
+stop_serving() {
+    [[ -z "$SERVE_PID" ]] || kill "$SERVE_PID" 2>/dev/null || true
+    SERVE_PID=""
+}
+
+# deliver_phase <1|2>: `easy-cs-ai deliver` of this working tree, run here as an administrator runs it, with the
+# scripts of the last generation. Its --json document is in $DELIVER_OUT, what it shows (the plan, the output of
+# the VMs, prefixed [<vm>]) in $DELIVER_LOG; its exit code is returned. The known_hosts is one of this run: the
+# VMs of vm.sh are made again under addresses already seen.
+DELIVER_LOG="$WORK/deliver.log"
+deliver_phase() {
+    local rc
+    DELIVER_OUT="$(EASY_CS_AI_KNOWN_HOSTS="$WORK/known_hosts" EASY_CS_AI_HOME="$HERE/../../install_scripts" \
+        bash "$HERE/../../package/bin/easy-cs-ai" deliver "$CONFIG" --hosts "$HOSTS" \
+        --generation "$WORK/last-generation" --phase "$1" --yes --json 2>"$DELIVER_LOG")"
+    rc=$?
+    ((rc == 0)) || tail -30 "$DELIVER_LOG" | sed 's/^/    | /'
+    return $rc
+}
+# delivered <vm> <phase>: the state deliver gives for that phase of that VM
+delivered() { jq -r --arg v "$1" --arg p "$2" '.vms[$v].phases[$p].state' <<<"$DELIVER_OUT"; }
+
 cleanup() {
+    stop_serving
     if ((!KEEP)); then
         printf '\n== clean-up ==\n'
         E ssh 'sudo easy-cs-ai uninstall --all --purge >/dev/null 2>&1; true' || true
@@ -253,11 +281,29 @@ expect "the address of the engine VM is announced as unknown (self-signed, no se
 
 # --- 1. each script on its VM, the engine VM first --------------------------------------------------
 
-step "the install script (phase 1) of each VM: the engine VM, then the web VM, one generation"
-E run "$CONFIG" --vm engine
-expect "the engine script exits 0" 0 "$?"
-W run "$CONFIG" --vm web --reuse
-expect "the web script exits 0" 0 "$?"
+step "the install script (phase 1) of each VM, by deliver: one generation, a hosts document"
+E run "$CONFIG" --vm engine --generate-only
+expect "one generation is made, nothing run on the VMs" 0 "$?"
+# as `vm.sh run` does: the installed package is removed, so that it is the code of this working tree that runs
+for side in E W; do
+    "$side" ssh 'sudo rm -rf /opt/easy-cs-ai /usr/local/bin/easy-cs-ai; sudo dpkg -r easy-cs-ai >/dev/null 2>&1; true'
+done
+HOSTS="$WORK/hosts.json"
+jq -n --arg key "$WORK/key" --arg e "$(E address)" --arg w "$(W address)" \
+    '{schema_version: 1, ssh: {user: "tester", identity_file: $key}, vms: {engine: {address: $e}, web: {address: $w}}}' >"$HOSTS"
+rm -f "$WORK/known_hosts"
+ECSAI_VM_NAME="$ENGINE_VM" "$VM" serve &
+SERVE_PID=$!
+PACKAGE_URL="$(sed -n "s/^PACKAGE_URL='\(.*\)'\$/\1/p" "$WORK/last-generation/easy-cs-ai-1-install-engine.sh" | head -1)"
+check "the package is served at the URL of the scripts" curl -fsS --noproxy '*' --retry 10 --retry-delay 1 --retry-all-errors -o /dev/null -I "$PACKAGE_URL"
+deliver_phase 1
+expect "deliver --phase 1 exits 0" 0 "$?"
+stop_serving
+expect "deliver reports phase 1 done on both VMs" "done done" "$(delivered engine 1) $(delivered web 1)"
+for side in E W; do
+    expect "$side: the run folder of phase 1 is removed" 0 "$(out "$side" 'sudo ls -d /tmp/easy-cs-ai-deliver/phase1 2>/dev/null | wc -l')"
+    expect "$side: the transient unit of phase 1 is gone" inactive "$(out "$side" 'systemctl is-active easy-cs-ai-phase1')"
+done
 check "the engine VM: llmfit, nginx and Ollama are healthy" healthy E 3
 check "the web VM: nginx and LibreChat are healthy" healthy W 2
 expect "the model is on the engine VM" "$MODEL" "$(out E 'sudo easy-cs-ai component engine ollama list-models' | jq -r '.[0].name')"
@@ -284,29 +330,23 @@ expect "it names the generation of the scripts" "$GENERATION" "$(jq -r '.generat
 expect "it holds one model, the one that is linked" 1 "$(jq '.models | length' "$LINKFILE")"
 expect "it holds the link that leaves the VM, to the web VM" '["web"]' "$(jq -c '[.links[].to.vm]' "$LINKFILE")"
 # derive_link_target: from $LINKFILE (the link file of the engine VM as it is now): the key, the certificate and the URL
-# the web VM reaches it at. The name of the engine VM may be unknown to the DNS of the network (it is on this one): an
-# address of the engine VM that the certificate covers goes in place of the host, and is given to the link script (and
-# to relink) with --host. The lookup is made on the web VM, the one that connects.
+# the web VM reaches it at. The host is the address of the engine VM: it is what deliver gives to the link script with
+# --host (the address of the hosts document), and what the steps below give to vm.sh link and to relink.
 derive_link_target() {
     KEY="$(jq -r '.api_key' "$LINKFILE")"
     CERT="$(jq -r '.proxy.certificate' "$LINKFILE")"
     NAMES="$(jq -c '.proxy.certificate_names' "$LINKFILE")"
     URL="$(jq -r '.models[0].url' "$LINKFILE")"
     HOST="$(sed -E 's#^https://([^/:]+).*#\1#' <<<"$URL")"
-    LINK_URL="$URL"
-    LINK_HOST=""
-    if [[ "$(out W "getent hosts $HOST | wc -l")" == 0 ]]; then
-        ADDR="$(jq -r 'map(select(test("^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$") and . != "127.0.0.1"))[0]' <<<"$NAMES")"
-        LINK_URL="${URL/\/\/$HOST/\/\/$ADDR}"
-        LINK_HOST="$ADDR"
-        printf '  note  %s is not known to the DNS of the network: the address %s, which the certificate covers, is used instead\n' "$HOST" "$ADDR"
-    fi
+    LINK_HOST="$(E address)"
+    LINK_URL="${URL/\/\/$HOST/\/\/$LINK_HOST}"
 }
 derive_link_target
 check "the URL is a public one, not the loopback of the engine" test "$HOST" != 127.0.0.1 -a "$HOST" != localhost
 # shellcheck disable=SC2016 # a jq program
 check "the host of the URL is one of the names the certificate covers" jq -e --arg h "$HOST" 'index($h) != null' <<<"$NAMES"
-check "the certificate covers an address of the engine VM too" jq -e 'any(.[]; test("^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$") and . != "127.0.0.1")' <<<"$NAMES"
+# shellcheck disable=SC2016 # a jq program
+check "the certificate covers the address of the engine VM, the one of the hosts document" jq -e --arg a "$LINK_HOST" 'index($a) != null' <<<"$NAMES"
 
 step "the web VM reaches the engine VM on its HTTPS port"
 put_engine_files
@@ -317,17 +357,17 @@ W ssh 'rm -f /tmp/engine.key /tmp/engine.crt' >/dev/null 2>&1
 
 # --- 3. the link: the link script, then a second endpoint by hand ------------------------------------
 
-step "link the model on the web VM: the link script, with the link file"
-# a host that does not resolve here is the address the certificate covers: given to the script
-host_args=()
-[[ -z "$LINK_HOST" ]] || host_args=(--host "engine=$LINK_HOST")
-linkout="$(W link "$CONFIG" --vm web "${host_args[@]}" "$LINKFILE" 2>&1)"
+step "link the model on the web VM: deliver carries the link file and runs the link script"
+deliver_phase 2
 rc=$?
-# what the script says (it never prints the key) is shown when it fails
-((rc == 0)) || printf '%s\n' "$linkout" | tail -30 | sed 's/^/    | /'
-printf '  note  the link script said:\n%s\n' "$(tail -8 <<<"$linkout" | sed 's/^/    | /')"
+# what the script says (it never prints the key)
+printf '  note  the link script said:\n%s\n' "$(grep '^\[web\]' "$DELIVER_LOG" | tail -8 | sed 's/^/    | /')"
 printf '  note  api container of the web VM: %s\n' "$(out W 'sudo docker inspect -f "started={{.State.StartedAt}}" easy-cs-ai-librechat-api-1')"
-expect "the link script exits 0" 0 "$rc"
+expect "deliver --phase 2 exits 0" 0 "$rc"
+expect "deliver reports phase 2 done on the web VM" 'done' "$(delivered web 2)"
+check "deliver logged no key" test "$(grep -rlF -e "$KEY" "$DELIVER_LOG" "$WORK/last-generation/logs" 2>/dev/null | wc -l)" = 0
+check "deliver put no key in its --json" test "${DELIVER_OUT//"$KEY"/}" = "$DELIVER_OUT"
+expect "the link file is left in no folder of the web VM" 0 "$(out W 'sudo find /tmp/easy-cs-ai-deliver -name "link-*" 2>/dev/null | wc -l')"
 check "LibreChat is ready again" wait_ready W
 expect "link script: the endpoint is marked as created by the link script" link-script "$(created_by_of "$LINK_ENDPOINT")"
 # shellcheck disable=SC2016 # a jq program
@@ -336,6 +376,12 @@ check "link script: its URL is the HTTPS URL of the model on the engine VM" jq -
 endpoint_checks "$LINK_ENDPOINT"
 res_without_bundle="$(chat_from_container "$LINK_ENDPOINT" '-e NODE_EXTRA_CA_CERTS=')"
 check "without the bundle the certificate is refused: the verification is on" test "${res_without_bundle%% *}" = error
+
+step "   deliver phase 2 a second time changes nothing"
+START_LINKED="$(out W 'sudo docker inspect -f "{{.State.StartedAt}}" easy-cs-ai-librechat-api-1')"
+deliver_phase 2
+expect "the second deliver --phase 2 exits 0" 0 "$?"
+expect "the api container was not recreated" "$START_LINKED" "$(out W 'sudo docker inspect -f "{{.State.StartedAt}}" easy-cs-ai-librechat-api-1')"
 
 step "a second endpoint to the same model on the web VM: by hand, with the commands of the component"
 LINK_EP_BEFORE="$(out W 'sudo easy-cs-ai component chat-interface librechat list-endpoints' | jq -c --arg e "$LINK_ENDPOINT" '.[] | select(.name == $e)')"
