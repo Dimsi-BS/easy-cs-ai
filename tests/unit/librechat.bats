@@ -396,7 +396,8 @@ lc() { run --separate-stderr bash "$SCRIPT" "$@"; }
     grep -q '      baseURL: "http://127.0.0.1:11434/v1"' "$f"
     grep -q '        default: \["llama3.2:3b"\]' "$f"
     grep -q '        fetch: false' "$f"
-    grep -q '      titleConvo: false' "$f"
+    grep -q '      titleConvo: true' "$f"
+    grep -q '      titleModel: "current_model"' "$f"
     run jq -c '.endpoints' "$STATE/components/librechat.json"
     [ "$output" = '[{"name":"ollama-llama3.2-3b","url":"http://127.0.0.1:11434/v1","model":"llama3.2:3b"}]' ]
 }
