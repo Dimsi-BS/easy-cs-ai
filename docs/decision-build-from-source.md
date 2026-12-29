@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed
+**Status:** accepted (approved by the developer), **implemented**: `package/install-from-source.sh` and `package/get-nfpm.sh`, covered by [tests/unit/install_from_source.bats](../tests/unit/install_from_source.bats). Run on Ubuntu 24.04 (a container, as root), not yet on a machine with `sudo`: see [TODO](../TODO.md#implemented-not-verified-in-the-real-environment).
 
 ## Question
 
