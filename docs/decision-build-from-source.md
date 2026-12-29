@@ -28,7 +28,7 @@ The nfpm release ships `nfpm_<v>_Linux_x86_64.tar.gz` and `nfpm_<v>_Linux_arm64.
 - order of lookup unchanged: `$ECSAI_NFPM`, `nfpm` in the `PATH`, the cache, then the download checked against `checksums.txt` of the same release (`sha256sum -c`; the sigstore signature is not verified, as today);
 - called by the three users: `install-from-source.sh`, `tests/packaging/packages.sh` (replacing its own `find_nfpm`), and `release.yml`.
 
-**Consequence for the release workflow** (the one visible change): `setup-go` and `go install …@v2.47.0` become `package/get-nfpm.sh`. The release then uses the released binary instead of compiling it, which is simpler and faster; it also removes the "`go install` of `nfpm`, not run" item of [TODO](../TODO.md#implemented-not-verified-in-the-real-environment). If the developer prefers that the release keeps compiling nfpm, the shared part falls back to the version line alone and the script keeps its own download: say so at the approval.
+**Consequence for the release workflow**: `setup-go` and `go install …@v2.47.0` become `package/get-nfpm.sh`. The released binary is used **in every case** (release, packaging tests, build from the sources): one tool, one version, checked against the `checksums.txt` of its release, instead of a release that compiles nfpm while the tests use the binary. It is also simpler and faster, and it removes the "`go install` of `nfpm`, not run" item of [TODO](../TODO.md#implemented-not-verified-in-the-real-environment). Compiling nfpm ourselves would add no guarantee: `go install` depends on the same GitHub repository and checks nothing more.
 
 ### 3. Where things go, and root
 
