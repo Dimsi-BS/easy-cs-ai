@@ -6,7 +6,7 @@
 # vm_script/).
 set -euo pipefail
 
-readonly CLI_VERSION=0.2.0
+readonly CLI_VERSION=0.3.0
 # Short commit hash, stamped by package/build.sh; empty in a checkout, where git answers.
 readonly CLI_COMMIT=
 readonly READING_ACTIONS="status describe list-models list-upstreams list-endpoints show-key show-certificate suggest check size plan"
