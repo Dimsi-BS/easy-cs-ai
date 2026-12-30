@@ -666,7 +666,8 @@ deliver_remote_run() {
     for file in "${files[@]}"; do cmd+=" $d/${file##*/}"; done
     [[ ${#files[@]} -gt 0 ]] || cmd=true
     # the folder becomes root's, the log is created 0600, then the unit starts (it returns at once)
-    out="$(deliver_ssh "$vm" "$cmd && printf '%s\n' $sha >$d/sha && $(deliver_sudo)bash -c 'chown -R root:root $d && umask 077 && : >$d/run.log && systemd-run --quiet --unit=$u --remain-after-exit -p StandardInput=null -p StandardOutput=append:$d/run.log -p StandardError=inherit -p WorkingDirectory=$d -- bash $d/run.sh'" 2>&1)" || {
+    # User=root: without it a unit has no HOME, and `ollama pull` panics (seen on a VM)
+    out="$(deliver_ssh "$vm" "$cmd && printf '%s\n' $sha >$d/sha && $(deliver_sudo)bash -c 'chown -R root:root $d && umask 077 && : >$d/run.log && systemd-run --quiet --unit=$u --remain-after-exit -p User=root -p StandardInput=null -p StandardOutput=append:$d/run.log -p StandardError=inherit -p WorkingDirectory=$d -- bash $d/run.sh'" 2>&1)" || {
         deliver_remote_clean "$vm" "$phase" >/dev/null 2>&1 || true
         DELIVER_REASON="cannot start the unit $u on $vm${out:+: ${out##*$'\n'}}"
         return 5
