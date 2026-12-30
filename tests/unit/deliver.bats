@@ -398,7 +398,7 @@ state() { jq -r --arg v "$1" --arg p "$2" '.vms[$v].phases[$p].state' <<<"$outpu
     grep -q 'install of engine: uid=.* dir=700 file=easy-cs-ai-1-install-engine.sh' "$GEN/logs/1-engine.log"
     # a user other than root: the unit is started with sudo, in the fixed folder of the phase
     grep -q "^sudo bash -c chown -R root:root .*/tmp/easy-cs-ai-deliver/phase1 .*systemd-run --quiet --unit=easy-cs-ai-phase1 --remain-after-exit" "$CALLS"
-    grep -q "^systemd-run --quiet --unit=easy-cs-ai-phase1 --remain-after-exit -p StandardInput=null -p StandardOutput=append:.*/phase1/run.log -p StandardError=inherit -p WorkingDirectory=.*/phase1 -- bash .*/phase1/run.sh$" "$CALLS"
+    grep -q "^systemd-run --quiet --unit=easy-cs-ai-phase1 --remain-after-exit -p User=root -p StandardInput=null -p StandardOutput=append:.*/phase1/run.log -p StandardError=inherit -p WorkingDirectory=.*/phase1 -- bash .*/phase1/run.sh$" "$CALLS"
     # the folder and the copy are gone
     [ -z "$(ls -A "$FAKE/fs/10.0.0.11/tmp/easy-cs-ai-deliver")" ]
 }

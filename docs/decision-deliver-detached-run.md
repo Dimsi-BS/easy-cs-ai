@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted (developer, 2026-12-18: option C and the five other answers, [below](#questions-for-the-developer)), **implemented 2026-12-18** (`vm_script/lib/deliver.sh`, unit-tested with a fake `ssh`/`systemd-run`/`systemctl`, **never run on a VM**: [as implemented](spec-deliver.md#the-detached-run-as-implemented), with what the decision left open). It was specified before the first real run, because the choice changes what has to be checked in it; the points below are still to verify on a real VM.
+**Status:** accepted (developer, 2026-12-18: option C and the five other answers, [below](#questions-for-the-developer)), **implemented 2026-12-18** (`vm_script/lib/deliver.sh`, unit-tested with a fake `ssh`/`systemd-run`/`systemctl`, its success path [run on VMs](spec-deliver.md#first-run-on-vms-2026-12-30) on 2026-12-30, which added `-p User=root` ([point 4](#to-verify-on-a-real-vm)): [as implemented](spec-deliver.md#the-detached-run-as-implemented), with what the decision left open). It was specified before the first real run, because the choice changes what has to be checked in it; the points below are still to verify on a real VM.
 
 ## Problem
 
