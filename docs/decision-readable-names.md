@@ -37,7 +37,7 @@ A VM installed with `v0.1.0-rc4` or older must not silently get a second, empty 
 ## Tests
 
 - bats: the renamed suite; `libre-chat.sh install` with an old state is exit 4 and changes nothing; the old name is exit 2.
-- On VMs (2026-12-30): `lifecycle.sh` and `multi-vm.sh` on a fresh install. Their update steps start from a package of the same tree, so `rename.sh` installs `v0.1.0-rc4` and upgrades it: `libre-chat install` exits 4 and leaves the old installation as it was, without a second LibreChat. The generated script upgrades the package and runs the components before it (proxy, engine) before it stops there. `install --defaults` exits 0 and leaves the chat interface alone, since one is installed.
+- On VMs (2026-12-30): `lifecycle.sh` and `multi-vm.sh` on a fresh install. Their update steps start from a package of the same tree, so `rename.sh` installs `v0.1.0-rc4` and upgrades it: `libre-chat install` exits 4 and leaves the old installation as it was, without a second LibreChat. The generated script upgrades the package and runs the components before it (proxy, engine) before it stops there. `install --defaults` exits 0 and leaves the chat interface alone, since one is installed. After the way out, the volumes `easy-cs-ai-librechat_*` and the secrets `librechat*.env` that the old `uninstall` kept (no `--purge`) stay, and `uninstall --all --purge` of the new package does not remove them.
 
 ## Other names
 

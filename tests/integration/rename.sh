@@ -51,8 +51,13 @@ old_stack() {
 new_traces() {
     out 'echo "$(sudo ls /var/lib/easy-cs-ai/components /var/lib/easy-cs-ai/pending 2>/dev/null | grep -c libre-chat) $(sudo docker ps -a --format "{{.Names}}" | grep -c libre-chat) $(sudo docker volume ls -q | grep -c libre-chat) $(sudo ls /etc/easy-cs-ai/secrets | grep -c libre-chat)"'
 }
+# the new package does not know librechat: `uninstall --all --purge` leaves its volumes and secrets, removed here
+# so that the next scenario on this VM finds it empty
 empty_vm() {
-    "$VM" ssh 'sudo easy-cs-ai uninstall --all --purge >/dev/null 2>&1; true' || true
+    "$VM" ssh 'sudo easy-cs-ai uninstall --all --purge >/dev/null 2>&1
+        sudo sh -c "rm -f /etc/easy-cs-ai/secrets/librechat*"
+        command -v docker >/dev/null && sudo docker volume ls -q | grep "^easy-cs-ai-librechat_" | xargs -r sudo docker volume rm >/dev/null
+        true' || true
 }
 cleanup() {
     rm -rf "$OLD"
