@@ -25,7 +25,7 @@ Unit-tested with fake components, and run for real by `tests/integration/multi-v
 
  [ ] **Open questions** to settle with the first real use: which address the URL uses after the install (the re-run that renews the certificate, an address that changes), the stale link file ([spec: several VMs](docs/spec-multi-vm.md#open-questions)). How the file travels and the size of the user-data are closed as out of scope of rc4.
 
-## Release candidate 4
+## Open since release candidate 4
 
 The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md) (proposed). The update of a package ([spec](docs/spec-update.md)) is implemented and was run on VMs on 2026-12-11 and 2026-12-18 (`lifecycle.sh` step 1b, `multi-vm.sh` step 4, with a component that really moves and a message read back after the update), like the conversation through LibreChat, the link and the maintenance commands; what is left is below.
 
