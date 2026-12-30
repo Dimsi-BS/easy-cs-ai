@@ -17,7 +17,9 @@
 # (chat_through_libre_chat, the helper of lib/libre-chat-chat.sh shared with lifecycle.sh), after
 # the link, the update, the second run, `rotate` and `replace`.
 # Then `rotate` (the key rotated, relink) and `replace` (the engine VM replaced, relink) with no new generation.
-# Run on two VMs on 2026-12-30, every step included: 238 passed, 0 failed.
+# Run on two VMs on 2026-12-30, every step included, in two forms: with vm.sh for the first install and
+# link (branch 0.2.0: 238 passed, 0 failed), and through `deliver` (branch kvm-cloudstack-integration).
+# This merge of the two has not run on a VM.
 # Leaves both machines empty (`uninstall --all --purge`), unless --keep or a failure. Exit 0 when every
 # check passes.
 set -uo pipefail
