@@ -206,7 +206,7 @@ make_cert() {
 
 @test "the certificate has the names it covers and its expiry" {
     make_cert
-    gen --now "$(date +%s)"
+    NOW="$(date +%s)" gen
     [ "$(q '.certificate.names | sort | join(",")')" = "10.0.0.5,web.example" ]
     [ "$(q '.certificate.expires_in_days >= 29 and .certificate.expires_in_days <= 30')" = "true" ]
     [[ "$(q .certificate.expires_at)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]

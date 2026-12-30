@@ -104,7 +104,7 @@ wait_health() {
     return 1
 }
 
-all_healthy() { out 'sudo easy-cs-ai --json status' | jq -e 'length == 4 and all(.[]; .healthy == true)' >/dev/null; }
+all_healthy() { out 'sudo easy-cs-ai status --json' | jq -e 'length == 4 and all(.[]; .healthy == true)' >/dev/null; }
 vllm_status() { out 'sudo easy-cs-ai component engine vllm status'; }
 gpu_apps() { out 'nvidia-smi --query-compute-apps=pid --format=csv,noheader | wc -l'; }
 

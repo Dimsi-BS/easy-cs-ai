@@ -29,6 +29,7 @@ EOF
 
 parse_args() {
     local arg
+    check_repeated "" "$@"
     case "${1:-}" in
     new | edit)
         MODE="$1"

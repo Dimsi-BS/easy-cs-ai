@@ -174,7 +174,7 @@ calls() { cat "$CALLS"; }
 }
 
 @test "add --dry-run prints the plan and changes nothing" {
-    cli --dry-run add m1
+    cli add m1 --dry-run
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"plan: add m1 to eng, expose through prox, link to chat"* ]]
     [ ! -s "$CALLS" ]
@@ -323,7 +323,7 @@ calls() { cat "$CALLS"; }
 @test "remove --dry-run changes nothing" {
     cli add m1
     : >"$CALLS"
-    cli --dry-run remove m1
+    cli remove m1 --dry-run
     [ "$status" -eq 0 ]
     [ ! -s "$CALLS" ]
 }
@@ -375,7 +375,7 @@ write_link_file() { # <file name> <model> <endpoint> <web vm>
     cli add m1
     write_link_file link.json m1 eng-m1 w
     : >"$CALLS"
-    cli --dry-run remove m1
+    cli remove m1 --dry-run
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"the endpoint eng-m1 of the VM w stops answering"* ]]
     [ ! -s "$CALLS" ]
@@ -393,12 +393,12 @@ write_link_file() { # <file name> <model> <endpoint> <web vm>
 
 @test "remove --json carries the warning of the endpoints of other VMs in warnings; none without a link file" {
     cli add m1
-    cli --json remove m1
+    cli remove m1 --json
     [ "$status" -eq 0 ]
     [ "$(jq -c '.warnings' <<<"$output")" = "[]" ]
     cli add m1
     write_link_file link-a.json m1 a-eng-m1 w
-    cli --json remove m1
+    cli remove m1 --json
     [ "$status" -eq 0 ]
     [ "$(jq -r '.ok' <<<"$output")" = true ]
     [ "$(jq -c '.warnings' <<<"$output")" = '[{"code":"model_linked_elsewhere","engine":"eng","model":"m1","endpoints":[{"endpoint":"a-eng-m1","vm":"w","component":"librechat"}]}]' ]
@@ -409,7 +409,7 @@ write_link_file() { # <file name> <model> <endpoint> <web vm>
 @test "remove --dry-run --json carries the warning too" {
     cli add m1
     write_link_file link-a.json m1 a-eng-m1 w
-    cli --dry-run --json remove m1
+    cli remove m1 --dry-run --json
     [ "$status" -eq 0 ]
     [ "$(jq -r '.dry_run' <<<"$output")" = true ]
     [ "$(jq -r '.warnings[0].code' <<<"$output")" = model_linked_elsewhere ]

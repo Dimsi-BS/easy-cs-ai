@@ -85,7 +85,29 @@ rename_version_option() {
     done
 }
 
+# check_command_line <args…>: what the action accepts (docs/spec-cli-options.md).
+check_command_line() {
+    local allowed="" max=0
+    case "$ACTION" in
+    install) allowed="--dry-run --default --keep-options --lock-timeout --health-timeout --component-version --method --bind --base-port" ;;
+    uninstall) allowed="--dry-run --purge --force --lock-timeout" ;;
+    add-model) allowed="--dry-run --lock-timeout --health-timeout --gpu-memory-percent --max-model-len" ;;
+    remove-model) allowed="--dry-run --lock-timeout" ;;
+    esac
+    case "$ACTION" in
+    add-model) max=1 ;;
+    remove-model) max=1 ;;
+    esac
+    check_action_options "$allowed" "$@"
+    [[ -z "$ACTION" ]] || check_positionals "$max" "${POSITIONAL[@]}"
+}
+
 parse_args() {
+    CHECK_ONLY=0
+    if [[ "${1:-}" == check-options ]]; then
+        CHECK_ONLY=1
+        shift
+    fi
     rename_version_option "$@"
     parse_common_options "${RENAMED[@]}"
     set -- "${COMMON_REST[@]}"
@@ -653,6 +675,10 @@ cmd_remove_model() {
 
 main() {
     parse_args "$@"
+    local -a given=("$@")
+    [[ "${given[0]:-}" != check-options ]] || given=("${given[@]:1}")
+    rename_version_option "${given[@]}"
+    check_command_line "${RENAMED[@]}"
     if wants_help; then
         usage
         return 0
@@ -665,6 +691,7 @@ main() {
     *" $ACTION "*) ;;
     *) die "$EXIT_USAGE" "unknown action '$ACTION' (expected: $ACTIONS)" ;;
     esac
+    ((!CHECK_ONLY)) || return 0
     if [[ "$ACTION" == describe ]]; then
         describe
         return 0

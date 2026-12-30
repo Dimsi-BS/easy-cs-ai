@@ -86,7 +86,7 @@ one_document() { [ "$(jq -s 'length' <<<"$output")" = 1 ]; }
     cli catalog --json
     run jq -c '[.components[] | select(.name == "eng2") | .default_model, .describe.component_version, (.describe.options | length)]' <<<"$output"
     [ "$output" = '["small-model","1.2",5]' ]
-    cli --json catalog
+    cli catalog --json
     [ "$(jq -r '[.components[] | select(.name == "eng") | .default_model] | .[0]' <<<"$output")" = "null" ]
     [ "$(jq -r '[.components[] | select(.type == "proxy") | has("default_model")] | .[0]' <<<"$output")" = "false" ]
     [ "$(jq -r '[.components[].name] | index("ghost")' <<<"$output")" = "null" ]
@@ -661,7 +661,7 @@ make_tls_proxy() {
     one_document
     expected="$(bash "$CLI" config validate "$CFG" --json 2>/dev/null)"
     [ "$output" = "$expected" ]
-    cli --dry-run --json apply "$CFG" --prune
+    cli apply "$CFG" --prune --dry-run --json
     [ "$(jq -r '.plan.vms[0].prune' <<<"$output")" = "true" ]
     ! installed eng
 }
@@ -814,22 +814,17 @@ make_tls_proxy() {
 }
 
 @test "with --dry-run, install, add and uninstall print their plan as the document" {
-    # the CLI's own plan, then the plan of the component itself when --dry-run follows the command
-    cli --dry-run --json install engine eng
+    cli install engine eng --dry-run --json
     [ "$status" -eq 0 ]
     one_document
     run jq -c '[.command, .dry_run, .ok, (.plan | map(.step))]' <<<"$output"
     [[ "$output" == '["install",true,true,["would install engine eng'* ]]
-    cli install engine eng --dry-run --json
-    [ "$status" -eq 0 ]
-    one_document
-    [ "$(jq -c '[.dry_run, (.plan | map(.step))]' <<<"$output")" = '[true,["would install eng"]]' ]
     ! installed eng
     cli install --defaults
     cli add m1 --dry-run --json
     [ "$(jq -r '.dry_run, (.plan | length > 0)' <<<"$output" | paste -sd' ')" = "true true" ]
     [[ "$(jq -r '.plan[0].step' <<<"$output")" == "add m1 to eng2"* ]]
-    cli --dry-run --json uninstall --all
+    cli uninstall --all --dry-run --json
     [ "$(jq -c '.plan | map(.step)' <<<"$output")" = '["uninstall chat-interface chat","uninstall engine eng2","uninstall proxy prox","uninstall provisioning fit"]' ]
     installed eng2
 }
