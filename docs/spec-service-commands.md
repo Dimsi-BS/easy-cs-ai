@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** approved by the developer (the pull request of this spec was merged), **implemented and unit-tested** (`install_scripts/lib/cli-service.sh`, `tests/unit/cli_service.bats`); **not run on a VM**: step 3b of `lifecycle.sh`, described in the [test plan](#test-plan), is not written yet. Not part of rc4. All the open questions are settled (see the end of the page). It closes the two lines of [TODO.md](../TODO.md#maintenance-by-hand-gaps) about stopping, starting and the automatic start. The points that are the developer's to settle are in [Open questions](#open-questions), each with a recommendation; the rest is written as decided so that approving the page approves them.
+**Status:** approved by the developer (the pull request of this spec was merged), **implemented and unit-tested** (`install_scripts/lib/cli-service.sh`, `tests/unit/cli_service.bats`); run on a VM on 2026-12-30 by step 3b of `lifecycle.sh` ([test plan](#test-plan)), except the vLLM instances. One difference was seen: the stop of an engine alone is not refused while LibreChat runs ([TODO.md](../TODO.md#command-line)). Not part of rc4. All the open questions are settled (see the end of the page). It closes the two lines of [TODO.md](../TODO.md#maintenance-by-hand-gaps) about stopping, starting and the automatic start. The points that are the developer's to settle are in [Open questions](#open-questions), each with a recommendation; the rest is written as decided so that approving the page approves them.
 
 ## Purpose
 
@@ -94,7 +94,7 @@ Unit tests (bats, `tests/unit/cli_service.bats`), with the fake components of th
 - `install` of a component that `service` stopped and disabled says it enabled and started it again (fake script), and `apply` reports `started`;
 - the tree of commands and `--help` list `service`; `catalog` carries the `service` entry; `shellcheck` clean.
 
-Scenario on a VM, **to describe here and write when the spec is implemented** (not written now): a step **3b** of [`tests/integration/lifecycle.sh`](../tests/integration/lifecycle.sh), after the reboot step, which replays the sequence that [maintenance](maintenance.md#stop-start-and-the-automatic-start) says to run by hand and that no test has run:
+Scenario on a VM: a step **3b** of [`tests/integration/lifecycle.sh`](../tests/integration/lifecycle.sh), after the reboot step, which replays the sequence that [maintenance](maintenance.md#stop-start-and-the-automatic-start) says to run by hand and that no test has run:
 
 1. `service stop --all` then `status`: exit 6 for the four components, nothing answers on 443; `service stop engine ollama` alone while LibreChat runs is refused (exit 4) with the stack still up;
 2. `service start --all`: exit 0 with each component healthy, the model answers through LibreChat again;

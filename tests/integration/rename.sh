@@ -105,7 +105,9 @@ expect "the message names the old name and the way out" yes \
     "$(grep -q "uninstall chat-interface librechat" "$WORK/rename-upgrade.log" && echo yes || echo no)"
 expect "the new package is installed" "$NEWV" "$(out 'easy-cs-ai --version' | cut -d' ' -f1)"
 expect "install chat-interface libre-chat exits 4" 4 "$(out 'sudo easy-cs-ai install chat-interface libre-chat >/dev/null 2>&1; echo $?')"
-expect "install --defaults exits 4" 4 "$(out 'sudo easy-cs-ai install --defaults >/dev/null 2>&1; echo $?')"
+# --defaults leaves alone a type that has a component, the old one included: no refusal, nothing installed (checked below)
+expect "install --defaults exits 0" 0 "$(out 'sudo easy-cs-ai install --defaults >/dev/null 2>&1; echo $?')"
+# FAILS today (exit 127, TODO.md): the decision says exit 2
 expect "the old name is unknown to the new package (exit 2)" 2 \
     "$(out 'sudo easy-cs-ai uninstall chat-interface librechat >/dev/null 2>&1; echo $?')"
 expect "no second LibreChat: no state, container, volume or secret under libre-chat" "0 0 0 0" "$(new_traces)"
