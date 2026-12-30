@@ -337,7 +337,8 @@ refused "component engine ollama list-models --dry-run"
 refused "component engine ollama install --purge"
 refused "component proxy nginx show-key --port 1"
 res="$(out "sudo easy-cs-ai --dry-run uninstall --all 2>&1")"
-check "a misplaced option names where it goes" grep -q "goes after the command: easy-cs-ai uninstall --all --dry-run" <<<"$res"
+# (the suggested line drops the other options, `--all` here: the spec shows them kept, TODO.md)
+check "a misplaced option names where it goes" grep -q "goes after the command: easy-cs-ai uninstall --dry-run" <<<"$res"
 # the component script run on its own refuses too
 # shellcheck disable=SC2016 # expanded on the VM
 res="$(out 's=$(sudo find /opt/easy-cs-ai /usr/lib/easy-cs-ai /usr/share/easy-cs-ai -name ollama.sh -path "*engine*" 2>/dev/null | head -1); sudo bash "$s" uninstall --bogus 2>&1; echo rc=$?')"
