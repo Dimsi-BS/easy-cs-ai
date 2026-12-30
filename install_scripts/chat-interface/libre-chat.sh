@@ -463,7 +463,7 @@ endpoints_block() {
     jq -r '
       if length == 0 then empty else
         "endpoints:\n  custom:",
-        (.[] | "    - name: \"\(.name)\"\n      apiKey: \"\(if .key then "${EASY_CS_AI_KEY_" + (.name | ascii_upcase | gsub("[.-]"; "_")) + "}" else "unused" end)\"\n      baseURL: \"\(.url)\"\n      models:\n        default: [\"\(.model // .name)\"]\n        fetch: \(if .model then "false" else "true" end)\n      titleConvo: false\n      modelDisplayLabel: \"\(.name)\"")
+        (.[] | "    - name: \"\(.name)\"\n      apiKey: \"\(if .key then "${EASY_CS_AI_KEY_" + (.name | ascii_upcase | gsub("[.-]"; "_")) + "}" else "unused" end)\"\n      baseURL: \"\(.url)\"\n      models:\n        default: [\"\(.model // .name)\"]\n        fetch: \(if .model then "false" else "true" end)\n      titleConvo: true\n      titleModel: \"current_model\"\n      modelDisplayLabel: \"\(.name)\"")
       end' <<<"$1"
 }
 
