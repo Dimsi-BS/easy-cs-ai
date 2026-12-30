@@ -300,6 +300,52 @@ check "it says the model is already added" grep -q 'already added' <<<"$second"
 check "still healthy" all_healthy
 printf '        (%ss)\n' "$((SECONDS - t0))"
 
+# --- 2b. wrong options ------------------------------------------------------------------------------
+# docs/spec-cli-options.md: a wrong option fails (exit 2) and nothing runs. Run on the installed stack, so
+# that a command which ran anyway would leave a trace.
+
+step "2b. a wrong, misplaced or useless option is refused and changes nothing"
+# untouched: what a refused command must leave as it is (state, secrets, certificate, start times, containers, proxy)
+untouched() {
+    snapshot
+    out 'sudo docker ps --no-trunc -q | sort; sudo sh -c "cat /etc/nginx/conf.d/*.conf /etc/nginx/easy-cs-ai/* 2>/dev/null | sha256sum"'
+}
+# refused <arguments of easy-cs-ai>: exit 2 and an ERROR line
+refused() {
+    local res
+    res="$(out "sudo easy-cs-ai $1 </dev/null 2>&1; echo rc=\$?")"
+    expect "refused: easy-cs-ai $1" "rc=2 errors=yes" \
+        "$(tail -n1 <<<"$res") errors=$(grep -q '\[ERROR\]' <<<"$res" && echo yes || echo no)"
+}
+UNTOUCHED="$(untouched)"
+refused "--dry-run uninstall --all"
+refused "--json status"
+refused "--verbose uninstall --all"
+refused "uninstall --all --dryrun"
+refused "uninstall --all --prune"
+refused "uninstall --all extra"
+refused "install --defaults --purge"
+refused "install chat-interface libre-chat --port 3090 --port 3091"
+refused "status --port 1"
+refused "status --dry-run"
+refused "install --help"
+refused "remove --all --force"
+refused "add $MODEL --prune"
+refused "service stop --all --now"
+refused "service start --all --force"
+refused "component engine ollama list-models --dry-run"
+refused "component engine ollama install --purge"
+refused "component proxy nginx show-key --port 1"
+res="$(out "sudo easy-cs-ai --dry-run uninstall --all 2>&1")"
+check "a misplaced option names where it goes" grep -q "goes after the command: easy-cs-ai uninstall --all --dry-run" <<<"$res"
+# the component script run on its own refuses too
+# shellcheck disable=SC2016 # expanded on the VM
+res="$(out 's=$(sudo find /opt/easy-cs-ai /usr/lib/easy-cs-ai /usr/share/easy-cs-ai -name ollama.sh -path "*engine*" 2>/dev/null | head -1); sudo bash "$s" uninstall --bogus 2>&1; echo rc=$?')"
+expect "the component script alone refuses an unknown option" rc=2 "$(tail -n1 <<<"$res")"
+expect "uninstall --all --dry-run exits 0" rc=0 "$(tail -n1 <<<"$(out 'sudo easy-cs-ai uninstall --all --dry-run >/dev/null 2>&1; echo rc=$?')")"
+expect "nothing changed (state, secrets, certificate, start times, containers, proxy)" "$UNTOUCHED" "$(untouched)"
+check "still healthy" all_healthy
+
 # --- 3. reboot ----------------------------------------------------------------------------------
 
 step "3. a reboot brings the stack back by itself"
@@ -310,6 +356,102 @@ check "LibreChat answers within 5 minutes" wait_ready
 check "the four components are healthy" all_healthy
 expect "the account is still there" 200 "$(login_code)"
 expect "the model answers through LibreChat, after the reboot" reply "$(chat_through_libre_chat)"
+
+# --- 3b. service stop, start, disable, enable ------------------------------------------------------
+# docs/spec-service-commands.md#test-plan: what docs/maintenance.md says to run by hand. llmfit has no unit:
+# `service` skips it and `status` keeps it healthy. The vLLM instances are for vllm-gpu.sh.
+
+# rc_of <command run on the VM>: its exit code
+rc_of() { out "$1 </dev/null >/dev/null 2>&1; echo \$?"; }
+# svc_words: "<component>:<active>/<enabled>" of every unit, as `service status` reads them (without root)
+svc_words() { out 'easy-cs-ai service status --json' | jq -r '[.[] | "\(.component):\(.active)/\(.enabled)"] | sort | join(" ")'; }
+# health_words: "<component>:<healthy>" of every component
+health_words() { out 'sudo easy-cs-ai status --json' | jq -r '[.[] | "\(.name):\(.healthy)"] | sort | join(" ")'; }
+containers() { out 'sudo docker ps -a -q | wc -l'; }
+reboot_vm() {
+    "$VM" ssh 'sudo systemctl reboot' >/dev/null 2>&1 || true
+    sleep 20
+    for _ in $(seq 1 60); do "$VM" ssh true >/dev/null 2>&1 && break; sleep 5; done
+}
+SVC_UP="libre-chat:active/enabled nginx:active/enabled ollama:active/enabled"
+SVC_OFF="libre-chat:inactive/disabled nginx:inactive/disabled ollama:inactive/disabled"
+ALL_DOWN="libre-chat:false llmfit:true nginx:false ollama:false"
+
+step "3b. service stop: dependents first, then nothing answers"
+expect "every unit is active and enabled before" "$SVC_UP" "$(svc_words)"
+expect "stop of the proxy while LibreChat runs is refused (exit 4)" 4 "$(rc_of 'sudo easy-cs-ai service stop proxy nginx')"
+res="$(out 'sudo easy-cs-ai service stop proxy nginx 2>&1')"
+check "the refusal names LibreChat" grep -q "libre-chat" <<<"$res"
+expect "the refused stop changed nothing" "$SVC_UP" "$(svc_words)"
+# the proxy fronts the model of the engine and LibreChat shows it: the engine is needed by both
+expect "stop of the engine alone while they run is refused (exit 4)" 4 "$(rc_of 'sudo easy-cs-ai service stop engine ollama')"
+res="$(out 'sudo easy-cs-ai service stop engine ollama 2>&1')"
+check "the refusal names LibreChat and the proxy" grep -q "required by libre-chat nginx" <<<"$res"
+expect "the refused stop changed nothing" "$SVC_UP" "$(svc_words)"
+expect "stop of the engine with --force exits 0" 0 "$(rc_of 'sudo easy-cs-ai service stop engine ollama --force')"
+expect "and only the engine is down" "libre-chat:true llmfit:true nginx:true ollama:false" "$(health_words)"
+expect "start of the engine exits 0" 0 "$(rc_of 'sudo easy-cs-ai service start engine ollama')"
+expect "stop --all --dry-run exits 0, without root" 0 "$(rc_of 'easy-cs-ai service stop --all --dry-run')"
+expect "the dry run changed nothing" "$SVC_UP" "$(svc_words)"
+expect "stop --all without root is refused (exit 4)" 4 "$(rc_of 'easy-cs-ai service stop --all')"
+expect "stop --all exits 0" 0 "$(rc_of 'sudo easy-cs-ai service stop --all')"
+expect "every unit is inactive, still enabled" "libre-chat:inactive/enabled nginx:inactive/enabled ollama:inactive/enabled" "$(svc_words)"
+expect "status exits 6" 6 "$(rc_of 'sudo easy-cs-ai status')"
+expect "the three components with a unit are not healthy" "$ALL_DOWN" "$(health_words)"
+expect "nothing listens on 443" "" "$(listening 443)"
+expect "nothing listens on 8443" "" "$(listening 8443)"
+expect "stop --all again exits 0" 0 "$(rc_of 'sudo easy-cs-ai service stop --all')"
+expect "start of LibreChat while the proxy is stopped is refused (exit 4)" 4 "$(rc_of 'sudo easy-cs-ai service start chat-interface libre-chat')"
+
+step "   service start --all brings the stack back"
+expect "start --all exits 0" 0 "$(rc_of 'sudo easy-cs-ai service start --all')"
+expect "every unit is active and enabled" "$SVC_UP" "$(svc_words)"
+check "the four components are healthy" all_healthy
+expect "the model answers through LibreChat, after service start" reply "$(chat_through_libre_chat)"
+
+step "   service disable --all, then a reboot: nothing comes back"
+res="$(out 'sudo easy-cs-ai service disable --all 2>&1; echo rc=$?')"
+expect "disable --all exits 0" rc=0 "$(tail -n1 <<<"$res")"
+check "it warns that the containers of LibreChat restart with Docker" grep -q "restart with Docker" <<<"$res"
+expect "LibreChat is stopped too, the other units keep running" \
+    "libre-chat:inactive/disabled nginx:active/disabled ollama:active/disabled" "$(svc_words)"
+reboot_vm
+expect "after the reboot every unit is inactive and disabled" "$SVC_OFF" "$(svc_words)"
+expect "no LibreChat container exists" 0 "$(containers)"
+expect "status exits 6" 6 "$(rc_of 'sudo easy-cs-ai status')"
+expect "nothing is healthy but llmfit" "$ALL_DOWN" "$(health_words)"
+expect "nothing listens on 443" "" "$(listening 443)"
+
+step "   service enable --all --now, then a reboot: the automatic start is back"
+expect "enable --all --now exits 0" 0 "$(rc_of 'sudo easy-cs-ai service enable --all --now')"
+expect "every unit is active and enabled" "$SVC_UP" "$(svc_words)"
+check "the four components are healthy" all_healthy
+expect "the account is still there" 200 "$(login_code)"
+expect "the model answers through LibreChat, after enable --now" reply "$(chat_through_libre_chat)"
+reboot_vm
+check "LibreChat answers within 5 minutes" wait_ready
+check "the four components are healthy" all_healthy
+expect "every unit is active and enabled" "$SVC_UP" "$(svc_words)"
+expect "the account is still there" 200 "$(login_code)"
+expect "the model answers through LibreChat, after the reboot" reply "$(chat_through_libre_chat)"
+
+step "   install, and the generated script, bring a disabled component back"
+expect "disable --all --now exits 0" 0 "$(rc_of 'sudo easy-cs-ai service disable --all --now')"
+expect "every unit is inactive and disabled" "$SVC_OFF" "$(svc_words)"
+res="$(out 'sudo easy-cs-ai service disable chat-interface libre-chat --json 2>/dev/null')"
+expect "disable of LibreChat already stopped only disables, and changes nothing" "unchanged false" \
+    "$(jq -r '.[] | "\(.result) \(.implied_now)"' <<<"$res" | sort -u | paste -sd, -)"
+res="$(out 'sudo easy-cs-ai install engine ollama --keep-options 2>&1; echo rc=$?')"
+expect "install of the disabled engine exits 0" rc=0 "$(tail -n1 <<<"$res")"
+check "it says it starts and enables the units again" grep -q "install starts and enables them again" <<<"$res"
+expect "the engine is active and enabled, the others stay off" \
+    "libre-chat:inactive/disabled nginx:inactive/disabled ollama:active/enabled" "$(svc_words)"
+"$VM" run "$CONFIG" >"$WORK/apply-after-disable.log" 2>&1
+expect "the generated script on a stopped stack exits 0" 0 "$?"
+check "it says the stopped components are started again" grep -q "started again" "$WORK/apply-after-disable.log"
+expect "every unit is active and enabled" "$SVC_UP" "$(svc_words)"
+check "the four components are healthy" all_healthy
+expect "the model answers through LibreChat" reply "$(chat_through_libre_chat)"
 
 # --- 4. options and registration ----------------------------------------------------------------
 # The --keep-options part is written, NOT RUN yet (needs the VM): docs/decision-reinstall-options.md. LibreChat
@@ -444,6 +586,18 @@ expect "the account still logs in" 200 "$(login_code)"
 
 step "5d. status --json, a plan that changes nothing, --engine and --chat-interface, remove-endpoint, remove --all"
 expect "status --json lists the four components" 4 "$(out 'sudo easy-cs-ai status --json' | jq 'length')"
+# docs/spec-status-url.md: the URL column and `urls` of --json. The names of this stack are the loopback
+# (server-name localhost): no address is `public` here, step 8 checks the public ones.
+urls_of() { out 'sudo easy-cs-ai status --json' | jq -r --arg n "$1" '.[] | select(.name == $n) | [.urls[] | "\(.scope) \(.url)"] | join(", ")'; }
+expect "urls of the proxy" "local https://localhost" "$(urls_of nginx)"
+expect "urls of LibreChat: its site, then its local address" \
+    "local https://localhost:8443/, local http://127.0.0.1:3080" "$(urls_of libre-chat)"
+expect "urls of the engine follow its new port" "local http://127.0.0.1:$OLLAMA_NEW_PORT" "$(urls_of ollama)"
+expect "llmfit has no address" "" "$(urls_of llmfit)"
+table="$(out 'sudo easy-cs-ai status')"
+check "the table ends with the URL column" grep -qE '^COMPONENT .* MODELS +URL$' <<<"$table"
+check "the row of LibreChat ends with its two addresses" grep -qE '^libre-chat .* https://localhost:8443/, http://127\.0\.0\.1:3080$' <<<"$table"
+check "the row of llmfit ends with -" grep -qE '^llmfit .* -$' <<<"$table"
 "$VM" ssh "sudo easy-cs-ai add '$MODEL' --dry-run >/dev/null 2>&1"
 expect "add --dry-run exits 0" 0 "$?"
 expect "add --dry-run changed nothing: the engine serves no model" '[]' "$(models)"
@@ -536,6 +690,15 @@ expect "API with the key" 200 "$(out "curl -sk -o /dev/null -w '%{http_code}' -H
 # the database went with step 7: the account of the run is registered again (the registration is open by default)
 expect "registration is open on the default stack" 200 "$(register_code Lifecycle lifecycle)"
 expect "the default model answers through LibreChat (its chat route, the test account)" reply "$(chat_through_libre_chat "$UPD" "$DEFAULT_MODEL")"
+# docs/spec-status-url.md: the default server name is the hostname: the first address of the proxy and of the
+# chat interface is public, and it answers
+first_url() { out 'sudo easy-cs-ai status --json' | jq -r --arg t "$1" '.[] | select(.type == $t) | .urls[0] | "\(.scope) \(.url)"'; }
+API_URL="$(first_url proxy)" SITE_URL="$(first_url chat-interface)"
+expect "the first URL of the proxy is public" public "${API_URL%% *}"
+expect "the first URL of the chat interface is public" public "${SITE_URL%% *}"
+expect "the URL of the proxy answers 401 without the key" 401 "$(out "curl -sk -o /dev/null -w '%{http_code}' ${API_URL#* }/easy-cs-ai/health")"
+expect "the URL of the proxy answers 200 with it" 200 "$(out "curl -sk -o /dev/null -w '%{http_code}' -H \"Authorization: Bearer \$(sudo easy-cs-ai component proxy nginx show-key)\" ${API_URL#* }/easy-cs-ai/health")"
+expect "the URL of the chat interface answers" 200 "$(out "curl -sk -o /dev/null -w '%{http_code}' ${SITE_URL#* }health")"
 "$VM" ssh 'sudo easy-cs-ai install --defaults >/dev/null 2>&1'
 expect "the same command again exits 0" 0 "$?"
 expect "and adds no model" 1 "$(out 'sudo easy-cs-ai component engine ollama list-models' | jq 'length')"

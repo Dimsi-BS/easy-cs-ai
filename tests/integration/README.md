@@ -49,18 +49,29 @@ Creates the VM if needed, then, with assertions (`ok` / `FAIL`, exit 1 if anythi
 1. installs llmfit, nginx (self-signed), Ollama, LibreChat and one model from a generated script, on an empty machine; checks the health of the four components, the API (401 without the key, 200 with it), the site (no key), the endpoint seen by LibreChat, the open registration, a login, a chat through the API and **a conversation through LibreChat** (see [below](#the-conversation-through-librechat); a message holding a marker is written before the update and read back from the conversations of the account after it; the same check follows the update, the reboot, steps 4 and 5 and `install --defaults`);
 1b. **update** (step 1b of the script, run on 2026-12-11): a second package is installed by the scripts of a new generation, first without `--upgrade` (the components stay, the state, secrets, certificate and start times are the same) then with it (the models, the account and the secrets are kept, the answer of the model still comes through the API); the model answers a conversation through LibreChat after each of the two runs; the script of the old generation, run once more, stops with exit 1 and changes nothing; the new scripts a second time change nothing;
 2. runs the same script again: nothing changes;
+2b. **wrong options** (run on 2026-12-30, [spec](../../docs/spec-cli-options.md)): misplaced, unknown, repeated or useless options, on the CLI and on a component script run on its own, exit 2; `uninstall --all --dry-run` exits 0; the state, secrets, certificate, start times, containers and proxy configuration are unchanged;
 3. reboots the VM: the stack is back by itself, the account is still there, the model answers a conversation through LibreChat;
+3b. **the `service` commands** (run on 2026-12-30, [test plan](../../docs/spec-service-commands.md#test-plan)): the refusal to stop the proxy, then the engine, while LibreChat runs, and the stop of the engine with `--force`; `stop --all` (units inactive, `status` exit 6, nothing on 443) and `start --all`; `disable --all` then a reboot (no LibreChat container comes back); `enable --all --now` then a reboot (everything is back); `install` and the generated script start stopped components again;
 4. **installs LibreChat again** (with the `--keep-options` part, run on 2026-12-11): it moves to other ports (3090, its database 27018) and the site follows, and the conversation goes through the new port; without `--keep-options`, `--dry-run` names both ports as going back to their default and changes nothing; then the registration is closed with `--keep-options`: no option is announced as going back, the state keeps both ports, only the `api` container is recreated, new accounts get 403, the existing one still logs in and the conversation still works;
 5. uninstalls LibreChat and installs it again (its default ports again, its state went with it): the database, its password and the account survive, `add` links the model again and the model answers a conversation through LibreChat;
 5b. **the port and the address of Ollama** (run on 2026-12-11): `install engine ollama --port 11500 --bind 0.0.0.0` restarts the service, which listens on every address on 11500 and no longer on 11434, keeps the model and stays healthy; the `--dry-run` and the install print the warning that the model is wired to the old address (decided: a warning, no repoint), and the chain still names the old one: the upstream of the proxy and the endpoint of LibreChat keep the URL `add` wrote, and the API gets no answer ([TODO](../../TODO.md#maintenance-by-hand-gaps)). **No conversation through LibreChat is asserted here**: the model does not answer through the chain after a new port;
 5c. **remove a model** (run on 2026-12-11): `remove` takes the model out of LibreChat (its endpoint, the list LibreChat gives the account, and the chat route gets no reply for it: the absence is asserted, not an answer), the proxy (its upstream, a 404 on its path) and the engine (its list, its state, its files); the four components stay healthy, and the engine, the API (401 without the key, 200 with it), the site and the account still answer;
+5d. **plans, flags and keys** (run on 2026-12-19): `add --dry-run`, `--engine`, `--chat-interface`, `remove-endpoint`, `remove --all`, `rotate-key --api-key-file`; and (run on 2026-12-30) the `URL` column and `urls` of `status --json`, all `local` with the name `localhost` this stack uses;
 6. makes an install fail its health check: exit 6, no state, a pending manifest that `status` reports and `uninstall` cleans, then a normal install resumes;
 7. `uninstall --all --purge`: no state, file, unit, nginx configuration, container, volume, image, binary, user or listening port of the project is left (the ports of steps 4 and 5b included).
-8. `install --defaults` on the emptied machine: the default stack and the default model (`default-models.conf`), linked and served through the API and through a conversation through LibreChat (the account is registered again, the database went with step 7); the same command again changes nothing; a last `uninstall --all --purge` leaves nothing.
+8. `install --defaults` on the emptied machine: the default stack and the default model (`default-models.conf`), linked and served through the API and through a conversation through LibreChat (the account is registered again, the database went with step 7); the first URL of the proxy and of the chat interface is `public` and answers (run on 2026-12-30); the same command again changes nothing; a last `uninstall --all --purge` leaves nothing.
 
 It leaves the VM empty (`uninstall --all --purge`), unless `--keep` or a failure, so that you can look. The model is `llama3.2:1b` (`ECSAI_TEST_MODEL` to change it; llmfit must know it and it must fit the VM, 4.5 GB free).
 
 It takes about 25 minutes the first time (the image, Docker, Ollama and the three images of LibreChat are downloaded) and 10 when the image is cached.
+
+## The rename from rc4: `rename.sh`
+
+```text
+tests/integration/rename.sh [--keep]
+```
+
+On the VM of `vm.sh`, with the tag `v0.1.0-rc4` in the clone: rc4 installs its stack (component `librechat`), the generated script of this tree then upgrades it and must stop for LibreChat (exit 4) without a second LibreChat and without touching the old one; then the way out of the message is followed (the previous package uninstalls `librechat`, then the upgrade) ([decision](../../docs/decision-readable-names.md)). Run on 2026-12-30.
 
 ## The scenario of several VMs: `multi-vm.sh`
 
@@ -72,7 +83,7 @@ The inference engine and the web interface on **two** VMs (`ecsai-engine` and `e
 
 The web VM gets **two endpoints** to the same model of the engine VM: the one of the link script, as the next steps say, and a second one added by hand with `add-endpoint`, so that the commands typed by hand stay tested (`add-endpoint`, then `relink --endpoint`) without a third VM.
 
-With assertions (`ok` / `FAIL`, exit 1 if anything fails):
+With assertions (`ok` / `FAIL`, exit 1 if anything fails; 226 passed, 0 failed on 2026-12-30):
 
 0. one configuration names the two VMs (llmfit, nginx, Ollama and the model on the engine VM, nginx and LibreChat on the web VM) and links the web VM to the engine VM: it is valid, and its validation gives the four steps left to do (the install scripts, the network, the copy of the link file, the link script) and the warning that the address of the engine VM is not known yet;
 1. the install script (phase 1) of the engine VM, then the one of the web VM, run as root from **one generation** (`vm.sh run` generates once, the web VM `run --reuse`): each VM is healthy, nothing of the other VM is on it, the header of each script says its VM, and LibreChat comes up with no model in its list;
@@ -104,7 +115,7 @@ Every request sends a browser `User-Agent`: the routes of `/api/agents` refuse a
 tests/integration/certificates.sh [--keep] [provided|letsencrypt|all]
 ```
 
-> **Status: run once on an Ubuntu 24.04 VM (libvirt under WSL2), 65 checks, 0 failed** (4 December 2026, after fixing the scenario itself in earlier runs: the Pebble download, the Pebble restart and the stale certbot account). Run again on 2026-12-12 on `origin/main` after #81 to #84 (an LF copy made with `git archive`): **65 passed, 0 failed**, exit 0, `apt-get install certbot` succeeds (the log of the host holds the output of the script only: it does not show whether dpkg asked about `/etc/letsencrypt/cli.ini`, the question that made the install fail before #83 is known from the log of the VM). That is two runs on one machine, not a release gate yet. The Let's Encrypt part ran against Pebble only, see below.
+> **Status: run once on an Ubuntu 24.04 VM (libvirt under WSL2), 65 checks, 0 failed** (4 December 2026, after fixing the scenario itself in earlier runs: the Pebble download, the Pebble restart and the stale certbot account). Run again on 2026-12-12 on `origin/main` after #81 to #84 (an LF copy made with `git archive`): **65 passed, 0 failed**, exit 0, `apt-get install certbot` succeeds (the log of the host holds the output of the script only: it does not show whether dpkg asked about `/etc/letsencrypt/cli.ini`, the question that made the install fail before #83 is known from the log of the VM). Run again on 2026-12-30 (branch `0.2.0`): 65 passed, 0 failed. That is three runs on one machine, not a release gate yet. The Let's Encrypt part ran against Pebble only, see below.
 
 Only the proxy is installed (no engine, no chat interface) on the VM of `vm.sh`: the health path of nginx answers 401 without the API key and 200 with it. With assertions (`ok` / `FAIL`, exit 1 if anything fails):
 

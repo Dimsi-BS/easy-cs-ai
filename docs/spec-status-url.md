@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted, implemented (unit-tested; `lifecycle.sh` step 5d not extended, see [Tests](#tests)). It extends [`status`](spec-cli.md#status) and the table of [what `status` combines](spec-state-format.md#what-status-combines); once approved, those two sections point here. Each question below has a recommendation, written as the rule of the spec: the developer approves it or changes it.
+**Status:** accepted, implemented (unit-tested; run on a VM on 2026-12-30 by `lifecycle.sh`, see [Tests](#tests)). It extends [`status`](spec-cli.md#status) and the table of [what `status` combines](spec-state-format.md#what-status-combines); once approved, those two sections point here. Each question below has a recommendation, written as the rule of the spec: the developer approves it or changes it.
 
 ## Purpose
 
@@ -99,7 +99,7 @@ Colors: none on `URL` (the existing ones are for `RUNNING` and `HEALTHY` and rem
 
 - `cli.bats` (fake components): the header with `URL` last; a component with two addresses (the `public` one first, joined by `, `), models joined by `, `, one with none (`-`), one that has no `urls` but has `endpoint.url` / `url` (the fallback), an unreadable state (`?`, no URL); `status --json`: `urls` present, ordered, `[]` for none, the existing fields untouched. The tests that read the table by position keep passing since no column moves.
 - `ollama.bats`, `vllm.bats`, `nginx.bats`, `libre-chat.bats`: the `urls` each script writes (loopback and bind, one per model for vLLM, name and ports for nginx, the site and the local address for LibreChat, a re-install that changes the port or the name).
-- `lifecycle.sh` step 5d: `status --json` has a `public` first URL for the proxy and the chat interface, which answers (the one `curl` used by the step already). Not written yet: it needs a run on a VM.
+- `lifecycle.sh`, run on a VM on 2026-12-30: step 5d checks the `URL` column and `urls` of `status --json` (the stack of the scenario uses the name `localhost`, so all its addresses are `local`); step 8 (`install --defaults`, the name of the machine) checks that the first URL of the proxy and of the chat interface is `public` and answers.
 
 ## Open questions
 
@@ -110,4 +110,4 @@ Every question above has its recommendation. These two are the likeliest to be c
 
 ## Implementation status
 
-Implemented: `url_scope` and `url_entry` in `lib/common.sh`; the `urls` field written by `ollama.sh`, `vllm.sh` (one per model, kept by `add-model` and `remove-model`), `nginx.sh` and `libre-chat.sh` (the HTTPS site once served, then the local address); the column, the fallback and `urls` of `--json` in `cmd_status`. Unit-tested in `cli.bats`, `ollama.bats`, `vllm.bats`, `nginx.bats` and `libre-chat.bats`. Not done: the check of `status --json` on a VM in `lifecycle.sh` step 5d.
+Implemented: `url_scope` and `url_entry` in `lib/common.sh`; the `urls` field written by `ollama.sh`, `vllm.sh` (one per model, kept by `add-model` and `remove-model`), `nginx.sh` and `libre-chat.sh` (the HTTPS site once served, then the local address); the column, the fallback and `urls` of `--json` in `cmd_status`. Unit-tested in `cli.bats`, `ollama.bats`, `vllm.bats`, `nginx.bats` and `libre-chat.bats`. Checked on a VM on 2026-12-30 ([Tests](#tests)).

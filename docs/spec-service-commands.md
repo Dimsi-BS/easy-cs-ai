@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** approved by the developer (the pull request of this spec was merged), **implemented and unit-tested** (`install_scripts/lib/cli-service.sh`, `tests/unit/cli_service.bats`); **not run on a VM**: step 3b of `lifecycle.sh`, described in the [test plan](#test-plan), is not written yet. Not part of rc4. All the open questions are settled (see the end of the page). It closes the two lines of [TODO.md](../TODO.md#maintenance-by-hand-gaps) about stopping, starting and the automatic start. The points that are the developer's to settle are in [Open questions](#open-questions), each with a recommendation; the rest is written as decided so that approving the page approves them.
+**Status:** approved by the developer (the pull request of this spec was merged), **implemented and unit-tested** (`install_scripts/lib/cli-service.sh`, `tests/unit/cli_service.bats`); run on a VM on 2026-12-30 by step 3b of `lifecycle.sh` ([test plan](#test-plan)), except the vLLM instances. Not part of rc4. All the open questions are settled (see the end of the page). It closes the two lines of [TODO.md](../TODO.md#maintenance-by-hand-gaps) about stopping, starting and the automatic start. The points that are the developer's to settle are in [Open questions](#open-questions), each with a recommendation; the rest is written as decided so that approving the page approves them.
 
 ## Purpose
 
@@ -34,6 +34,7 @@ easy-cs-ai service disable (<type> <name> | [<type>] --all) [--now] [--force] [-
 - **`<type> <name>`** acts on one component, **`[<type>] --all`** on every installed component with units (of the type, if given), as `uninstall`: a bare `service stop` is a usage error (exit 2) that suggests `--all`, so that nobody stops the VM by forgetting an argument. `service status` is read-only and needs no argument: it means all.
 - **Order.** The order is that of `requires` read from the state files, as `uninstall --all`: **`start` and `enable --now` go dependencies first** (provisioning, proxy, engine, chat interface), **`stop` and `disable --now` go dependents first** (chat interface, engine, proxy). Among components with no relation, the [install order](spec-cli.md#uninstall) or its reverse applies. The units of one component follow the order of the state; for vLLM the instances are independent.
 - **A component another one needs is refused, not cascaded.** `service stop engine ollama` while LibreChat (or the proxy fronting it) is running is exit 4 and names them, with the command to run first (`easy-cs-ai service stop chat-interface libre-chat`), as the [refusal of `uninstall`](spec-cli.md#uninstall). `--force` stops it anyway (the dependents then answer errors, which is the point of the option). The same rule the other way: `start` of a component whose requirement is not running is exit 4 naming it. `--all` never needs `--force`, its order satisfies both.
+- **What needs an engine** is not a `requires` (an engine serves alone): it is what the models of its state are wired to, the proxy that fronts them (`exposed_via`) and the chat interfaces that show them (`linked_to`). An engine with no model stops without `--force`. `start` follows `requires` only. An `--all` command never refuses because of a component it acts on itself.
 - Only dependencies that are **installed here** count: a web VM whose engine is on another VM has the engine only as an endpoint, so stopping the web stack never asks about it, and the other VM is not known ([several VMs](spec-multi-vm.md): the units are those of the VM you type on).
 
 ### `enable` and `disable` act on the boot only
@@ -94,7 +95,7 @@ Unit tests (bats, `tests/unit/cli_service.bats`), with the fake components of th
 - `install` of a component that `service` stopped and disabled says it enabled and started it again (fake script), and `apply` reports `started`;
 - the tree of commands and `--help` list `service`; `catalog` carries the `service` entry; `shellcheck` clean.
 
-Scenario on a VM, **to describe here and write when the spec is implemented** (not written now): a step **3b** of [`tests/integration/lifecycle.sh`](../tests/integration/lifecycle.sh), after the reboot step, which replays the sequence that [maintenance](maintenance.md#stop-start-and-the-automatic-start) says to run by hand and that no test has run:
+Scenario on a VM: a step **3b** of [`tests/integration/lifecycle.sh`](../tests/integration/lifecycle.sh), after the reboot step, which replays the sequence that [maintenance](maintenance.md#stop-start-and-the-automatic-start) says to run by hand and that no test has run:
 
 1. `service stop --all` then `status`: exit 6 for the four components, nothing answers on 443; `service stop engine ollama` alone while LibreChat runs is refused (exit 4) with the stack still up;
 2. `service start --all`: exit 0 with each component healthy, the model answers through LibreChat again;
