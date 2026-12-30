@@ -107,7 +107,7 @@ check_command_line() {
     uninstall) allowed="--dry-run --purge --force --lock-timeout" ;;
     suggest) allowed="-n --target-ram --target-vram --target-cpu-cores" ;;
     check) allowed="--target-ram --target-vram --target-cpu-cores" ;;
-    plan) allowed="--target-cpu-cores --component --chat-interface" ;;
+    plan) allowed="--target-cpu-cores --component --chat-interface --json-file" ;;
     esac
     case "$ACTION" in
     check | size) max=1 ;;
