@@ -202,7 +202,8 @@ resolve_script() {
 # run_script <type> <name> <args…>: run a script, passing streams through.
 run_script() {
     local path rc=0 label
-    path="$(resolve_script "$1" "$2")"
+    # `set -e` is off when the caller tests the status: without this an unknown name ran `bash ""` (exit 127)
+    path="$(resolve_script "$1" "$2")" || return "$?"
     label="${3:-} $1 $2"
     shift 2
     local flags=("${GFLAGS[@]}")
@@ -443,7 +444,9 @@ check_install_options() {
     ((${#targets[@]})) || fail "$EXIT_USAGE" "nothing is left to install, so $* would have no effect"
     for target in "${targets[@]}"; do
         read -r t rank <<<"$target"
-        bash "$(resolve_script "$t" "$rank")" check-options install "$@" "${GFLAGS[@]}" || exit "$?"
+        local path
+        path="$(resolve_script "$t" "$rank")" || exit "$?"
+        bash "$path" check-options install "$@" "${GFLAGS[@]}" || exit "$?"
     done
 }
 
@@ -682,10 +685,10 @@ cmd_component() {
     local type="${1:-}" name="${2:-}" action="${3:-}" a t
     # --verbose and --json aside, nothing comes before the action
     for a in "$type" "$name"; do
-        [[ "$a" != --* || "$a" == --json || "$a" == --verbose ]] || misplaced "$a" "component <type> <name> <action>"
+        [[ "$a" != --* || "$a" == --json || "$a" == --verbose ]] || misplaced "$a" component "$@"
     done
     if [[ "$type" == --verbose || "$type" == --json ]] && [[ -n "$name" ]]; then
-        misplaced "$type" "component <type> <name> <action>"
+        misplaced "$type" component "$@"
     fi
     if [[ -z "$name" || "$name" == --json ]]; then
         local json="$_OPT_JSON"
@@ -714,7 +717,7 @@ cmd_component() {
         return
     fi
     if [[ "$action" == --* && "$action" != -- && "$action" != --version ]]; then
-        misplaced "$action" "component $type $name <action>"
+        misplaced "$action" component "$type" "$name" "$@"
     fi
     if [[ "$action" != --* || "$action" == -- ]]; then
         # the actions come from the describe of the component, not from a list here
@@ -765,9 +768,24 @@ changing() {
     fi
 }
 
-# misplaced <option> <command>: an option given where it cannot go.
+# misplaced <option> <words of the command line…>: an option given where it cannot go. The line suggested
+# is the one typed, with the general options moved to its end (docs/spec-cli-options.md).
 misplaced() {
-    fail "$EXIT_USAGE" "$1 goes after the command: easy-cs-ai $2 $1"
+    local option="$1" word found=0 words=() options=()
+    shift
+    for word in "$@"; do
+        if [[ "$word" == "$option" ]] && ((!found)); then
+            found=1
+            continue
+        fi
+        case "$word" in
+        --dry-run | --json | --verbose) options+=("$word") ;;
+        *) words+=("$word") ;;
+        esac
+    done
+    ((${#words[@]})) || words=("<command>")
+    local line=("${words[@]}" "${options[@]}" "$option")
+    fail "$EXIT_USAGE" "$option goes after the command: easy-cs-ai ${line[*]}"
 }
 
 # no_argument <command> <args…>: a command that takes nothing.
@@ -815,11 +833,7 @@ main() {
         return 0
         ;;
     --verbose | --dry-run | --json)
-        local word rest_words=()
-        for word in "${@:2}"; do
-            [[ "$word" == --* ]] || rest_words+=("$word")
-        done
-        misplaced "$1" "${rest_words[*]:-<command>}"
+        misplaced "$1" "$@"
         ;;
     -*) fail "$EXIT_USAGE" "unknown option: $1" "run: easy-cs-ai help" ;;
     esac
@@ -843,10 +857,10 @@ main() {
         words="$command"
         case "$command" in
         service | config)
-            [[ "${1:-}" != -* ]] || misplaced "$1" "$command <subcommand>"
+            [[ "${1:-}" != -* ]] || misplaced "$1" "$command" "$@"
             words="$command ${1:-}"
             ;;
-        run-phase) [[ "${1:-}" != -* ]] || misplaced "$1" "$command <install|link>" ;;
+        run-phase) [[ "${1:-}" != -* ]] || misplaced "$1" "$command" "$@" ;;
         esac
         for a in "$@"; do
             case "$a" in

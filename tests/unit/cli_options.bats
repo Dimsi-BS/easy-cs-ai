@@ -29,12 +29,18 @@ refused() {
 }
 
 @test "--dry-run, --json and --verbose before the command are refused, with where they go" {
-    refused "--dry-run goes after the command: easy-cs-ai uninstall --dry-run" --dry-run uninstall --all
+    refused "--dry-run goes after the command: easy-cs-ai uninstall --all --dry-run" --dry-run uninstall --all
+    refused "easy-cs-ai status --json --dry-run" --dry-run --json status
     refused "--json goes after the command" --json status
     refused "--verbose goes after the command" --verbose status
-    refused "--dry-run goes after the command" service --dry-run stop --all
+    refused "easy-cs-ai service stop --all --dry-run" service --dry-run stop --all
     refused "--dry-run goes after the command" component --dry-run engine ollama install
-    refused "--dry-run goes after the command" component engine ollama --dry-run install
+    refused "easy-cs-ai component engine ollama install --dry-run" component engine ollama --dry-run install
+}
+
+@test "an unknown component name is exit 2 for uninstall and install" {
+    refused "unknown chat-interface 'nosuch'" uninstall chat-interface nosuch --dry-run
+    refused "unknown chat-interface 'nosuch'" install chat-interface nosuch --port 1 --dry-run
 }
 
 @test "an option with no effect on a command of the CLI is refused" {
