@@ -174,7 +174,7 @@ calls() { cat "$CALLS"; }
 }
 
 @test "add --dry-run prints the plan and changes nothing" {
-    cli --dry-run add m1
+    cli add m1 --dry-run
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"plan: add m1 to eng, expose through prox, link to chat"* ]]
     [ ! -s "$CALLS" ]
@@ -323,7 +323,7 @@ calls() { cat "$CALLS"; }
 @test "remove --dry-run changes nothing" {
     cli add m1
     : >"$CALLS"
-    cli --dry-run remove m1
+    cli remove m1 --dry-run
     [ "$status" -eq 0 ]
     [ ! -s "$CALLS" ]
 }
@@ -334,7 +334,7 @@ write_link_file() { # <file name> <model> <endpoint> <web vm>
     mkdir -p "$EASY_CS_AI_ROOT/var/lib/easy-cs-ai"
     jq -n --arg m "$2" --arg e "$3" --arg vm "$4" '{
         schema_version: 1, vm: "a", generation: "g1",
-        links: [{model: {engine: "eng", model: $m}, to: {vm: $vm, component: "librechat"}, endpoint: $e}],
+        links: [{model: {engine: "eng", model: $m}, to: {vm: $vm, component: "libre-chat"}, endpoint: $e}],
         models: [{engine: "eng", model: $m, name: ("eng-" + $m), url: "https://a/x/v1"}]}' \
         >"$EASY_CS_AI_ROOT/var/lib/easy-cs-ai/$1"
 }
@@ -346,7 +346,7 @@ write_link_file() { # <file name> <model> <endpoint> <web vm>
     cli remove m1
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"[WARN] m1 is shown by other VMs: the endpoint a-eng-m1 of the VM w stops answering once it is removed."* ]]
-    [[ "$stderr" == *"easy-cs-ai component chat-interface librechat remove-endpoint a-eng-m1"* ]]
+    [[ "$stderr" == *"easy-cs-ai component chat-interface libre-chat remove-endpoint a-eng-m1"* ]]
     # the removal itself is unchanged, and the warning came first
     run calls
     [ "${lines[2]}" = "eng remove-model m1" ]
@@ -375,7 +375,7 @@ write_link_file() { # <file name> <model> <endpoint> <web vm>
     cli add m1
     write_link_file link.json m1 eng-m1 w
     : >"$CALLS"
-    cli --dry-run remove m1
+    cli remove m1 --dry-run
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"the endpoint eng-m1 of the VM w stops answering"* ]]
     [ ! -s "$CALLS" ]
@@ -393,15 +393,15 @@ write_link_file() { # <file name> <model> <endpoint> <web vm>
 
 @test "remove --json carries the warning of the endpoints of other VMs in warnings; none without a link file" {
     cli add m1
-    cli --json remove m1
+    cli remove m1 --json
     [ "$status" -eq 0 ]
     [ "$(jq -c '.warnings' <<<"$output")" = "[]" ]
     cli add m1
     write_link_file link-a.json m1 a-eng-m1 w
-    cli --json remove m1
+    cli remove m1 --json
     [ "$status" -eq 0 ]
     [ "$(jq -r '.ok' <<<"$output")" = true ]
-    [ "$(jq -c '.warnings' <<<"$output")" = '[{"code":"model_linked_elsewhere","engine":"eng","model":"m1","endpoints":[{"endpoint":"a-eng-m1","vm":"w","component":"librechat"}]}]' ]
+    [ "$(jq -c '.warnings' <<<"$output")" = '[{"code":"model_linked_elsewhere","engine":"eng","model":"m1","endpoints":[{"endpoint":"a-eng-m1","vm":"w","component":"libre-chat"}]}]' ]
     [[ "$stderr" == *"[WARN] m1 is shown by other VMs"* ]]
     [ "$(jq '.models | length' "$STATE/eng.json")" -eq 0 ]
 }
@@ -409,7 +409,7 @@ write_link_file() { # <file name> <model> <endpoint> <web vm>
 @test "remove --dry-run --json carries the warning too" {
     cli add m1
     write_link_file link-a.json m1 a-eng-m1 w
-    cli --dry-run --json remove m1
+    cli remove m1 --dry-run --json
     [ "$status" -eq 0 ]
     [ "$(jq -r '.dry_run' <<<"$output")" = true ]
     [ "$(jq -r '.warnings[0].code' <<<"$output")" = model_linked_elsewhere ]

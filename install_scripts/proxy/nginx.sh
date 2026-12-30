@@ -83,7 +83,31 @@ EOF
 
 # --- Options ------------------------------------------------------------------
 
+# check_command_line <args…>: what the action accepts (docs/spec-cli-options.md).
+check_command_line() {
+    local allowed="" max=0
+    case "$ACTION" in
+    install) allowed="--dry-run --default --keep-options --lock-timeout --health-timeout --component-version --port --bind --site-port --server-name --tls --tls-cert --tls-email --tls-accept-terms --tls-key-file --api-key-file" ;;
+    uninstall) allowed="--dry-run --purge --force --lock-timeout" ;;
+    add-upstream | remove-upstream | add-site | remove-site) allowed="--dry-run --lock-timeout --health-timeout" ;;
+    show-certificate) allowed="--names" ;;
+    rotate-key) allowed="--dry-run --lock-timeout --health-timeout --api-key-file" ;;
+    export-link) allowed="--dry-run --lock-timeout --vm --scripts --links --refresh" ;;
+    esac
+    case "$ACTION" in
+    add-upstream | add-site) max=2 ;;
+    remove-upstream | remove-site | export-link) max=1 ;;
+    esac
+    check_action_options "$allowed" "$@"
+    [[ -z "$ACTION" ]] || check_positionals "$max" "${POSITIONAL[@]}"
+}
+
 parse_args() {
+    CHECK_ONLY=0
+    if [[ "${1:-}" == check-options ]]; then
+        CHECK_ONLY=1
+        shift
+    fi
     parse_common_options "$@"
     set -- "${COMMON_REST[@]}"
     if [[ $# -eq 0 ]]; then
@@ -1031,7 +1055,7 @@ cmd_remove_upstream() {
 # --- sites --------------------------------------------------------------------------
 # A site is a web page for browsers (the chat interface): its own `server` on its
 # own port, same certificate, no API key, so the API server keeps requiring the key
-# on every path (docs/decision-librechat-install.md, point 3).
+# on every path (docs/decision-libre-chat-install.md, point 3).
 
 check_site_url() {
     if [[ ! "${1:-}" =~ ^https?://[][A-Za-z0-9.:-]+/?$ ]]; then
@@ -1419,6 +1443,9 @@ cmd_export_link() {
 
 main() {
     parse_args "$@"
+    local -a given=("$@")
+    [[ "${given[0]:-}" != check-options ]] || given=("${given[@]:1}")
+    check_command_line "${given[@]}"
     if wants_help; then
         usage
         return 0
@@ -1431,6 +1458,7 @@ main() {
     *" $ACTION "*) ;;
     *) die "$EXIT_USAGE" "unknown action '$ACTION' (expected: $ACTIONS)" ;;
     esac
+    ((!CHECK_ONLY)) || return 0
     if [[ "$ACTION" == describe ]]; then
         describe
         return 0

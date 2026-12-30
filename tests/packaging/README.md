@@ -17,7 +17,7 @@ Without Docker the container steps are skipped (reported as `skip`); without `dp
 
 ## What you need
 
-`bash`, `curl`, `jq`, `tar`, `sha256sum`. `nfpm` is taken from `$ECSAI_NFPM`, then the `PATH`, then `~/.cache/easy-cs-ai-pkg`; if it is nowhere, version 2.47.0 is downloaded from its GitHub release (about 6.6 MB) and checked against the `checksums.txt` of that release. The container images are pulled the first time (Ubuntu and Fedora, under 100 MB each).
+`bash`, `curl`, `jq`, `tar`, `sha256sum`. `nfpm` comes from [package/get-nfpm.sh](../../package/get-nfpm.sh): `$ECSAI_NFPM`, then the `PATH`, then `~/.cache/easy-cs-ai-pkg`; if it is nowhere, version 2.47.0 is downloaded from its GitHub release (about 6.6 MB) and checked against the `checksums.txt` of that release. The container images are pulled the first time (Ubuntu and Fedora, under 100 MB each).
 
 Settings, by environment variable: `ECSAI_NFPM` (a binary), `ECSAI_NFPM_VERSION`, `ECSAI_PKG_CACHE`, `ECSAI_DEB_IMAGE`, `ECSAI_RPM_IMAGE`.
 

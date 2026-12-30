@@ -2,7 +2,7 @@
 
 [← Back to search](README.md)
 
-**Role:** candidate chat interface (alternative to [LibreChat](librechat.md)). **License:** LobeHub Community License (Apache 2.0 base plus proprietary conditions): not OSI open source.
+**Role:** candidate chat interface (alternative to [LibreChat](libre-chat.md)). **License:** LobeHub Community License (Apache 2.0 base plus proprietary conditions): not OSI open source.
 
 ## Benefits
 - 72K+ stars, agent groups, plugin ecosystem; team "Workspaces".

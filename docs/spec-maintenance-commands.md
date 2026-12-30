@@ -146,7 +146,7 @@ Today `remove` unlinks the chat interface and the proxy **of this VM** and says 
 
 ```text
 [WARN] llama3.2:3b is shown by other VMs: the endpoint a-ollama-llama3.2-3b of the VM w stops answering once it is removed.
-       Link the model elsewhere first, or unlink it there: easy-cs-ai component chat-interface librechat remove-endpoint a-ollama-llama3.2-3b
+       Link the model elsewhere first, or unlink it there: easy-cs-ai component chat-interface libre-chat remove-endpoint a-ollama-llama3.2-3b
 ```
 
 It does not stop and does not prompt (the CLI never prompts, [exit codes](spec-cli.md#exit-codes) unchanged), and, with `--json`, is a `warnings` entry of the result document (`model_linked_elsewhere`, with the `engine`, the `model` and the `endpoints`; [spec](spec-capabilities.md#result-of-the-changing-commands)). `remove --json` already printed that document (its `steps`), so no new document is added. A model absent from the link file gets no warning. The file may be stale (written before the link was configured): the warning says what the file knows. Tests: bats (`cli_models.bats`): the warning with a link file naming the model, none without a file or for another model, the exit code and the removal unchanged.
@@ -159,7 +159,7 @@ It does not stop and does not prompt (the CLI never prompts, [exit codes](spec-c
 2. **Grace period for the old key.** `rotate-key` refuses the old key at once. A `--keep-old <duration>` (two keys in the key map until the time passes) would remove the outage between the rotation and the relink, at the price of a second secret, a timer to clean it and a rule for what a restart does. **Recommended: not in rc4**; the outage is documented, the administrator rotates when it is acceptable.
 3. **Should `install proxy nginx` refresh the link file by itself** when its key, certificate or server name changes? **Recommended: no, warn** ([§3](#3-component-proxy-nginx-export-link---refresh)): the install does not write secret files it did not write before. If wanted, it is a flag (`--refresh-link`), not the default.
 4. **`show-certificate` without root?** A certificate is public, and `status` shows its names; reading it as a user would need the files readable by users. **Recommended: root**, like the other actions of the proxy; revisit when a non-root use appears.
-5. **One recreation of the API container for several endpoints.** `add-endpoint` recreates the container for each call; `relink` of N models would recreate it N times. The commands could take the endpoints together. **Recommended: do it if cheap in `librechat.sh`, else accept N recreations** (the link script has the same cost today).
+5. **One recreation of the API container for several endpoints.** `add-endpoint` recreates the container for each call; `relink` of N models would recreate it N times. The commands could take the endpoints together. **Recommended: do it if cheap in `libre-chat.sh`, else accept N recreations** (the link script has the same cost today).
 6. **`--endpoint` for hand-added endpoints**: is it worth its two forms (`=<model>`, `--as`)? Only a rename while repointing needs `--as`. **Recommended: keep `--endpoint` and `--as`**; both are removable without touching the rest.
 7. **Rotation of the key of the other components** (the database password of LibreChat, the secrets of another engine): out of scope here, which is the API key of the proxy only.
 

@@ -6,14 +6,15 @@
 # config new, config edit, script and deliver (hand over to vm_script/).
 set -euo pipefail
 
-readonly CLI_VERSION=0.1.0-rc4
+readonly CLI_VERSION=0.3.0
 # Short commit hash, stamped by package/build.sh; empty in a checkout, where git answers.
 readonly CLI_COMMIT=
+readonly READING_ACTIONS="status describe list-models list-upstreams list-endpoints show-key show-certificate suggest check size plan"
 readonly CHANGING_ACTIONS=" install uninstall add-model remove-model add-upstream remove-upstream add-site remove-site add-endpoint remove-endpoint export-link "
 
 # --- Locating the tree ----------------------------------------------------------
 
-# version_line: the version, then the short commit hash when known: 0.1.0-rc4 (abc1234)
+# version_line: the version, then the short commit hash when known: 0.2.0 (abc1234)
 version_line() {
     local commit=$CLI_COMMIT
     if [[ -z "$commit" ]]; then
@@ -166,7 +167,7 @@ print_tree() {
 
 usage() {
     cat <<'EOF'
-Usage: easy-cs-ai [--verbose] [--dry-run] [--json] <command> [arguments]
+Usage: easy-cs-ai <command> [arguments] [--verbose] [--dry-run] [--json]
 
 AI agent or program: run `easy-cs-ai guide` first, it tells how to use this CLI.
 
@@ -203,10 +204,18 @@ resolve_script() {
 # run_script <type> <name> <args…>: run a script, passing streams through.
 run_script() {
     local path rc=0 label
-    path="$(resolve_script "$1" "$2")"
+    # `set -e` is off when the caller tests the status: without this an unknown name ran `bash ""` (exit 127)
+    path="$(resolve_script "$1" "$2")" || return "$?"
     label="${3:-} $1 $2"
     shift 2
-    bash "$path" "$@" "${GFLAGS[@]}" || rc=$?
+    local flags=("${GFLAGS[@]}")
+    # an action that only reads refuses --dry-run: it is what the dry run of a command reads
+    if [[ " $READING_ACTIONS " == *" ${1:-} "* ]]; then
+        local f
+        flags=()
+        for f in "${GFLAGS[@]}"; do [[ "$f" == --dry-run ]] || flags+=("$f"); done
+    fi
+    bash "$path" "$@" "${flags[@]}" || rc=$?
     record_step "$label" "$rc"
     return "$rc"
 }
@@ -214,6 +223,7 @@ run_script() {
 # --- status -----------------------------------------------------------------------
 
 cmd_status() {
+    no_argument status "$@"
     _require_jq
     local name json rc=0 type status_json script rows=() unhealthy=0 unreadable=0
     local names
@@ -390,6 +400,7 @@ cmd_install() {
         fail "$EXIT_USAGE" "install $type needs a component name" "easy-cs-ai install $type $(rank_one "$type"), or easy-cs-ai install $type --defaults"
     fi
     ((DRY)) || need_root install "$@"
+    check_install_options "$type" "$name" "$defaults" "${args[@]}"
     if [[ -n "$name" ]]; then
         install_one "$type" "$name" "$defaults" "${args[@]}"
         return
@@ -412,6 +423,32 @@ cmd_install() {
     # The models come last: the chat interface is then there to be linked.
     for engine in "${fresh_engines[@]}"; do
         add_default_model "$engine"
+    done
+}
+
+# check_install_options <type-or-empty> <name-or-empty> <with-defaults> <args…>:
+# every component that would receive the options accepts them, and at least one
+# receives them (docs/spec-cli-options.md). Nothing is installed.
+check_install_options() {
+    local type="$1" name="$2" t rank targets=() target
+    shift 3
+    (($# > 0)) || return 0
+    if [[ -n "$name" ]]; then
+        targets=("$type $name")
+    else
+        for t in ${type:-"${TYPES[@]}"}; do
+            [[ -z "$(state_list "$t")" ]] || continue
+            rank="$(rank_lookup "$t")"
+            [[ -n "$rank" && -f "$(script_path "$t" "$rank")" ]] || continue
+            targets+=("$t $rank")
+        done
+    fi
+    ((${#targets[@]})) || fail "$EXIT_USAGE" "nothing is left to install, so $* would have no effect"
+    for target in "${targets[@]}"; do
+        read -r t rank <<<"$target"
+        local path
+        path="$(resolve_script "$t" "$rank")" || exit "$?"
+        bash "$path" check-options install "$@" "${GFLAGS[@]}" || exit "$?"
     done
 }
 
@@ -541,14 +578,22 @@ uninstall_order() {
 
 cmd_uninstall() {
     local type="" name="" all=0 args=() arg
-    for arg in "$@"; do
+    while (($#)); do
+        arg="$1"
+        shift
         case "$arg" in
         --all) all=1 ;;
         --defaults) fail "$EXIT_USAGE" "--defaults is not accepted by uninstall" ;;
         --purge | --force) args+=("$arg") ;;
-        -*) args+=("$arg") ;;
+        --lock-timeout)
+            (($#)) || fail "$EXIT_USAGE" "--lock-timeout needs a value"
+            args+=("$arg" "$1")
+            shift
+            ;;
+        --lock-timeout=*) args+=("$arg") ;;
+        -*) fail "$EXIT_USAGE" "unknown option for uninstall: $arg" ;;
         *)
-            if [[ -z "$type" ]]; then type="$arg"; elif [[ -z "$name" ]]; then name="$arg"; else args+=("$arg"); fi
+            if [[ -z "$type" ]]; then type="$arg"; elif [[ -z "$name" ]]; then name="$arg"; else fail "$EXIT_USAGE" "unexpected argument: $arg"; fi
             ;;
         esac
     done
@@ -583,6 +628,18 @@ cmd_uninstall() {
 # describe.native.env. What runs is shown on stderr
 # (--verbose) or planned (--dry-run), see docs/spec-cli.md#native-tool-commands.
 cmd_exec() {
+    local given=()
+    while [[ "${1:-}" == -* ]]; do
+        given+=("$1")
+        check_repeated "" "${given[@]}"
+        case "$1" in
+        --dry-run) DRY=1 ;;
+        --verbose) export EASY_CS_AI_VERBOSE=1 ;;
+        --json) fail "$EXIT_USAGE" "--json does not apply to exec: the output is the tool's" ;;
+        *) fail "$EXIT_USAGE" "unknown option for exec: $1" ;;
+        esac
+        shift
+    done
     local type="${1:-}" name="${2:-}" script desc state params env cmd line envs=() shown
     [[ -n "$type" ]] || fail "$EXIT_USAGE" "exec needs a component type, a name and a command" "easy-cs-ai exec <type> <name> <command> [arguments]"
     is_type "$type" || fail "$EXIT_USAGE" "unknown component type '$type'" "types: ${TYPES[*]}"
@@ -590,7 +647,6 @@ cmd_exec() {
     script="$(resolve_script "$type" "$name")"
     shift 2
     [[ $# -gt 0 ]] || fail "$EXIT_USAGE" "exec needs a command to run" "easy-cs-ai exec $type $name <command> [arguments]"
-    ((!_OPT_JSON)) || fail "$EXIT_USAGE" "--json does not apply to exec: the output is the tool's" "the options of the CLI go before the command, without --json"
     desc="$(bash "$script" describe)"
     cmd="$(jq -r '.native.command // empty' <<<"$desc")"
     [[ -n "$cmd" ]] || fail "$EXIT_USAGE" "$name has no program of its own to run"
@@ -629,8 +685,15 @@ component_rows() {
 # docs/spec-cli.md#dispatch. With no name it is a listing, a human rendering that has no JSON form.
 cmd_component() {
     local type="${1:-}" name="${2:-}" action="${3:-}" a t
+    # --verbose and --json aside, nothing comes before the action
+    for a in "$type" "$name"; do
+        [[ "$a" != --* || "$a" == --json || "$a" == --verbose ]] || misplaced "$a" component "$@"
+    done
+    if [[ "$type" == --verbose || "$type" == --json ]] && [[ -n "$name" ]]; then
+        misplaced "$type" component "$@"
+    fi
     if [[ -z "$name" || "$name" == --json ]]; then
-        local json="$_OPT_JSON"
+        local json=0
         for a in "$@"; do
             [[ "$a" != --json ]] || json=1
         done
@@ -650,9 +713,13 @@ cmd_component() {
     local script actions
     script="$(resolve_script "$type" "$name")"
     shift 2 || true
-    if [[ -z "$action" ]]; then
+    if [[ -z "$action" || "$action" == --help ]]; then
+        (($# <= 1)) || fail "$EXIT_USAGE" "unexpected argument: $2"
         run_script "$type" "$name" --help
         return
+    fi
+    if [[ "$action" == --* && "$action" != -- && "$action" != --version ]]; then
+        misplaced "$action" component "$type" "$name" "$@"
     fi
     if [[ "$action" != --* || "$action" == -- ]]; then
         # the actions come from the describe of the component, not from a list here
@@ -661,6 +728,9 @@ cmd_component() {
             fail "$EXIT_USAGE" "unknown action '$action' for $type $name"                 "actions: $actions; to run the program of the component: easy-cs-ai exec $type $name $action …"
         fi
     fi
+    for a in "$@"; do
+        [[ "$a" != --dry-run ]] || DRY=1
+    done
     if [[ "$CHANGING_ACTIONS" == *" $action "* ]] && ((!DRY)); then
         need_root component "$type" "$name" "$action"
     fi
@@ -703,7 +773,7 @@ cmd_integration() {
     names="$(integration_names)"
     valid="${names//$'\n'/ }"
     if [[ -z "$name" || "$name" == --* ]]; then
-        local json="$_OPT_JSON"
+        local json=0
         for a in "$@"; do
             [[ "$a" != --json ]] || json=1
         done
@@ -711,7 +781,8 @@ cmd_integration() {
             "it is a human rendering; the integrations are the files vm_script/lib/integration-<name>.sh"
         for a in "$@"; do
             case "$a" in
-            --json | --dry-run | --verbose) ;;
+            --json | --verbose) ;;
+            --dry-run) fail "$EXIT_USAGE" "--dry-run does not apply to the list of integrations" ;;
             *) fail "$EXIT_USAGE" "unexpected argument '$a'" "usage: easy-cs-ai integration [<name> [plan|apply|status|destroy ...]]" ;;
             esac
         done
@@ -736,10 +807,9 @@ cmd_integration() {
     fi
     export EASY_CS_AI_HOME="$HOME_DIR" EASY_CS_AI_CLI_VERSION="$CLI_VERSION" EASY_CS_AI_CLI="$CLI_SELF"
     export EASY_CS_AI_BIN="${EASY_CS_AI_BIN:-$CLI_SELF}"
-    # the global options (given before the command) go after the verb, where the library reads them
     exec bash -c 'lib="$1" name="$2"; shift 2
         source "$lib/integration.sh"; source "$lib/integration-$name.sh"
-        integration_main "$name" "$@"' integration "$lib" "$name" "$verb" "$@" "${GFLAGS[@]}"
+        integration_main "$name" "$@"' integration "$lib" "$name" "$verb" "$@"
 }
 
 # --- config new, config edit and script ------------------------------------------------------
@@ -775,32 +845,104 @@ changing() {
     fi
 }
 
-main() {
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-        --verbose) export EASY_CS_AI_VERBOSE=1; GFLAGS+=(--verbose) ;;
-        --dry-run) DRY=1; GFLAGS+=(--dry-run) ;;
-        --json) _OPT_JSON=1; GFLAGS+=(--json) ;;
-        --help) usage; return 0 ;;
-        --version) version_line; return 0 ;;
-        *) break ;;
+# misplaced <option> <words of the command line…>: an option given where it cannot go. The line suggested
+# is the one typed, with the general options moved to its end (docs/spec-cli-options.md).
+misplaced() {
+    local option="$1" word skipped=0 words=() options=()
+    shift
+    for word in "$@"; do
+        if [[ "$word" == "$option" ]] && ((!skipped)); then
+            skipped=1
+            continue
+        fi
+        case "$word" in
+        --dry-run | --json | --verbose) options+=("$word") ;;
+        *) words+=("$word") ;;
         esac
-        shift
     done
+    ((${#words[@]})) || words=("<command>")
+    local line=("${words[@]}" "${options[@]}" "$option")
+    fail "$EXIT_USAGE" "$option goes after the command: easy-cs-ai ${line[*]}"
+}
+
+# no_argument <command> <args…>: a command that takes nothing.
+no_argument() {
+    local command="$1"
+    shift
+    (($# == 0)) || fail "$EXIT_USAGE" "$command takes no argument (got '$1')"
+}
+
+# set_general_option <option> <command>: --verbose, --json or --dry-run, refused
+# on a command where it has no effect (docs/spec-cli-options.md).
+set_general_option() {
+    local option="$1" command="$2"
+    case "$option" in
+    --verbose) export EASY_CS_AI_VERBOSE=1 ;;
+    --json)
+        case "$command" in
+        help | version | "config new" | "config edit") fail "$EXIT_USAGE" "--json does not apply to $command" ;;
+        esac
+        _OPT_JSON=1
+        ;;
+    --dry-run)
+        case "$command" in
+        install | uninstall | add | remove | apply | script | deliver | run-phase | relink) ;;
+        "service start" | "service stop" | "service enable" | "service disable") ;;
+        "config new" | "config edit") ;;
+        *) fail "$EXIT_USAGE" "--dry-run does not apply to $command" ;;
+        esac
+        DRY=1
+        ;;
+    esac
+    GFLAGS+=("$option")
+}
+
+main() {
+    case "${1:-}" in
+    --help)
+        no_argument --help "${@:2}"
+        usage
+        return 0
+        ;;
+    --version)
+        no_argument --version "${@:2}"
+        version_line
+        return 0
+        ;;
+    --verbose | --dry-run | --json)
+        misplaced "$1" "$@"
+        ;;
+    -*) fail "$EXIT_USAGE" "unknown option: $1" "run: easy-cs-ai help" ;;
+    esac
     if [[ $# -eq 0 ]]; then
         usage >&2
         return "$EXIT_USAGE"
     fi
-    local command="$1" a rest=()
+    local command="$1" a rest=() words
     shift
+    # an option is given once; component is checked by the script, exec reads its own
     case "$command" in
-    status | service | add | remove | apply | config | script | deliver | catalog | host | guide | run-phase | relink)
-        # the general options are also accepted after these commands
+    component | exec) ;;
+    relink) check_repeated "--host --endpoint" "$@" ;;
+    deliver) check_repeated --only "$@" ;;
+    run-phase) check_repeated --host "$@" ;;
+    *) check_repeated "" "$@" ;;
+    esac
+    # the general options of a command of the CLI; after component they are the script's,
+    # and exec reads its own, before the type
+    case "$command" in
+    help | version | status | service | install | uninstall | add | remove | apply | config | script | deliver | catalog | host | guide | run-phase | relink)
+        words="$command"
+        case "$command" in
+        service | config)
+            [[ "${1:-}" != -* ]] || misplaced "$1" "$command" "$@"
+            words="$command ${1:-}"
+            ;;
+        run-phase) [[ "${1:-}" != -* ]] || misplaced "$1" "$command" "$@" ;;
+        esac
         for a in "$@"; do
             case "$a" in
-            --json) _OPT_JSON=1; GFLAGS+=(--json) ;;
-            --dry-run) DRY=1; GFLAGS+=(--dry-run) ;;
-            --verbose) export EASY_CS_AI_VERBOSE=1; GFLAGS+=(--verbose) ;;
+            --json | --dry-run | --verbose) set_general_option "$a" "$words" ;;
             *) rest+=("$a") ;;
             esac
         done
@@ -808,21 +950,14 @@ main() {
         ;;
     esac
     case "$command" in
-    install | uninstall)
-        # --json is the CLI's; --dry-run stays with the components, which print their own plan
-        for a in "$@"; do
-            case "$a" in
-            --json) _OPT_JSON=1; GFLAGS+=(--json) ;;
-            --dry-run) PLAN_ONLY=1; rest+=("$a") ;;
-            *) rest+=("$a") ;;
-            esac
-        done
-        set -- "${rest[@]}"
+    help)
+        no_argument help "$@"
+        usage
         ;;
-    esac
-    case "$command" in
-    help) usage ;;
-    version) version_line ;;
+    version)
+        no_argument version "$@"
+        version_line
+        ;;
     status) cmd_status "$@" ;;
     install) changing install cmd_install "$@" ;;
     uninstall) changing uninstall cmd_uninstall "$@" ;;

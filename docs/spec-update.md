@@ -57,7 +57,7 @@ Nothing in this list is touched by an update, whatever changes in the package:
 | --- | --- | --- |
 | **Models** | the data directory of the engine (`/usr/share/ollama/.ollama`) and `models` in the state | `data_dirs` are kept; the model list of the state is [the single source](spec-state-format.md#type-specific-fields), and `apply` brings back **no** model that was removed with `remove`, as [for a re-run](spec-cli.md#idempotence-and-resume) |
 | **Accounts and conversations** | the Docker volume of LibreChat (`docker-volume:<name>` in `data_dirs`) | a new image recreates the containers, never the volume |
-| **Registration state** | `registration_state` and `closed_by` of the LibreChat state | a re-run [never reopens a closed registration](decision-librechat-install.md) |
+| **Registration state** | `registration_state` and `closed_by` of the LibreChat state | a re-run [never reopens a closed registration](decision-libre-chat-install.md) |
 | **Secrets** | `/etc/easy-cs-ai/secrets/` (API key of the proxy, JWT and database secrets, keys of the endpoints), `0600` | a secret is generated once and reused ([contract](spec-script-contract.md#secrets)) |
 | **Certificate** | the one nginx serves | [regenerated only when it no longer covers the server name](spec-multi-vm.md#the-certificate-of-the-engine-vm) |
 | **State** | `components/*.json`, the defaults, `installed_at` | writers [preserve unknown fields](spec-state-format.md#writing-rules); `installed_at` is kept from the first write |
@@ -96,6 +96,7 @@ The same holds for an update whose new package changes no component: `apply` rep
 | The new package cannot read the state (`schema_version` higher than it knows, or a damaged file) | exit 1 before any change, naming the file | install the package that wrote it, or repair the file |
 | The configuration no longer validates with the new package (an option removed or renamed) | `apply` and `script` stop at the validation (exit 2, JSON path), **before any side effect** | edit the file (`config edit`), run again |
 | The upgrade of LibreChat fails after its containers were recreated | the volume is untouched, so accounts and conversations are kept; the unit may be down | run again; if the image cannot start, install the previous package and run `apply` with it (a downgrade done knowingly, data kept) |
+| LibreChat was installed by `v0.1.0-rc4` or older, under the name `librechat` | the install script stops, exit 4, nothing changed; accounts and conversations are **not** carried over ([rename](decision-readable-names.md)) | uninstall it with the previous package, then update |
 | A VM is interrupted halfway (reboot, loss of the shell) | the next run resumes; the lock is released with the process | run again |
 | A link file of another generation on the link phase | refused, exit 1, naming the two generations | run the install script of the engine VM of the same folder, copy its link file |
 | Machine stopped between packages (the engine VM updated, the web VM not) | each VM works with its own package; the link keeps working, since the API of the proxy does not change with a package | update the other VM when convenient |

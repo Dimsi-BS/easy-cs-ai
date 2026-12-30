@@ -136,8 +136,8 @@ fake_docker() {
 
 @test "ensure_docker records nothing in the pending manifest: Docker is shared and stays" {
     os_release 'ID=ubuntu' 'VERSION_CODENAME=noble'
-    sh "pending_begin chat-interface librechat; ensure_docker; pending_read librechat"
+    sh "pending_begin chat-interface libre-chat; ensure_docker; pending_read libre-chat"
     [ "$status" -eq 0 ]
-    run jq -c '[.files, .units, .data_dirs]' "$EASY_CS_AI_ROOT/var/lib/easy-cs-ai/pending/librechat.json"
+    run jq -c '[.files, .units, .data_dirs]' "$EASY_CS_AI_ROOT/var/lib/easy-cs-ai/pending/libre-chat.json"
     [ "$output" = '[[],[],[]]' ]
 }

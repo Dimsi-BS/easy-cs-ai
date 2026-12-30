@@ -7,7 +7,7 @@ y  # proxy
 y  # engine
   # engine: ollama
 y  # chat-interface
-  # chat-interface: librechat
+  # chat-interface: libre-chat
   # nginx --port
   # nginx --bind
   # nginx --site-port
@@ -20,15 +20,15 @@ ai.example.org  # nginx --server-name
   # ollama options: defaults
   # ollama options: defaults
   # ollama options: defaults
-  # librechat --port
-  # librechat --bind
-  # librechat --db-port
-false  # librechat --allow-registration
-  # librechat --version
-  # librechat --health-timeout
-  # librechat --lock-timeout
+  # libre-chat --port
+  # libre-chat --bind
+  # libre-chat --db-port
+false  # libre-chat --allow-registration
+  # libre-chat --version
+  # libre-chat --health-timeout
+  # libre-chat --lock-timeout
 n  # llmfit is not installed here: install it now? no
 llama3.2:3b  # models to add
 y  # confirm
   # add another VM: no (default)
-  # llama3.2:3b is shown in librechat: yes, the default
+  # llama3.2:3b is shown in libre-chat: yes, the default

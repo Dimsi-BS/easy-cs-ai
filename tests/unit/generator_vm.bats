@@ -662,25 +662,25 @@ TWO_VM_SESSION=("${VM1_ANSWERS[@]}" y "${VM2_ANSWERS[@]}" n "")
         { "component": "engine/ollama", "name": "ollama", "models": [ { "model": "llama3.2:3b", "name": "llama3.2:3b", "force": true } ] } ] },
     { "name": "web", "components": [
         { "component": "proxy/nginx" },
-        { "component": "chat-interface/librechat", "name": "librechat" } ] }
+        { "component": "chat-interface/libre-chat", "name": "libre-chat" } ] }
   ],
   "links": [ { "model": { "vm_ref": "engine", "component_ref": "ollama", "model_ref": "llama3.2:3b" },
-               "chat_interface": { "vm_ref": "web", "component_ref": "librechat" } } ]
+               "chat_interface": { "vm_ref": "web", "component_ref": "libre-chat" } } ]
 }
 JSON
     run --separate-stderr bash "$CLI" config validate real.json --target fresh --json
     [ "$status" -eq 0 ]
     [ "$(jq '.next_steps | length' <<<"$output")" -eq 4 ]
     nginx="$(bash "$REAL/proxy/nginx.sh" describe)"
-    librechat="$(bash "$REAL/chat-interface/librechat.sh" describe)"
+    libre_chat="$(bash "$REAL/chat-interface/libre-chat.sh" describe)"
     for a in export-link install; do
         jq -e --arg a "$a" '.actions | index($a)' <<<"$nginx" >/dev/null
     done
     jq -e '.options | map(.name) | index("server-name")' <<<"$nginx" >/dev/null
     for o in model api-key-file ca-file; do
-        jq -e --arg o "$o" '.action_options["add-endpoint"] | map(.name) | index($o)' <<<"$librechat" >/dev/null
+        jq -e --arg o "$o" '.action_options["add-endpoint"] | map(.name) | index($o)' <<<"$libre_chat" >/dev/null
     done
-    jq -e '.actions | index("add-endpoint")' <<<"$librechat" >/dev/null
+    jq -e '.actions | index("add-endpoint")' <<<"$libre_chat" >/dev/null
     [ "$(jq -c '[.warnings[] | select(.code == "engine_address_unknown") | .vm_ref]' <<<"$(bash "$CLI" config validate real.json --target fresh --json)")" = '["engine"]' ]
 }
 

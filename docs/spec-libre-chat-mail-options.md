@@ -2,13 +2,13 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed on 2026-10-10, **not implemented**. Extends [decision: how LibreChat is installed](decision-librechat-install.md) (point 5 and its open questions). It is **not part of `install --defaults`**: the defaults stay as specified there (open until the first account, then closed). This is for an administrator who has tried the product and generates the [VM post-install script](spec-vm-generator.md) for a real use.
+**Status:** proposed on 2026-10-10, **not implemented**. Extends [decision: how LibreChat is installed](decision-libre-chat-install.md) (point 5 and its open questions). It is **not part of `install --defaults`**: the defaults stay as specified there (open until the first account, then closed). This is for an administrator who has tried the product and generates the [VM post-install script](spec-vm-generator.md) for a real use.
 
 ## Goal
 
-Let an administrator describe, in the [configuration file](spec-config.md) or on the command line, a LibreChat where **people of one e-mail domain sign up by themselves and must verify their address**. Nothing here is a new component: it is options of the existing `chat-interface librechat` script, validated through its `describe` like the others, so that `apply` and the generator accept them with no code specific to LibreChat.
+Let an administrator describe, in the [configuration file](spec-config.md) or on the command line, a LibreChat where **people of one e-mail domain sign up by themselves and must verify their address**. Nothing here is a new component: it is options of the existing `chat-interface libre-chat` script, validated through its `describe` like the others, so that `apply` and the generator accept them with no code specific to LibreChat.
 
-The project does not provide a mail server in this step: LibreChat sends its mail through an **SMTP relay the administrator gives** (their own server, a provider). An optional `mail` component, planned in the [open questions](decision-librechat-install.md#open-questions), may later provide one.
+The project does not provide a mail server in this step: LibreChat sends its mail through an **SMTP relay the administrator gives** (their own server, a provider). An optional `mail` component, planned in the [open questions](decision-libre-chat-install.md#open-questions), may later provide one.
 
 ## Why a domain list alone is refused
 
@@ -16,11 +16,11 @@ LibreChat's `registration.allowedDomains` checks the **text** of the address. Wi
 
 ## Options
 
-All on `chat-interface librechat`, in `describe` (so the generator asks for them in its options step and `config validate` checks them). An empty value means "not set". LibreChat names in the last column are those of 0.8.7 **to confirm** on the VM before the implementation.
+All on `chat-interface libre-chat`, in `describe` (so the generator asks for them in its options step and `config validate` checks them). An empty value means "not set". LibreChat names in the last column are those of 0.8.7 **to confirm** on the VM before the implementation.
 
 | Option | Env | Type, default | Meaning | LibreChat |
 | --- | --- | --- | --- | --- |
-| `public-url` | `EASY_CS_AI_LIBRECHAT_PUBLIC_URL` | string, empty | The URL people use, the one inside the verification link. Empty: derived as today (`https://<server-name>:<site-port>` from the proxy, else the loopback URL) | `DOMAIN_CLIENT`, `DOMAIN_SERVER` |
+| `public-url` | `EASY_CS_AI_LIBRE_CHAT_PUBLIC_URL` | string, empty | The URL people use, the one inside the verification link. Empty: derived as today (`https://<server-name>:<site-port>` from the proxy, else the loopback URL) | `DOMAIN_CLIENT`, `DOMAIN_SERVER` |
 | `email-verification` | `…_EMAIL_VERIFICATION` | boolean, `false` | (Forced on by `--registration domain`.) An account must verify its address by the mail LibreChat sends before it can log in | `ALLOW_UNVERIFIED_EMAIL_LOGIN=false` |
 | `registration-domains` | `…_REGISTRATION_DOMAINS` | string, empty | Comma-separated e-mail domains allowed to sign up (`corp.com,corp.fr`); required by, and only valid with, `--registration domain` | `registration.allowedDomains` of `librechat.yaml` |
 | `smtp-host` | `…_SMTP_HOST` | string, empty | Host name or address of the SMTP relay | `EMAIL_HOST` |
@@ -33,7 +33,7 @@ All on `chat-interface librechat`, in `describe` (so the generator asks for them
 | `smtp-from-name` | `…_SMTP_FROM_NAME` | string, `LibreChat` | Sender name | `EMAIL_FROM_NAME` |
 | `smtp-check` | `…_SMTP_CHECK` | boolean, `true` | Check the relay before changing anything (see [Check](#the-check-of-the-relay)) | none |
 
-The sign-up itself is set by the `registration` option of the [decision](decision-librechat-install.md#the-registration-option) (`first-account` by default, `open`, `domain`, `closed`); the options below only matter for `domain`, and for the mail of the other modes. `registration-domains` is the list of `domain`.
+The sign-up itself is set by the `registration` option of the [decision](decision-libre-chat-install.md#the-registration-option) (`first-account` by default, `open`, `domain`, `closed`); the options below only matter for `domain`, and for the mail of the other modes. `registration-domains` is the list of `domain`.
 
 ### Validation (exit 2, before any side effect)
 
@@ -45,25 +45,25 @@ Same rules in `describe` (type, `values`, `min`, `max`) for what a program can c
 - `smtp-security` `none` with a host that is not the loopback: error (the password and the mails would travel in clear). `smtp-allow-selfsigned` `true` gives a `WARN` (the relay is not authenticated).
 - `smtp-user` set with no password source, or a password given with no user: error.
 - `smtp-from` must be one address (`name@domain`), `smtp-from-name` a single line with no control character.
-- No value may contain a newline or a NUL: they are written to `librechat.env`.
+- No value may contain a newline or a NUL: they are written to `libre-chat.env`.
 
 ## The SMTP password
 
-A secret option, with the [channels of the contract](spec-script-contract.md#secrets): `--smtp-password-file <path>` (mode `0600` or stricter), the variable `EASY_CS_AI_LIBRECHAT_SMTP_PASSWORD`, or `-` for stdin. In the configuration file, `{ "file": … }` or `{ "env": … }`, never a literal (see [spec: config](spec-config.md#secrets)); the file or the variable must therefore exist on the VM **before** the script runs, which the generator documents (the user-data of a cloud is not confidential).
+A secret option, with the [channels of the contract](spec-script-contract.md#secrets): `--smtp-password-file <path>` (mode `0600` or stricter), the variable `EASY_CS_AI_LIBRE_CHAT_SMTP_PASSWORD`, or `-` for stdin. In the configuration file, `{ "file": … }` or `{ "env": … }`, never a literal (see [spec: config](spec-config.md#secrets)); the file or the variable must therefore exist on the VM **before** the script runs, which the generator documents (the user-data of a cloud is not confidential).
 
 **One difference with the other secrets: it is never generated.** The contract generates a secret when none is given; a made-up relay password is meaningless. `describe` declares the option `"sources": ["file", "env"]` ([contract](spec-script-contract.md#describe)); `{ "generate": true }` for it is a `secret_source` error of `config validate`, and a missing source with a `smtp-user` is the usage error above.
 
-It is stored in `/etc/easy-cs-ai/secrets/librechat.smtp-password` (mode `0600`, root), **kept by every later run** like the other secrets, and written into `librechat.env` as `EMAIL_PASSWORD`. A later run without the option keeps the stored one; giving it again replaces it, which recreates the `api` container. It never appears in a log, `--dry-run`, `describe`, `status`, the state or the journal. To test before the implementation: a password with spaces, `$`, `#`, quotes and `\` must reach LibreChat unchanged through the compose `env_file` (otherwise the file writer quotes or refuses the character, and says so).
+It is stored in `/etc/easy-cs-ai/secrets/libre-chat.smtp-password` (mode `0600`, root), **kept by every later run** like the other secrets, and written into `libre-chat.env` as `EMAIL_PASSWORD`. A later run without the option keeps the stored one; giving it again replaces it, which recreates the `api` container. It never appears in a log, `--dry-run`, `describe`, `status`, the state or the journal. To test before the implementation: a password with spaces, `$`, `#`, quotes and `\` must reach LibreChat unchanged through the compose `env_file` (otherwise the file writer quotes or refuses the character, and says so).
 
 ## Rendering
 
-- `librechat.env` gets two blocks, `${LC_EMAIL_BLOCK}` (the `EMAIL_*` lines, only the ones whose option is set, and `ALLOW_UNVERIFIED_EMAIL_LOGIN`) and the `DOMAIN_CLIENT` / `DOMAIN_SERVER` lines from `public-url` (else as today). Like `LC_ENDPOINTS_BLOCK` for `librechat.yaml`, the template stays a plain `envsubst` file.
+- `libre-chat.env` gets two blocks, `${LC_EMAIL_BLOCK}` (the `EMAIL_*` lines, only the ones whose option is set, and `ALLOW_UNVERIFIED_EMAIL_LOGIN`) and the `DOMAIN_CLIENT` / `DOMAIN_SERVER` lines from `public-url` (else as today). Like `LC_ENDPOINTS_BLOCK` for `librechat.yaml`, the template stays a plain `envsubst` file.
 - `librechat.yaml` gets `${LC_REGISTRATION_BLOCK}`: a `registration:` entry with `allowedDomains:` (the validated list, one per line) when `registration-domains` is set, nothing otherwise. `add-endpoint` and `remove-endpoint`, which rewrite this file, keep the block (the options are read from the recorded `params`, as `adopt_recorded_params` does for the others).
 - A change of any of these options **recreates only the `api` container**, once, and only when a rendered file changed (the rule of the script). Which of them LibreChat reads at start only, and whether `librechat.yaml` needs the recreation too, is to be confirmed.
 
 ## Registration modes
 
-One option, `registration`, defined in the [decision](decision-librechat-install.md#the-registration-option): `first-account` (default), `open`, `domain`, `closed`. This spec adds what `domain` needs and how the mail options combine with each mode:
+One option, `registration`, defined in the [decision](decision-libre-chat-install.md#the-registration-option): `first-account` (default), `open`, `domain`, `closed`. This spec adds what `domain` needs and how the mail options combine with each mode:
 
 | Mode | `registration-domains` | Verification | Notes |
 | --- | --- | --- | --- |
@@ -79,7 +79,7 @@ A mode and an option that do not go together are a usage error (exit 2) naming b
 LibreChat makes the **first account** its administrator. With verification and a domain on from the install:
 
 - the first account must **match the domain** and **verify its address** like any other. If the relay is wrong, nobody can log in at all; this is why the relay is [checked at install](#the-check-of-the-relay) and `test-mail` exists;
-- an administrator whose address is **outside the domain** cannot register; they create their account with the native command (`easy-cs-ai exec chat-interface librechat exec api npm run create-user`, which works with the registration closed). **Observed on 2026-10-10 (LibreChat 0.8.7, no mail service configured)**: a sign-up answers "Please check your email to verify your email address" yet the account is stored with `emailVerified: true`, and `create-user` also creates it verified (`--email-verified=false` printed `true`), so with **no mail service the verification flag means nothing**; what happens with a mail service configured is still to test, as is whether an account created **before** the verification was turned on can still log in afterwards. `create-user` takes `<email> <name> <username>` as arguments and asks for the password on stdin when it is not the 4th argument (which is not recommended); several prompts piped on one stdin did not work, one password on stdin did. The result decides what to document, and perhaps whether the script must mark the accounts present at the switch as verified.
+- an administrator whose address is **outside the domain** cannot register; they create their account with the native command (`easy-cs-ai exec chat-interface libre-chat exec api npm run create-user`, which works with the registration closed). **Observed on 2026-10-10 (LibreChat 0.8.7, no mail service configured)**: a sign-up answers "Please check your email to verify your email address" yet the account is stored with `emailVerified: true`, and `create-user` also creates it verified (`--email-verified=false` printed `true`), so with **no mail service the verification flag means nothing**; what happens with a mail service configured is still to test, as is whether an account created **before** the verification was turned on can still log in afterwards. `create-user` takes `<email> <name> <username>` as arguments and asks for the password on stdin when it is not the 4th argument (which is not recommended); several prompts piped on one stdin did not work, one password on stdin did. The result decides what to document, and perhaps whether the script must mark the accounts present at the switch as verified.
 
 ## The check of the relay
 
@@ -87,12 +87,12 @@ When `smtp-host` is set and `smtp-check` is `true`, `install` checks the relay i
 
 A check that passes proves the relay accepts the connection and the login, **not that the mail reaches the mailbox** (the receiving side may still refuse the sender). So there is also an action to prove it end to end:
 
-`easy-cs-ai component chat-interface librechat test-mail <address>`: sends one test mail from `smtp-from` through the recorded relay (`curl`, the stored password, same security) and prints what the relay answered. Read-only for the installation (no recreation, nothing recorded); not journaled with the address. Added to the `actions` of `describe`. It does not need LibreChat running.
+`easy-cs-ai component chat-interface libre-chat test-mail <address>`: sends one test mail from `smtp-from` through the recorded relay (`curl`, the stored password, same security) and prints what the relay answered. Read-only for the installation (no recreation, nothing recorded); not journaled with the address. Added to the `actions` of `describe`. It does not need LibreChat running.
 
 ## State, status and logs
 
 - `params` records the non-secret options: `public-url`, `email-verification`, `registration-domains`, `smtp-host`, `smtp-port`, `smtp-security`, `smtp-allow-selfsigned`, `smtp-user`, `smtp-from`, `smtp-from-name`, `smtp-check`. Never the password; the file is listed in `secrets`. The journal carries the same non-secret set.
-- `status` shows `registration` (the mode asked and whether it is open or closed, see the [registration option](decision-librechat-install.md#the-registration-option)) and, when the verification is on, the relay as `host:port`, with no probe (a mail relay is not health-checked at each `status`).
+- `status` shows `registration` (the mode asked and whether it is open or closed, see the [registration option](decision-libre-chat-install.md#the-registration-option)) and, when the verification is on, the relay as `host:port`, with no probe (a mail relay is not health-checked at each `status`).
 - `uninstall` keeps the password file with the other secrets, `--purge` removes it.
 
 ## Generator and configuration file
@@ -100,7 +100,7 @@ A check that passes proves the relay accepts the connection and the login, **not
 No code specific to these options: the generator reads `describe`, so they appear in its options step (`smtp-password` as a secret, asked as a path or a variable name, never a value). A configuration:
 
 ```json
-{ "type": "chat-interface", "name": "librechat", "options": {
+{ "type": "chat-interface", "name": "libre-chat", "options": {
     "registration": "domain",
     "public-url": "https://chat.corp.com",
     "registration-domains": "corp.com",
