@@ -148,7 +148,7 @@ easy-cs-ai service status
 sudo easy-cs-ai service stop --all
 # start it again (engine first), each component waits to be healthy
 sudo easy-cs-ai service start --all
-# one component
+# one component (--force: what shows the models of the engine is still running)
 sudo easy-cs-ai service stop engine ollama --force
 # do not start at boot any more, and stop now
 sudo easy-cs-ai service disable --all --now
@@ -161,7 +161,7 @@ sudo easy-cs-ai service enable --all --now
 - **`status` reports a stopped component as not healthy** (exit 6): it asks systemd whether the unit is active. This is expected while you stopped it on purpose.
 - **`disable` does not uninstall:** the state, the configuration, the data and the secrets stay, and `install` or `apply` on a component enables and starts its unit again (`apply` reports it as `started`). To remove a component for good, see [below](#remove-the-stack-of-a-vm).
 - **Several VMs:** the units are those of the VM you type on. A web VM whose engine VM is stopped keeps its endpoints, and its models answer an error until the engine VM is back.
-- **Test:** bats (`cli_service.bats`: the units of the state and of the models, the order, the refusals, `--now`, the implied stop of LibreChat, the health wait and exit 6, `--dry-run`, the state untouched, `--json`, `service status`) with a fake `systemctl`. Scenario: `lifecycle.sh` step 3b, run on a VM on 2026-12-30 (stop, start, disable then a reboot with no LibreChat container coming back, `enable --now` then a reboot, `install` and the generated script bringing stopped components back). **Not run on a VM:** the units of vLLM (they need a GPU). The stop of the engine alone while LibreChat runs is **not** refused ([TODO.md](../TODO.md#command-line)).
+- **Test:** bats (`cli_service.bats`: the units of the state and of the models, the order, the refusals, `--now`, the implied stop of LibreChat, the health wait and exit 6, `--dry-run`, the state untouched, `--json`, `service status`) with a fake `systemctl`. Scenario: `lifecycle.sh` step 3b, run on a VM on 2026-12-30 (stop, start, disable then a reboot with no LibreChat container coming back, `enable --now` then a reboot, `install` and the generated script bringing stopped components back). **Not run on a VM:** the units of vLLM (they need a GPU).
 
 ## Update to a newer package
 

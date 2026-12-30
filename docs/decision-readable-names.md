@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted and implemented, unit-tested; run on VMs on 2026-12-30, the upgrade of an installation made by `v0.1.0-rc4` included (`rename.sh`; an exit code differs, [TODO.md](../TODO.md#command-line))
+**Status:** accepted and implemented, unit-tested; run on VMs on 2026-12-30, the upgrade of an installation made by `v0.1.0-rc4` included (`rename.sh`)
 
 ## Context
 

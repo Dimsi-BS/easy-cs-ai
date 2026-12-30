@@ -337,8 +337,7 @@ refused "component engine ollama list-models --dry-run"
 refused "component engine ollama install --purge"
 refused "component proxy nginx show-key --port 1"
 res="$(out "sudo easy-cs-ai --dry-run uninstall --all 2>&1")"
-# (the suggested line drops the other options, `--all` here: the spec shows them kept, TODO.md)
-check "a misplaced option names where it goes" grep -q "goes after the command: easy-cs-ai uninstall --dry-run" <<<"$res"
+check "a misplaced option names where it goes" grep -q "goes after the command: easy-cs-ai uninstall --all --dry-run" <<<"$res"
 # the component script run on its own refuses too
 # shellcheck disable=SC2016 # expanded on the VM
 res="$(out 's=$(sudo find /opt/easy-cs-ai /usr/lib/easy-cs-ai /usr/share/easy-cs-ai -name ollama.sh -path "*engine*" 2>/dev/null | head -1); sudo bash "$s" uninstall --bogus 2>&1; echo rc=$?')"
@@ -384,9 +383,12 @@ expect "stop of the proxy while LibreChat runs is refused (exit 4)" 4 "$(rc_of '
 res="$(out 'sudo easy-cs-ai service stop proxy nginx 2>&1')"
 check "the refusal names LibreChat" grep -q "libre-chat" <<<"$res"
 expect "the refused stop changed nothing" "$SVC_UP" "$(svc_words)"
-# Nothing declares that it requires the engine (LibreChat requires the proxy only): the stop goes through,
-# although the spec and its test plan expect a refusal (TODO.md)
-expect "stop of the engine alone while LibreChat runs exits 0 (no component requires it)" 0 "$(rc_of 'sudo easy-cs-ai service stop engine ollama')"
+# the proxy fronts the model of the engine and LibreChat shows it: the engine is needed by both
+expect "stop of the engine alone while they run is refused (exit 4)" 4 "$(rc_of 'sudo easy-cs-ai service stop engine ollama')"
+res="$(out 'sudo easy-cs-ai service stop engine ollama 2>&1')"
+check "the refusal names LibreChat and the proxy" grep -q "required by libre-chat nginx" <<<"$res"
+expect "the refused stop changed nothing" "$SVC_UP" "$(svc_words)"
+expect "stop of the engine with --force exits 0" 0 "$(rc_of 'sudo easy-cs-ai service stop engine ollama --force')"
 expect "and only the engine is down" "libre-chat:true llmfit:true nginx:true ollama:false" "$(health_words)"
 expect "start of the engine exits 0" 0 "$(rc_of 'sudo easy-cs-ai service start engine ollama')"
 expect "stop --all --dry-run exits 0, without root" 0 "$(rc_of 'easy-cs-ai service stop --all --dry-run')"

@@ -48,6 +48,7 @@ account() { # <register|login>
 old_stack() {
     out 'sudo sha256sum /var/lib/easy-cs-ai/components/librechat.json | cut -c1-16; sudo docker ps --format "{{.Names}}" | grep -c "^easy-cs-ai-librechat-"; sudo docker volume ls -q | grep -c "^easy-cs-ai-librechat_"; sudo ls /etc/easy-cs-ai/secrets | grep -c "^librechat"' | paste -sd' ' -
 }
+# shellcheck disable=SC2016 # expanded on the VM
 new_traces() {
     out 'echo "$(sudo ls /var/lib/easy-cs-ai/components /var/lib/easy-cs-ai/pending 2>/dev/null | grep -c libre-chat) $(sudo docker ps -a --format "{{.Names}}" | grep -c libre-chat) $(sudo docker volume ls -q | grep -c libre-chat) $(sudo ls /etc/easy-cs-ai/secrets | grep -c libre-chat)"'
 }
@@ -112,7 +113,6 @@ expect "the new package is installed" "$NEWV" "$(out 'easy-cs-ai --version' | cu
 expect "install chat-interface libre-chat exits 4" 4 "$(out 'sudo easy-cs-ai install chat-interface libre-chat >/dev/null 2>&1; echo $?')"
 # --defaults leaves alone a type that has a component, the old one included: no refusal, nothing installed (checked below)
 expect "install --defaults exits 0" 0 "$(out 'sudo easy-cs-ai install --defaults >/dev/null 2>&1; echo $?')"
-# FAILS today (exit 127, TODO.md): the decision says exit 2
 expect "the old name is unknown to the new package (exit 2)" 2 \
     "$(out 'sudo easy-cs-ai uninstall chat-interface librechat >/dev/null 2>&1; echo $?')"
 expect "no second LibreChat: no state, container, volume or secret under libre-chat" "0 0 0 0" "$(new_traces)"

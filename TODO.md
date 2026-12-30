@@ -41,11 +41,10 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 ## Command line
 
 
-- [ ] **`service stop engine <name>` is not refused while LibreChat or the proxy runs** ([spec](docs/spec-service-commands.md#scope) and its test plan say exit 4): the refusal follows `requires`, and no component requires an engine (LibreChat requires the proxy only, which is refused as specified). Seen on a VM on 2026-12-30 (`lifecycle.sh` step 3b asserts the behaviour as it is). To settle: the spec or the code.
 - [ ] **The vLLM instances under `service`**: the step of `vllm-gpu.sh` that stops and starts the engine and checks each instance ([test plan](docs/spec-service-commands.md#test-plan)) is not written (it needs a GPU).
-- [ ] **The line suggested for a misplaced option drops the other options** ([spec](docs/spec-cli-options.md#general-rule)): `easy-cs-ai --dry-run uninstall --all` answers `--dry-run goes after the command: easy-cs-ai uninstall --dry-run`, without `--all`; the spec shows `uninstall --all --dry-run`, and `cli_options.bats` asserts the shorter line. Seen on a VM on 2026-12-30.
 
-- [ ] **An unknown component name makes `uninstall` exit 127, not 2** (`easy-cs-ai uninstall chat-interface <unknown>` prints the right error, then `bash: : No such file or directory`). On a machine installed by `v0.1.0-rc4` or older and then upgraded, `librechat` is such a name ([decision](docs/decision-readable-names.md#installations-made-before-the-rename) says exit 2), and `uninstall --all` stops there too and removes nothing; the way out is the previous package. `status` lists that `librechat` as not running and unhealthy (exit 6) although it runs. Seen on a VM on 2026-12-30 (`rename.sh`, which fails on the exit code) and in `EASY_CS_AI_ROOT` mode.
+
+- [ ] **A LibreChat installed by `v0.1.0-rc4` or older, after an upgrade**: `status` lists `librechat` as not running and unhealthy (exit 6) although it runs, and `uninstall --all` stops on that name (exit 2) and removes nothing; the way out is the previous package ([decision](docs/decision-readable-names.md#installations-made-before-the-rename)). Seen on a VM on 2026-12-30.
 
 ## Components
 

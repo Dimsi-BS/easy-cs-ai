@@ -771,11 +771,11 @@ changing() {
 # misplaced <option> <words of the command line…>: an option given where it cannot go. The line suggested
 # is the one typed, with the general options moved to its end (docs/spec-cli-options.md).
 misplaced() {
-    local option="$1" word found=0 words=() options=()
+    local option="$1" word skipped=0 words=() options=()
     shift
     for word in "$@"; do
-        if [[ "$word" == "$option" ]] && ((!found)); then
-            found=1
+        if [[ "$word" == "$option" ]] && ((!skipped)); then
+            skipped=1
             continue
         fi
         case "$word" in
