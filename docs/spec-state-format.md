@@ -25,7 +25,7 @@ Principles:
   components/
     ollama.json               one file per installed component, carries its own `default` flag
     nginx.json
-    librechat.json
+    libre-chat.json
 /etc/easy-cs-ai/
   secrets/                    mode 0700, root; files 0600
     nginx.api-key
@@ -94,7 +94,7 @@ The default component of a type is **explicit**: it is the one whose file has `"
       "name": "llama3.2:3b",
       "added_at": "2026-10-02T09:20:01Z",
       "exposed_via": "nginx",
-      "linked_to": ["librechat"]
+      "linked_to": ["libre-chat"]
     }
   ]
 }
@@ -161,7 +161,7 @@ The default component of a type is **explicit**: it is the one whose file has `"
 COMPONENT     TYPE            VERSION   DEFAULT  RUNNING  HEALTHY  MODELS       URL
 ollama        engine          0.5.7     yes      yes      yes      llama3.2:3b  http://127.0.0.1:11434
 nginx         proxy           1.24.0    yes      yes      yes      -            https://ai.example.org:8443
-librechat     chat-interface  0.8.7     yes      yes      yes      -            https://ai.example.org:8444/, http://127.0.0.1:3080
+libre-chat     chat-interface  0.8.7     yes      yes      yes      -            https://ai.example.org:8444/, http://127.0.0.1:3080
 ```
 
 The `URL` column comes from the optional `urls` field of the state ([spec](spec-status-url.md)).

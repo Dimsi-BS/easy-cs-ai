@@ -345,116 +345,116 @@ nginx() { run --separate-stderr bash "$SCRIPT" "$@"; }
 
 @test "add-site renders its own server without the API key, records it and prints the public URL" {
     nginx install --server-name ai.test
-    nginx add-site librechat http://127.0.0.1:3080
+    nginx add-site libre-chat http://127.0.0.1:3080
     [ "$status" -eq 0 ]
     [ "$(jq -r .url <<<"$output")" = "https://ai.test:8443/" ]
-    f="$CONF/easy-cs-ai/sites/librechat.conf"
+    f="$CONF/easy-cs-ai/sites/libre-chat.conf"
     grep -q 'listen 0.0.0.0:8443 ssl;' "$f"
     grep -q 'server_name ai.test;' "$f"
     grep -q 'proxy_pass http://127.0.0.1:3080;' "$f"
     grep -q 'proxy_buffering off;' "$f"
     grep -q 'proxy_set_header Host \$host;' "$f"
     grep -q 'proxy_set_header Upgrade \$http_upgrade;' "$f"
-    grep -q 'map \$http_upgrade \$easy_cs_ai_connection_librechat' "$f"
+    grep -q 'map \$http_upgrade \$easy_cs_ai_connection_libre_chat' "$f"
     grep -q "ssl_certificate $SYS/etc/easy-cs-ai/nginx/server.crt;" "$f"
     ! grep -q 'easy_cs_ai_authorized' "$f"
     run jq -c '.sites' "$STATE/components/nginx.json"
-    [ "$output" = '[{"name":"librechat","url":"http://127.0.0.1:3080"}]' ]
-    jq -e '.files | index("/etc/nginx/easy-cs-ai/sites/librechat.conf")' "$STATE/components/nginx.json"
+    [ "$output" = '[{"name":"libre-chat","url":"http://127.0.0.1:3080"}]' ]
+    jq -e '.files | index("/etc/nginx/easy-cs-ai/sites/libre-chat.conf")' "$STATE/components/nginx.json"
 }
 
 @test "the API server is untouched by a site: the key is still required on every path" {
     nginx install --server-name ai.test
     before="$(cat "$CONF/conf.d/easy-cs-ai.conf")"
-    nginx add-site librechat http://127.0.0.1:3080
+    nginx add-site libre-chat http://127.0.0.1:3080
     [ "$(cat "$CONF/conf.d/easy-cs-ai.conf")" = "$before" ]
     grep -q '\$easy_cs_ai_authorized = 0' "$CONF/conf.d/easy-cs-ai.conf"
 }
 
 @test "add-site is idempotent and updates a changed URL" {
     nginx install --server-name ai.test
-    nginx add-site librechat http://127.0.0.1:3080
+    nginx add-site libre-chat http://127.0.0.1:3080
     first="$output"
-    nginx add-site librechat http://127.0.0.1:3080/
+    nginx add-site libre-chat http://127.0.0.1:3080/
     [ "$output" = "$first" ]
-    nginx add-site librechat http://127.0.0.1:3081
+    nginx add-site libre-chat http://127.0.0.1:3081
     [ "$status" -eq 0 ]
-    [ "$(jq -c '.sites' "$STATE/components/nginx.json")" = '[{"name":"librechat","url":"http://127.0.0.1:3081"}]' ]
-    grep -q 'proxy_pass http://127.0.0.1:3081;' "$CONF/easy-cs-ai/sites/librechat.conf"
+    [ "$(jq -c '.sites' "$STATE/components/nginx.json")" = '[{"name":"libre-chat","url":"http://127.0.0.1:3081"}]' ]
+    grep -q 'proxy_pass http://127.0.0.1:3081;' "$CONF/easy-cs-ai/sites/libre-chat.conf"
 }
 
 @test "add-site validates its arguments and needs an installed proxy" {
-    nginx add-site librechat http://127.0.0.1:3080
+    nginx add-site libre-chat http://127.0.0.1:3080
     [ "$status" -eq 4 ]
     nginx install --server-name ai.test
     nginx add-site
     [ "$status" -eq 2 ]
     nginx add-site 'Bad Name' http://127.0.0.1:3080
     [ "$status" -eq 2 ]
-    nginx add-site librechat
+    nginx add-site libre-chat
     [ "$status" -eq 2 ]
-    nginx add-site librechat 'http://x; return 200;'
+    nginx add-site libre-chat 'http://x; return 200;'
     [ "$status" -eq 2 ]
-    nginx add-site librechat http://127.0.0.1:3080/some/path
+    nginx add-site libre-chat http://127.0.0.1:3080/some/path
     [ "$status" -eq 2 ]
-    nginx add-site librechat ftp://127.0.0.1
+    nginx add-site libre-chat ftp://127.0.0.1
     [ "$status" -eq 2 ]
 }
 
 @test "add-site refuses a site port equal to the API port, and a second site on the same port" {
     nginx install --server-name ai.test --port 8443
-    nginx add-site librechat http://127.0.0.1:3080
+    nginx add-site libre-chat http://127.0.0.1:3080
     [ "$status" -eq 4 ]
     [[ "$stderr" == *"is the HTTPS port of the API"* ]]
     nginx install --server-name ai.test --site-port 9443
-    nginx add-site librechat http://127.0.0.1:3080
+    nginx add-site libre-chat http://127.0.0.1:3080
     [ "$status" -eq 0 ]
     nginx add-site other http://127.0.0.1:3090
     [ "$status" -eq 4 ]
-    [[ "$stderr" == *"site librechat already uses port 9443"* ]]
+    [[ "$stderr" == *"site libre-chat already uses port 9443"* ]]
 }
 
 @test "add-site uses the site port recorded at install and the recorded certificate strategy" {
     nginx install --server-name ai.test --site-port 9443
-    nginx add-site librechat http://127.0.0.1:3080
+    nginx add-site libre-chat http://127.0.0.1:3080
     [ "$(jq -r .url <<<"$output")" = "https://ai.test:9443/" ]
-    grep -q 'listen 0.0.0.0:9443 ssl;' "$CONF/easy-cs-ai/sites/librechat.conf"
+    grep -q 'listen 0.0.0.0:9443 ssl;' "$CONF/easy-cs-ai/sites/libre-chat.conf"
 }
 
 @test "a reinstall keeps the sites" {
     nginx install --server-name ai.test
-    nginx add-site librechat http://127.0.0.1:3080
+    nginx add-site libre-chat http://127.0.0.1:3080
     nginx install --server-name ai.test
     [ "$status" -eq 0 ]
-    [ "$(jq -c '.sites' "$STATE/components/nginx.json")" = '[{"name":"librechat","url":"http://127.0.0.1:3080"}]' ]
-    [ -f "$CONF/easy-cs-ai/sites/librechat.conf" ]
+    [ "$(jq -c '.sites' "$STATE/components/nginx.json")" = '[{"name":"libre-chat","url":"http://127.0.0.1:3080"}]' ]
+    [ -f "$CONF/easy-cs-ai/sites/libre-chat.conf" ]
 }
 
 @test "remove-site removes the server and the record, and is idempotent" {
     nginx install --server-name ai.test
-    nginx add-site librechat http://127.0.0.1:3080
-    nginx remove-site librechat
+    nginx add-site libre-chat http://127.0.0.1:3080
+    nginx remove-site libre-chat
     [ "$status" -eq 0 ]
-    [ ! -e "$CONF/easy-cs-ai/sites/librechat.conf" ]
+    [ ! -e "$CONF/easy-cs-ai/sites/libre-chat.conf" ]
     [ "$(jq -c '.sites' "$STATE/components/nginx.json")" = "[]" ]
-    ! jq -e '.files | index("/etc/nginx/easy-cs-ai/sites/librechat.conf")' "$STATE/components/nginx.json"
-    nginx remove-site librechat
+    ! jq -e '.files | index("/etc/nginx/easy-cs-ai/sites/libre-chat.conf")' "$STATE/components/nginx.json"
+    nginx remove-site libre-chat
     [ "$status" -eq 0 ]
 }
 
 @test "add-site and remove-site --dry-run change nothing" {
     nginx install --server-name ai.test
-    nginx add-site librechat http://127.0.0.1:3080 --dry-run
+    nginx add-site libre-chat http://127.0.0.1:3080 --dry-run
     [ "$status" -eq 0 ]
-    [ ! -e "$CONF/easy-cs-ai/sites/librechat.conf" ]
-    nginx add-site librechat http://127.0.0.1:3080
-    nginx remove-site librechat --dry-run
-    [ -e "$CONF/easy-cs-ai/sites/librechat.conf" ]
+    [ ! -e "$CONF/easy-cs-ai/sites/libre-chat.conf" ]
+    nginx add-site libre-chat http://127.0.0.1:3080
+    nginx remove-site libre-chat --dry-run
+    [ -e "$CONF/easy-cs-ai/sites/libre-chat.conf" ]
 }
 
 @test "uninstall removes the sites with the rest of the configuration" {
     nginx install --server-name ai.test
-    nginx add-site librechat http://127.0.0.1:3080
+    nginx add-site libre-chat http://127.0.0.1:3080
     nginx uninstall
     [ "$status" -eq 0 ]
     [ ! -e "$CONF/easy-cs-ai" ]
@@ -527,10 +527,10 @@ nginx() { run --separate-stderr bash "$SCRIPT" "$@"; }
 
 @test "uninstall is refused while another component requires nginx, unless --force" {
     nginx install --server-name ai.test
-    bash -c "source '${BATS_TEST_DIRNAME}/../../install_scripts/lib/common.sh'; state_write librechat '{\"name\":\"librechat\",\"type\":\"chat-interface\",\"requires\":[\"nginx\"]}'"
+    bash -c "source '${BATS_TEST_DIRNAME}/../../install_scripts/lib/common.sh'; state_write libre-chat '{\"name\":\"libre-chat\",\"type\":\"chat-interface\",\"requires\":[\"nginx\"]}'"
     nginx uninstall
     [ "$status" -eq 4 ]
-    [[ "$stderr" == *"librechat requires nginx"* ]]
+    [[ "$stderr" == *"libre-chat requires nginx"* ]]
     nginx uninstall --force
     [ "$status" -eq 0 ]
     [ ! -f "$STATE/components/nginx.json" ]
@@ -793,7 +793,7 @@ link_setup() {
     nginx add-upstream ollama-llama3.2-3b http://127.0.0.1:11434
     nginx add-upstream ollama-qwen2.5-7b http://127.0.0.1:11434
     LINKS="$BATS_TEST_TMPDIR/links.json"
-    printf '%s\n' '[{"model":{"engine":"ollama","model":"llama3.2:3b"},"to":{"vm":"web","component":"librechat"},"endpoint":"web-ollama-llama3.2-3b"}]' >"$LINKS"
+    printf '%s\n' '[{"model":{"engine":"ollama","model":"llama3.2:3b"},"to":{"vm":"web","component":"libre-chat"},"endpoint":"web-ollama-llama3.2-3b"}]' >"$LINKS"
 }
 
 @test "export-link writes the link file: key, certificate, the models of the links, mode 0600" {
@@ -892,7 +892,7 @@ link_setup() {
 
 @test "export-link is exit 4 for a link whose model the proxy does not front, and writes nothing" {
     link_setup
-    printf '%s\n' '[{"model":{"engine":"ollama","model":"mistral:7b"},"to":{"vm":"web","component":"librechat"},"endpoint":"x"}]' >"$LINKS"
+    printf '%s\n' '[{"model":{"engine":"ollama","model":"mistral:7b"},"to":{"vm":"web","component":"libre-chat"},"endpoint":"x"}]' >"$LINKS"
     nginx export-link --vm engine --links "$LINKS"
     [ "$status" -eq 4 ]
     [[ "$stderr" == *"mistral:7b"* ]]

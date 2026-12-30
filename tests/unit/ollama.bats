@@ -257,10 +257,10 @@ ollama() { run --separate-stderr bash "$SCRIPT" "$@"; }
 
 @test "uninstall is refused while another component requires ollama, unless --force" {
     ollama install
-    bash -c "source '${BATS_TEST_DIRNAME}/../../install_scripts/lib/common.sh'; state_write librechat '{\"name\":\"librechat\",\"type\":\"chat-interface\",\"requires\":[\"ollama\"]}'"
+    bash -c "source '${BATS_TEST_DIRNAME}/../../install_scripts/lib/common.sh'; state_write libre-chat '{\"name\":\"libre-chat\",\"type\":\"chat-interface\",\"requires\":[\"ollama\"]}'"
     ollama uninstall
     [ "$status" -eq 4 ]
-    [[ "$stderr" == *"librechat requires ollama"* ]]
+    [[ "$stderr" == *"libre-chat requires ollama"* ]]
     [ -f "$STATE/components/ollama.json" ]
     ollama uninstall --force
     [ "$status" -eq 0 ]
@@ -345,7 +345,7 @@ wire_model() {
 
 @test "installing again at another address warns when a model is wired to the old one, and still exits 0" {
     ollama install --port 11500
-    wire_model llama3.2:3b nginx librechat
+    wire_model llama3.2:3b nginx libre-chat
     ollama install --port 11600
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"[WARN] ollama: the address changes from http://127.0.0.1:11500 to http://127.0.0.1:11600, and llama3.2:3b is wired to the old one"* ]]
@@ -371,7 +371,7 @@ wire_model() {
     wire_model unused "" ""
     ollama install --port 11700
     [[ "$stderr" != *"is wired"* ]]
-    wire_model m1 nginx librechat
+    wire_model m1 nginx libre-chat
     ollama install --port 11700
     [[ "$stderr" != *"is wired"* ]]
     ollama install --port 11700 --bind 0.0.0.0

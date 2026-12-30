@@ -18,17 +18,17 @@ setup() {
     mkdir -p "$COMP" "${LOG%/*}" "$EASY_CS_AI_ROOT/var/lib/ollama"
     cat >"$COMP/ollama.json" <<JSON
 {"schema_version":1,"name":"ollama","type":"engine","version":"0.5.7","data_dirs":["/var/lib/ollama"],
- "models":[{"name":"llama3.2:3b","exposed_via":"nginx","linked_to":["librechat"]},{"name":"Qwen2.5:7B","exposed_via":null}]}
+ "models":[{"name":"llama3.2:3b","exposed_via":"nginx","linked_to":["libre-chat"]},{"name":"Qwen2.5:7B","exposed_via":null}]}
 JSON
     cat >"$COMP/nginx.json" <<JSON
 {"schema_version":1,"name":"nginx","type":"proxy","version":"1.24.0","listen":{"certificate":"/etc/easy-cs-ai/nginx/server.crt"}}
 JSON
-    cat >"$COMP/librechat.json" <<JSON
-{"schema_version":1,"name":"librechat","type":"chat-interface","version":"0.8.7",
+    cat >"$COMP/libre-chat.json" <<JSON
+{"schema_version":1,"name":"libre-chat","type":"chat-interface","version":"0.8.7",
  "endpoints":[{"name":"ollama-llama3.2-3b","url":"https://web/ollama-llama3.2-3b/v1","model":"llama3.2:3b"}]}
 JSON
     cat >"$STATUS" <<JSON
-[{"name":"librechat","type":"chat-interface","running":true,"healthy":true},
+[{"name":"libre-chat","type":"chat-interface","running":true,"healthy":true},
  {"name":"nginx","type":"proxy","running":true,"healthy":true},
  {"name":"ollama","type":"engine","running":true,"healthy":false}]
 JSON
@@ -81,7 +81,7 @@ make_cert() {
 @test "components carry running and healthy from the status of the CLI" {
     gen
     [ "$(q '[.components[] | "\(.name):\(.type):\(.running):\(.healthy)"] | join(",")')" = \
-        "librechat:chat-interface:true:true,ollama:engine:true:false,nginx:proxy:true:true" ]
+        "libre-chat:chat-interface:true:true,ollama:engine:true:false,nginx:proxy:true:true" ]
 }
 
 @test "without the status of the CLI the components are listed with running and healthy unknown" {
@@ -113,7 +113,7 @@ make_cert() {
     gen
     [ "$(q '.endpoints | length')" = "1" ]
     [ "$(q '.endpoints[0] | "\(.chat_interface) \(.name) \(.model) \(.url)"')" = \
-        "librechat ollama-llama3.2-3b llama3.2:3b https://web/ollama-llama3.2-3b/v1" ]
+        "libre-chat ollama-llama3.2-3b llama3.2:3b https://web/ollama-llama3.2-3b/v1" ]
     [ "$(q '.endpoints[0] | has("key")')" = "false" ]
 }
 

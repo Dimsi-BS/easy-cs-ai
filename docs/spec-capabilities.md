@@ -115,8 +115,8 @@ Without `--json`, the problems and the plan in human form (the lines `apply --dr
     {
       "path": "$.vms[1].components[1]",
       "vm_ref": "web",
-      "component_ref": "librechat",
-      "component": "chat-interface/librechat",
+      "component_ref": "libre-chat",
+      "component": "chat-interface/libre-chat",
       "option": "allow-registration",
       "value": "true",
       "message": "Registration is open: the first account becomes the administrator…"
@@ -140,7 +140,7 @@ Without `--json`, the problems and the plan in human form (the lines `apply --dr
     ],
     "links": [
       { "model": { "vm_ref": "gpu", "component_ref": "ollama", "model_ref": "llama3.2:3b", "component": "engine/ollama" },
-        "chat_interface": { "vm_ref": "web", "component_ref": "librechat", "component": "chat-interface/librechat" } }
+        "chat_interface": { "vm_ref": "web", "component_ref": "libre-chat", "component": "chat-interface/libre-chat" } }
     ]
   },
   "next_steps": [ { "id": "run-install", "vm_ref": null, "script": { "phase": 1, "kind": "install" }, "link": null, "text": "Run each script as root on its VM, the engine VMs first." }, "…" ]

@@ -29,7 +29,7 @@ Adding the `size` action to the llmfit component showed the cost. `size` was not
 ## Consequences
 
 - **A breaking change** for anyone who ran `easy-cs-ai engine ollama ps`. The project is a pre-release, and nothing in the tests, the scripts or the generated scripts used the implicit form: only the documentation and the unit tests of the native commands change.
-- **`exec exec` for Docker Compose components**: `exec chat-interface librechat exec api npm run create-user`, where the second `exec` is Compose's own. It is unambiguous and a little ugly.
+- **`exec exec` for Docker Compose components**: `exec chat-interface libre-chat exec api npm run create-user`, where the second `exec` is Compose's own. It is unambiguous and a little ugly.
 - **`exec` is outside the state, the lock and the journal**: what it changes is unknown to `status` and `apply`. It is for expert use, and the guide for AI agents lists it among the commands never run on the agent's own initiative.
 - **One list remains in the CLI**, `CHANGING_ACTIONS` (which actions need root), see the [open questions](spec-cli.md#open-questions).
 

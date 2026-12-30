@@ -95,7 +95,7 @@ build() { bash "$ROOT/package/build.sh" --output "$DIST" "$@"; }
     bash "$tree/package/build.sh" --output "$DIST" >/dev/null
     [ -x "$DIST/stage/lib/easy-cs-ai/engine/ollama.sh" ]
     [ -x "$DIST/stage/lib/easy-cs-ai/proxy/nginx.sh" ]
-    [ -x "$DIST/stage/lib/easy-cs-ai/chat-interface/librechat.sh" ]
+    [ -x "$DIST/stage/lib/easy-cs-ai/chat-interface/libre-chat.sh" ]
     [ -x "$DIST/stage/lib/easy-cs-ai/provisioning/llmfit.sh" ]
     [ -x "$DIST/stage/lib/easy-cs-ai/vm_script/script.sh" ]
 }

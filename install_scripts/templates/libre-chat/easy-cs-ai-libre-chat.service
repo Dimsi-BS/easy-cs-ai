@@ -1,4 +1,4 @@
-# Managed by easy-cs-ai (librechat.sh), do not edit: rewritten by `install`.
+# Managed by easy-cs-ai (libre-chat.sh), do not edit: rewritten by `install`.
 # Restores the stack at boot. The containers restart themselves after a crash (restart: unless-stopped).
 [Unit]
 Description=LibreChat (easy-cs-ai)

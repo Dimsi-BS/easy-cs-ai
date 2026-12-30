@@ -127,7 +127,7 @@ graph LR
 ```
 
 - The **engine** listens on the loopback only; the **proxy** adds HTTPS and the API key ([decision: certificates](decision-nginx-certificates.md)).
-- The **chat interface** is served by a second `server` of the same nginx, and reaches the models of its own machine on the loopback ([decision: LibreChat](decision-librechat-install.md)).
+- The **chat interface** is served by a second `server` of the same nginx, and reaches the models of its own machine on the loopback ([decision: LibreChat](decision-libre-chat-install.md)).
 - **llmfit** checks that a model fits the machine before `add` and sizes a VM in the generator ([spec: model fit](spec-model-fit.md)); it runs no service.
 - The **state** is the source of `status` and of the defaults of `add`; the secrets (API key, database passwords) are generated on the machine, mode `0600`, and never printed.
 

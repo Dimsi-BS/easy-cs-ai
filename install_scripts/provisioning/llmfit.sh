@@ -32,7 +32,7 @@ POSITIONAL=()
 TARGET_ARGS=()
 COUNT=$SUGGEST_COUNT    # suggest: how many models to list
 PLAN_CORES=""           # plan: the vCPU of the VM, reported as given
-CHAT_INTERFACE=0        # plan: a chat interface is in the stack (shorthand of --component chat-interface/librechat)
+CHAT_INTERFACE=0        # plan: a chat interface is in the stack (shorthand of --component chat-interface/libre-chat)
 PLAN_COMPONENTS=()      # plan: the components of the VM, as <type>/<name>
 
 usage() {
@@ -61,7 +61,7 @@ Options of plan:
   --component <type>/<name>
                           a component of the VM (repeatable): its declared resources join
                           the margin
-  --chat-interface        shorthand of --component chat-interface/librechat
+  --chat-interface        shorthand of --component chat-interface/libre-chat
 
 Options:
   --version <x.y.z>       llmfit version (default $DEFAULT_VERSION, EASY_CS_AI_LLMFIT_VERSION)
@@ -247,7 +247,7 @@ describe() {
           plan: [
             { name: "target-cpu-cores", type: "integer", min: 1, description: "vCPU of the VM, reported as given: llmfit does not size them" },
             { name: "component", type: "string", repeatable: true, description: "A component of the VM, as <type>/<name>: its declared resources join the estimated margin" },
-            { name: "chat-interface", type: "boolean", description: "Shorthand of --component chat-interface/librechat" }
+            { name: "chat-interface", type: "boolean", description: "Shorthand of --component chat-interface/libre-chat" }
           ],
           check: [
             { name: "target-ram", type: "integer", min: 1, description: "RAM in GB of the machine to size for, instead of this one" },
@@ -712,7 +712,7 @@ cmd_plan() {
     local -a refs=() engines=() names=() meng=()
     local -A seen=()
     # The components of the VM; --chat-interface is the shorthand of one of them.
-    for ref in "${PLAN_COMPONENTS[@]}" $( ((CHAT_INTERFACE)) && printf '%s' chat-interface/librechat); do
+    for ref in "${PLAN_COMPONENTS[@]}" $( ((CHAT_INTERFACE)) && printf '%s' chat-interface/libre-chat); do
         [[ -z "${seen[$ref]:-}" ]] || continue
         seen[$ref]=1
         refs+=("$ref")

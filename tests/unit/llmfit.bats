@@ -549,14 +549,14 @@ fake_component() {
     [ "$(jq -c '.quantisations.best | [.ram_no_gpu, .gpu_memory, .gpu_ram, .disk]' <<<"$output")" = '[{"model_gb":9.93,"margin_gb":2.07,"total_gb":12,"total_mb":12288,"margin_parts":{"system":1,"engine":1,"chat_interface":0}},{"model_gb":10.43,"margin_gb":2.57,"total_gb":13,"margin_basis":"model / 0.9, 1 for the CUDA context (generic engine, none declared)"},{"model_gb":0,"margin_gb":2,"total_gb":2,"total_mb":2048,"margin_parts":{"system":1,"engine":1,"chat_interface":0}},{"model_gb":8.43,"margin_gb":10.57,"total_gb":19,"margin_parts":{"system":10,"engine":0,"chat_interface":0}}]' ]
 }
 
-@test "plan: --chat-interface is the shorthand of --component chat-interface/librechat" {
+@test "plan: --chat-interface is the shorthand of --component chat-interface/libre-chat" {
     llmfit install
     make_planning_llmfit
     llmfit plan hf/m --chat-interface --target-cpu-cores 4 --json
     [ "$status" -eq 0 ]
     short="$output"
     [ "$(jq -c '[.vcpu, .chat_interface]' <<<"$short")" = '[4,true]' ]
-    llmfit plan hf/m --component chat-interface/librechat --target-cpu-cores 4 --json
+    llmfit plan hf/m --component chat-interface/libre-chat --target-cpu-cores 4 --json
     [ "$output" = "$short" ]
     # the declaration of the shipped LibreChat, not the 4 GB of before
     [ "$(jq -c '.quantisations.best.ram_no_gpu.margin_parts.chat_interface' <<<"$short")" = 2 ]
@@ -657,7 +657,7 @@ fake_component() {
 @test "the reference stack: the RAM margin is 1 system, 1 engine and 2 chat interface, the disk adds up to 18.2" {
     llmfit install
     make_planning_llmfit
-    llmfit plan hf/m --component provisioning/llmfit --component proxy/nginx --component engine/ollama --component chat-interface/librechat --json
+    llmfit plan hf/m --component provisioning/llmfit --component proxy/nginx --component engine/ollama --component chat-interface/libre-chat --json
     [ "$status" -eq 0 ]
     [ "$(jq -c '.undeclared' <<<"$output")" = '[]' ]
     [ "$(jq -c '.quantisations.best.ram_no_gpu.margin_parts' <<<"$output")" = '{"system":1,"engine":1,"chat_interface":2,"provisioning":0,"proxy":0}' ]

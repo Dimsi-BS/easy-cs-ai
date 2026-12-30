@@ -6,7 +6,7 @@
 
 ## Purpose
 
-Today [maintenance by hand](maintenance.md#stop-start-and-the-automatic-start) tells the administrator to type `systemctl` on the units of the components, in the right order, and to know a trap: `systemctl disable easy-cs-ai-librechat.service` alone does not keep LibreChat from coming back at boot (its containers have `restart: unless-stopped`). Nothing tests it. The command set below replaces those lines:
+Today [maintenance by hand](maintenance.md#stop-start-and-the-automatic-start) tells the administrator to type `systemctl` on the units of the components, in the right order, and to know a trap: `systemctl disable easy-cs-ai-libre-chat.service` alone does not keep LibreChat from coming back at boot (its containers have `restart: unless-stopped`). Nothing tests it. The command set below replaces those lines:
 
 ```text
 easy-cs-ai service status  [<type> <name>] [--json]
@@ -26,20 +26,20 @@ easy-cs-ai service disable (<type> <name> | [<type>] --all) [--now] [--force] [-
 
 - `describe` gains an optional `service` object (additive, no bump of `schema_version`): `{ "units": ["ollama.service"], "per_model": false, "stop_on_disable": false }`. `units` are the fixed units; `per_model: true` says that the component also has one unit per model (vLLM: `"units": []`, `"per_model": true`); `stop_on_disable` is explained [below](#enable-and-disable-act-on-the-boot-only).
 - What the CLI acts on is read from the **state**, which says what this machine really has: the units of `service` (the state gains `service.units`, an array; the existing `service.unit` is read as a one-element array, so no state file needs a migration) and, for an engine with a unit per model, the `unit` of each entry of `models` ([state format](spec-state-format.md#type-specific-fields)). `describe` is read only for the flags and for `--dry-run` and `catalog`, which need the declaration before an install. A component with no unit (llmfit is a command, not a service) is **skipped** by `--all` with an `INFO`, and named explicitly it is exit 4 (`nothing to act on`).
-- Units shipped today: `ollama.service`, `nginx.service`, `easy-cs-ai-librechat.service`, `vllm@<instance>.service` (`stop_on_disable: true` for LibreChat only). `docker.service` is never touched: other containers of the machine may need it.
+- Units shipped today: `ollama.service`, `nginx.service`, `easy-cs-ai-libre-chat.service`, `vllm@<instance>.service` (`stop_on_disable: true` for LibreChat only). `docker.service` is never touched: other containers of the machine may need it.
 - A component that is not installed is exit 4, as for `exec`. A component in the state whose unit does not exist any more (removed by hand) is reported by `service status` and an error (exit 6) for the other commands.
 
 ### Scope
 
 - **`<type> <name>`** acts on one component, **`[<type>] --all`** on every installed component with units (of the type, if given), as `uninstall`: a bare `service stop` is a usage error (exit 2) that suggests `--all`, so that nobody stops the VM by forgetting an argument. `service status` is read-only and needs no argument: it means all.
 - **Order.** The order is that of `requires` read from the state files, as `uninstall --all`: **`start` and `enable --now` go dependencies first** (provisioning, proxy, engine, chat interface), **`stop` and `disable --now` go dependents first** (chat interface, engine, proxy). Among components with no relation, the [install order](spec-cli.md#uninstall) or its reverse applies. The units of one component follow the order of the state; for vLLM the instances are independent.
-- **A component another one needs is refused, not cascaded.** `service stop engine ollama` while LibreChat (or the proxy fronting it) is running is exit 4 and names them, with the command to run first (`easy-cs-ai service stop chat-interface librechat`), as the [refusal of `uninstall`](spec-cli.md#uninstall). `--force` stops it anyway (the dependents then answer errors, which is the point of the option). The same rule the other way: `start` of a component whose requirement is not running is exit 4 naming it. `--all` never needs `--force`, its order satisfies both.
+- **A component another one needs is refused, not cascaded.** `service stop engine ollama` while LibreChat (or the proxy fronting it) is running is exit 4 and names them, with the command to run first (`easy-cs-ai service stop chat-interface libre-chat`), as the [refusal of `uninstall`](spec-cli.md#uninstall). `--force` stops it anyway (the dependents then answer errors, which is the point of the option). The same rule the other way: `start` of a component whose requirement is not running is exit 4 naming it. `--all` never needs `--force`, its order satisfies both.
 - Only dependencies that are **installed here** count: a web VM whose engine is on another VM has the engine only as an endpoint, so stopping the web stack never asks about it, and the other VM is not known ([several VMs](spec-multi-vm.md): the units are those of the VM you type on).
 
 ### `enable` and `disable` act on the boot only
 
 - `enable` / `disable` act on the **start at boot** (`systemctl enable|disable <unit>`), with no effect on what runs now. **`--now`** adds the start (`enable --now` = enable then `start`, health wait included) or the stop (`disable --now` = `stop` then disable). Without `--now`, a running component keeps running after `disable`, and a stopped one stays stopped after `enable`.
-- **The trap of LibreChat.** The containers are `restart: unless-stopped`: Docker brings back, at its own start, those that were running when it stopped. `disable` of a **running** LibreChat without stopping it is therefore not a "no automatic start": the stack comes back at the next boot. **Decided (approved by the developer): `disable` implies `--now` for a component whose `describe` says `stop_on_disable: true`**, announced (`WARN easy-cs-ai-librechat.service: its containers restart with Docker, stopping it too`, and `implied_now: true` in `--json`). The option is declared by the component, not special-cased in the CLI, so another Docker-based component gets it by saying so. A stopped LibreChat is only disabled (nothing to bring back). Rejected (by the developer's choice): *warn only* (the trap stays, the warning is read after), and *refuse* (the administrator who wants it off has to type the longer command to be told what the CLI already knows). The price is that "keep it running until the next reboot, but not after" is not expressible on LibreChat: that is a rare wish, and `systemctl disable` stays available for it.
+- **The trap of LibreChat.** The containers are `restart: unless-stopped`: Docker brings back, at its own start, those that were running when it stopped. `disable` of a **running** LibreChat without stopping it is therefore not a "no automatic start": the stack comes back at the next boot. **Decided (approved by the developer): `disable` implies `--now` for a component whose `describe` says `stop_on_disable: true`**, announced (`WARN easy-cs-ai-libre-chat.service: its containers restart with Docker, stopping it too`, and `implied_now: true` in `--json`). The option is declared by the component, not special-cased in the CLI, so another Docker-based component gets it by saying so. A stopped LibreChat is only disabled (nothing to bring back). Rejected (by the developer's choice): *warn only* (the trap stays, the warning is read after), and *refuse* (the administrator who wants it off has to type the longer command to be told what the CLI already knows). The price is that "keep it running until the next reboot, but not after" is not expressible on LibreChat: that is a rare wish, and `systemctl disable` stays available for it.
 - `disable` does not uninstall: state, configuration, data and secrets stay, as in [maintenance](maintenance.md#stop-start-and-the-automatic-start). Docker (`docker.service`) stays enabled.
 
 ### `start` waits for the health
@@ -66,7 +66,7 @@ An `install` of a component (and `apply`, which runs the same step for each comp
 COMPONENT  UNIT                           ACTIVE    ENABLED
 ollama     ollama.service                 active    enabled
 nginx      nginx.service                  inactive  disabled
-librechat  easy-cs-ai-librechat.service   active    enabled
+libre-chat  easy-cs-ai-libre-chat.service   active    enabled
 ```
 
 - `ACTIVE` is the `systemctl is-active` word, `ENABLED` the `is-enabled` one (`enabled`, `disabled`, `static`, `not-found`). One row per unit (vLLM has a row per model). `--json` is an array of the same fields. **Exit 0 whenever it could read**, since it reports and does not judge (`status` is the one that exits 6 on an unhealthy component): a stopped component is not a failure of this command.
@@ -100,7 +100,7 @@ Scenario on a VM, **to describe here and write when the spec is implemented** (n
 2. `service start --all`: exit 0 with each component healthy, the model answers through LibreChat again;
 3. `service disable --all` (LibreChat stopped by its `stop_on_disable`), `sudo systemctl reboot`, wait for ssh: `service status` shows every unit `inactive` / `disabled`, **no LibreChat container exists** (`docker ps -a`), `status` exit 6 — the case the TODO line asks to run;
 4. `service enable --all --now`, then the same checks as step 3 of the scenario (healthy, account kept, model answers), and a last reboot to prove the automatic start is back;
-5. `install` of one disabled component says it enabled it again, and `service disable chat-interface librechat` on a stopped stack only disables.
+5. `install` of one disabled component says it enabled it again, and `service disable chat-interface libre-chat` on a stopped stack only disables.
 
 The vLLM instances are run in the `vllm-gpu.sh` scenario, not here (they need a GPU): one added step there stops and starts the engine and checks that each instance comes back healthy.
 
