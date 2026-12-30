@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** proposed. Describes `main` on 2026-12-11 and, drawn with dashed lines, what is specified and not implemented: the integrations that create VMs (`deliver`, `kvm`, `cloudstack`, whose specifications are on the branch `kvm-cloudstack-integration`, not on `main` until rc4 is out) and the page of the CloudStack UI. Two CloudStack subjects are kept apart: the integration through the **CloudStack API** (`cloudstack`, layer 4) is the near term, the **page of the UI** (the last layer) is much later, after the API integration has run on a real CloudStack. What is built and what is not is in the [roadmap](status.md#roadmap) and [TODO.md](../TODO.md); this page says how the parts fit. A change that adds a layer, a component, a file passed between parts or a flow between machines updates this page in the same change.
+**Status:** proposed. Describes `main` on 2026-12-11 and, drawn with dashed lines, what is specified and not implemented: the integrations that create VMs (`deliver`, `kvm`, `cloudstack`, on the branch `0.3.0` and not yet on `main`) and the page of the CloudStack UI. Two CloudStack subjects are kept apart: the integration through the **CloudStack API** (`cloudstack`, layer 4) is the near term, the **page of the UI** (the last layer) is much later, after the API integration has run on a real CloudStack. What is built and what is not is in the [roadmap](status.md#roadmap) and [TODO.md](../TODO.md); this page says how the parts fit. A change that adds a layer, a component, a file passed between parts or a flow between machines updates this page in the same change.
 
 ## The layers
 

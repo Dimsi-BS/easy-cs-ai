@@ -64,7 +64,7 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 
 ## KVM integration
 
-`easy-cs-ai integration kvm` is written and unit-tested with a fake hypervisor, **never run on a real one** ([spec: KVM](docs/spec-kvm.md), accepted 2026-12-30). Pull requests of this subject target the branch `kvm-cloudstack-integration`, not `main`.
+`easy-cs-ai integration kvm` is written and unit-tested with a fake hypervisor, **never run on a real one** ([spec: KVM](docs/spec-kvm.md), accepted 2026-12-30).
 
 - [ ] **`vm.sh` sources `integration-kvm.sh`** and calls `kvm_create` ([decision 4](docs/spec-kvm.md#decisions)), in a step after the first one; `vm.sh` keeps its network and its `ECSAI_VM_*` variables.
 - [ ] **Run `easy-cs-ai integration kvm` on a real hypervisor** (`plan`, `apply`, delivery, `status`, `destroy`, then `destroy --delete-disks`): none of it has run outside the tests with a fake `virsh`, `virt-install`, `qemu-img` and `xorriso` ([to verify](docs/spec-kvm.md#to-verify-on-a-real-hypervisor)).
@@ -72,7 +72,7 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 
 ## Sizes in the configuration and the generation of the integrations
 
-Specified on 2026-12-18 ([`resources`](docs/spec-config.md#resources), [the generation](docs/spec-integration-commands.md#the-generation)); `plan` and `apply` find their generation from the marks (done). The rest is not written. It replaces the option `--size-from-plan` of `kvm`. Pull requests of this subject target the branch `kvm-cloudstack-integration`, not `main`.
+Specified on 2026-12-18 ([`resources`](docs/spec-config.md#resources), [the generation](docs/spec-integration-commands.md#the-generation)); `plan` and `apply` find their generation from the marks (done). The rest is not written. It replaces the option `--size-from-plan` of `kvm`.
 
 - [ ] **`resources` in the configuration** ([spec](docs/spec-config.md#resources), [model fit](docs/spec-model-fit.md#recommended-vm)): the validation (`vcpus`, `memory_mb`, `disk_gb`, `gpu_memory_gb`, positive integers: `wrong_type`, `invalid_value`, `unknown_key`), `config schema` and the slice that leaves it out are **done and unit-tested** (`cli-apply.sh`, `cli-ai.sh`, `tests/unit/cli_ai.bats`). The guide of an AI agent (`guide.txt`) tells it to write the figures of `plan` as the `resources` of the VM, and the interactive session (`vm_script/lib/questions.sh`) writes them after one question with four profiles ([spec](docs/spec-model-fit.md#writing-resources-in-the-interactive-session), `plan --json-file`): both implemented and unit-tested with fake components, **not run with the real llmfit** (the real `plan --json-file`, on a VM). **Not written**: the line of the summary that says a recommendation is stale after an edit of the models of a VM that has `resources` (point 4 of the spec). What is left is in each integration.
 - [ ] **The sizes of the integrations read `resources`**: the library gives the `create` hook an entry that holds the `resources` of the VM (`vcpus`, `memory_mb`, `disk_gb`, `gpu_memory_gb`), with the `vm_defaults` of the target under them and the entry of the VM over them (`vm_script/lib/integration.sh`, `_int_entry`; unit-tested; the library reads `vm_defaults`). Done in `kvm`. What is left is the warning of `cloudstack` (an offering smaller than `resources`, through `_int_vm_resources`); the library has no comparison with the `plan` of model fit to replace.
@@ -82,7 +82,7 @@ Specified on 2026-12-18 ([`resources`](docs/spec-config.md#resources), [the gene
 
 ## Delivery shared by the CloudStack and KVM integrations
 
-Spec accepted; `deliver` and `script --output-in` are written (see their lines), the integrations are not ([spec: deliver](docs/spec-deliver.md)). Pull requests of this subject target the branch `kvm-cloudstack-integration`, not `main`.
+Spec accepted; `deliver` and `script --output-in` are written (see their lines), the integrations are not ([spec: deliver](docs/spec-deliver.md)).
 
 - [ ] **Connect the shared library of the integrations** (`vm_script/lib/integration.sh`, [spec](docs/spec-integration-commands.md)): written and unit-tested (`vm_script/lib/integration.sh`, `tests/unit/integration.bats` against a fake integration and a fake `easy-cs-ai deliver`/`script`/); `kvm` and `cloudstack` build on it (their own sections). Checked against the real `script` and `deliver --dry-run` (no VM), not against real phases, wired to the command `easy-cs-ai integration`, which calls `integration_main` (the dispatcher is done and unit-tested with a fake integration; no real integration is shipped yet). What is left to connect when `deliver` and the new `script` options are merged:
   - [ ] **`script --output-in`** (merged, #76): the library writes the generation through `_int_generate`, which calls `easy-cs-ai script <config> --json --output-in <parent>` and reads `.directory` of its result (`EASY_CS_AI_SCRIPT_OUTPUT_OPT` can name another option); the `directory` key was checked by reading `generator.sh`, the library was never run against the real command.
@@ -94,7 +94,7 @@ Spec accepted; `deliver` and `script --output-in` are written (see their lines),
 
 ## Apache CloudStack integration (through its API)
 
-Specification only, nothing written ([spec: CloudStack API](docs/spec-cloudstack-api.md)). Pull requests of this subject target the branch `kvm-cloudstack-integration`, not `main`.
+Specification only, nothing written ([spec: CloudStack API](docs/spec-cloudstack-api.md)).
 
 - [ ] **First integration through the CloudStack API** (`easy-cs-ai integration cloudstack plan|apply|status|destroy`: the VMs created through the ACS API, then the common loop and [`deliver`](docs/spec-deliver.md); [spec](docs/spec-cloudstack-api.md), `proposed`, **waiting for the developer's approval before any code**). It is the CloudStack part of [the shared library](docs/spec-integration-commands.md) (`vm_script/lib/integration-cloudstack.sh`), to write after it. Never tried on a CloudStack: the first real run (cloud-init datasource of the template, signature, `createTags`, reaching port 22) is [listed](docs/spec-cloudstack-api.md#to-verify-on-a-real-instance); a VM left untagged by a failed `createTags` is reported, not adopted (decided 2026-12-11).
 

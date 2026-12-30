@@ -60,9 +60,10 @@ has() { [[ "$1" == *"$2"* ]]; }
 @test "integration alone has no JSON form: --json is exit 2, before or after, and points to catalog" {
     run --separate-stderr bash "$CLI" --json integration
     [ "$status" -eq 2 ]
-    has "$stderr" "not available with --json"
+    has "$stderr" "--json goes after the command"
     run --separate-stderr bash "$CLI" integration --json
     [ "$status" -eq 2 ]
+    has "$stderr" "not available with --json"
 }
 
 @test "integration with an unknown name is exit 2 and lists the valid ones" {
@@ -120,10 +121,11 @@ has() { [[ "$1" == *"$2"* ]]; }
     has "$stderr" "--target"
 }
 
-@test "--json before the command reaches the library: plan prints one JSON document" {
+@test "--json before the command is refused, nothing run" {
     run --separate-stderr bash "$CLI" --json integration fake plan cfg.json --target target.json
-    [ "$status" -eq 0 ]
-    [ "$(jq -r .command <<<"$output")" = plan ]
+    [ "$status" -eq 2 ]
+    has "$stderr" "--json goes after the command"
+    [ ! -s "$FAKE_LOG" ]
 }
 
 @test "--json after the verb is read by the library too" {
