@@ -129,6 +129,34 @@ calls() { grep -v 'is-' "$CALLS" || true; }
     [ ! -e "$SYSD/active/prox.service" ]
 }
 
+# the models of the state of an engine name what shows them: no `requires` does
+wire_engine() {
+    local f="$STATE/components/eng.json"
+    jq '.models = [{name: "m", exposed_via: "prox", linked_to: ["chat"]}]' "$f" >"$f.new" && mv "$f.new" "$f"
+}
+
+@test "stop of an engine whose models are fronted and shown is refused, --force stops it" {
+    wire_engine
+    active eng.service; active prox.service; active chat.service
+    cli service stop engine eng
+    [ "$status" -eq 4 ]
+    [[ "$stderr" == *"chat"* && "$stderr" == *"prox"* ]]
+    [ -z "$(calls)" ]
+    cli service stop engine eng --force
+    [ "$status" -eq 0 ]
+    [ ! -e "$SYSD/active/eng.service" ]
+}
+
+@test "stop --all of a wired stack needs no --force, stop engine --all does" {
+    wire_engine
+    active eng.service; active prox.service; active chat.service
+    cli service stop engine --all
+    [ "$status" -eq 4 ]
+    cli service stop --all
+    [ "$status" -eq 0 ]
+    [ "$(calls)" = "$(printf 'systemctl stop chat.service\nsystemctl stop eng.service\nsystemctl stop prox.service')" ]
+}
+
 @test "stop of a component whose dependent is stopped is accepted" {
     active prox.service
     cli service stop proxy prox
@@ -300,11 +328,11 @@ calls() { grep -v 'is-' "$CALLS" || true; }
 }
 
 @test "the real scripts declare their units in describe" {
-    for c in engine/ollama proxy/nginx chat-interface/librechat engine/vllm provisioning/llmfit; do
+    for c in engine/ollama proxy/nginx chat-interface/libre-chat engine/vllm provisioning/llmfit; do
         run bash "$REAL/$c.sh" describe
         [ "$status" -eq 0 ]
         jq -e '.service | has("units") and has("per_model") and has("stop_on_disable")' <<<"$output" >/dev/null
     done
-    [ "$(bash "$REAL/chat-interface/librechat.sh" describe | jq -r '.service.stop_on_disable')" = true ]
+    [ "$(bash "$REAL/chat-interface/libre-chat.sh" describe | jq -r '.service.stop_on_disable')" = true ]
     [ "$(bash "$REAL/engine/vllm.sh" describe | jq -r '.service.per_model')" = true ]
 }

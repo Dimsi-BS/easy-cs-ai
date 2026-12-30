@@ -9,6 +9,8 @@ SVC_POLL="${EASY_CS_AI_SERVICE_POLL_INTERVAL:-2}"
 # Components "stopped" / "started" by a --dry-run, so that the checks that follow see the plan.
 SVC_PLANNED_DOWN=" "
 SVC_PLANNED_UP=" "
+# The components an --all command acts on: they never make it refuse, its order is theirs.
+SVC_SCOPE=" "
 # One JSON object per line, one line per unit change (read back by --json).
 SVC_ROWS_FILE=""
 
@@ -80,12 +82,21 @@ svc_order() {
     done <<<"$list" | { if [[ "$2" == up ]]; then tac; else cat; fi; }
 }
 
+# svc_wired <name>: the components the models of <name> (an engine) are wired to: the proxy that
+# fronts them and the chat interfaces that show them. No `requires` says so: an engine serves alone.
+svc_wired() {
+    state_read "$1" 2>/dev/null | jq -r '(.models // [])[] | (.exposed_via // empty), ((.linked_to // [])[])' || true
+}
+
 # svc_running_dependents <name>: the installed components that need <name> and run.
 svc_running_dependents() {
     local d
     while IFS= read -r d; do
-        [[ -z "$d" ]] || [[ -z "$(svc_units "$d")" ]] || ! svc_component_active "$d" || printf '%s\n' "$d"
-    done < <(dependents "$1")
+        [[ -z "$d" || "$SVC_SCOPE" == *" $d "* ]] || [[ -z "$(svc_units "$d")" ]] || ! svc_component_active "$d" || printf '%s\n' "$d"
+    done < <({
+        dependents "$1"
+        svc_wired "$1"
+    } | sort -u)
 }
 
 # svc_check_stop <name>: refuse (exit 4) when a component that needs it runs.
@@ -344,6 +355,7 @@ svc_run() {
     if ((all)); then
         list="$(svc_order "$type" "$dir")"
         [[ -n "$list" ]] || { log_info "nothing installed, nothing to do"; return 0; }
+        SVC_SCOPE=" $(awk '{print $2}' <<<"$list" | tr '\n' ' ') "
     else
         resolve_script "$type" "$name" >/dev/null
         state_read "$name" >/dev/null 2>&1 || fail "$EXIT_PRECONDITION" "$name is not installed"

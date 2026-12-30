@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # LibreChat install script (chat interface), see docs/spec-script-contract.md,
-# search/librechat.md and docs/decision-librechat-install.md.
+# search/libre-chat.md and docs/decision-libre-chat-install.md.
 #
-#   librechat.sh <action> [options]
+#   libre-chat.sh <action> [options]
 #   actions: install uninstall status describe add-endpoint remove-endpoint list-endpoints
 #
 # LibreChat runs as three containers started by Docker Compose (the api, FerretDB
@@ -11,12 +11,12 @@
 # serves the web interface over HTTPS (`proxy add-site`).
 set -euo pipefail
 
-readonly NAME=librechat
+readonly NAME=libre-chat
 readonly TYPE=chat-interface
 readonly SCRIPT_VERSION=0.1.0
-readonly UNIT=easy-cs-ai-librechat.service
+readonly UNIT=easy-cs-ai-libre-chat.service
 readonly HEALTH_TIMEOUT=300
-readonly PROJECT=easy-cs-ai-librechat
+readonly PROJECT=easy-cs-ai-libre-chat
 readonly VOLUME_ENTRIES=("docker-volume:${PROJECT}_pgdata" "docker-volume:${PROJECT}_ferretdb-state")
 readonly ACTIONS="install uninstall status describe add-endpoint remove-endpoint list-endpoints"
 readonly DEFAULT_PORT=3080
@@ -32,11 +32,11 @@ readonly IMAGE_API_REPO=ghcr.io/danny-avila/librechat
 readonly IMAGE_API_DIGEST=sha256:c5db3331b845e1f289f8d04c0c77936c4bbe372f76730a804abc1c37e44d23a9
 readonly IMAGE_FERRETDB=ghcr.io/ferretdb/ferretdb@sha256:5706414241eb84f0515512c37b46db0f1b1eac9e5ceb7e4c2523211c184b1985
 readonly IMAGE_POSTGRES=ghcr.io/ferretdb/postgres-documentdb@sha256:2386795ec2aa7ae559304361979f1dc5708d383ee9020ae63dadc2940dfe58f7
-readonly REGISTRATION_WARNING="registration is open: the first account created becomes the administrator, and anyone who reaches the site can sign up; close it with: easy-cs-ai install chat-interface librechat --allow-registration false"
+readonly REGISTRATION_WARNING="registration is open: the first account created becomes the administrator, and anyone who reaches the site can sign up; close it with: easy-cs-ai install chat-interface libre-chat --allow-registration false"
 
 LIB_DIR="${EASY_CS_AI_LIB:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)}"
 readonly LIB_DIR
-readonly TEMPLATE_DIR="$LIB_DIR/../templates/librechat"
+readonly TEMPLATE_DIR="$LIB_DIR/../templates/libre-chat"
 readonly PROXY_SCRIPT="$LIB_DIR/../proxy/$PROXY.sh"
 # shellcheck source=../lib/common.sh
 source "$LIB_DIR/common.sh"
@@ -46,7 +46,7 @@ POSITIONAL=()
 
 usage() {
     cat <<EOF
-Usage: librechat.sh <action> [options]
+Usage: libre-chat.sh <action> [options]
 
 Actions: $ACTIONS
 
@@ -57,11 +57,11 @@ Actions: $ACTIONS
   list-endpoints                                print the endpoints as JSON (name, url, model, created_by), never a key
 
 Options:
-  --port <n>                 listening port on the machine (default $DEFAULT_PORT, EASY_CS_AI_LIBRECHAT_PORT)
-  --bind <address>           listening address (default 127.0.0.1, EASY_CS_AI_LIBRECHAT_BIND)
-  --db-port <n>              loopback port of the database, FerretDB (default $DEFAULT_DB_PORT, EASY_CS_AI_LIBRECHAT_DB_PORT)
+  --port <n>                 listening port on the machine (default $DEFAULT_PORT, EASY_CS_AI_LIBRE_CHAT_PORT)
+  --bind <address>           listening address (default 127.0.0.1, EASY_CS_AI_LIBRE_CHAT_BIND)
+  --db-port <n>              loopback port of the database, FerretDB (default $DEFAULT_DB_PORT, EASY_CS_AI_LIBRE_CHAT_DB_PORT)
   --allow-registration <b>   true (default) or false: may anyone create an account
-  --version <x.y.z>          LibreChat version (default $DEFAULT_VERSION, EASY_CS_AI_LIBRECHAT_VERSION)
+  --version <x.y.z>          LibreChat version (default $DEFAULT_VERSION, EASY_CS_AI_LIBRE_CHAT_VERSION)
   --model <model>            add-endpoint: the model the endpoint serves (without it, LibreChat asks the engine for its models at its start: a model installed later shows after the next restart of the api container)
   --api-key-file <path>      add-endpoint: the API key the endpoint expects (mode 0600, or - for stdin), kept as a secret
   --ca-file <path>           add-endpoint: the certificate (or CA) the endpoint is verified against, for a self-signed or private-CA proxy
@@ -99,7 +99,29 @@ rename_version_option() {
     done
 }
 
+# check_command_line <args…>: what the action accepts (docs/spec-cli-options.md).
+check_command_line() {
+    local allowed="" max=0
+    case "$ACTION" in
+    install) allowed="--dry-run --default --keep-options --lock-timeout --health-timeout --component-version --port --bind --db-port --allow-registration" ;;
+    uninstall) allowed="--dry-run --purge --force --lock-timeout" ;;
+    add-endpoint) allowed="--dry-run --lock-timeout --health-timeout --model --api-key-file --ca-file --created-by --replaces" ;;
+    remove-endpoint) allowed="--dry-run --lock-timeout --health-timeout" ;;
+    esac
+    case "$ACTION" in
+    add-endpoint) max=2 ;;
+    remove-endpoint) max=1 ;;
+    esac
+    check_action_options "$allowed" "$@"
+    [[ -z "$ACTION" ]] || check_positionals "$max" "${POSITIONAL[@]}"
+}
+
 parse_args() {
+    CHECK_ONLY=0
+    if [[ "${1:-}" == check-options ]]; then
+        CHECK_ONLY=1
+        shift
+    fi
     rename_version_option "$@"
     parse_common_options "${RENAMED[@]}"
     set -- "${COMMON_REST[@]}"
@@ -248,15 +270,15 @@ site_urls() {
 # --- Paths (logical, EASY_CS_AI_ROOT is applied by root_path) ---------------------
 
 config_dir_logical() { printf '%s\n' "${EASY_CS_AI_CONFIG_DIR:-/etc/easy-cs-ai}"; }
-conf_dir() { printf '%s/librechat\n' "$(config_dir_logical)"; }
+conf_dir() { printf '%s/libre-chat\n' "$(config_dir_logical)"; }
 compose_file() { printf '%s/docker-compose.yml\n' "$(conf_dir)"; }
 yaml_file() { printf '%s/librechat.yaml\n' "$(conf_dir)"; }
-env_file() { printf '%s/secrets/librechat.env\n' "$(config_dir_logical)"; }
-db_env_file() { printf '%s/secrets/librechat-db.env\n' "$(config_dir_logical)"; }
+env_file() { printf '%s/secrets/libre-chat.env\n' "$(config_dir_logical)"; }
+db_env_file() { printf '%s/secrets/libre-chat-db.env\n' "$(config_dir_logical)"; }
 # The key of an endpoint on another machine is a secret of its own, read by the api container
 # through its environment (the file holds one variable) and never written in librechat.yaml. Its
 # certificate is public: one file per endpoint and one bundle of them all, since the container takes one.
-endpoint_key_file() { printf '%s/secrets/librechat-endpoint-%s.env\n' "$(config_dir_logical)" "$1"; }
+endpoint_key_file() { printf '%s/secrets/libre-chat-endpoint-%s.env\n' "$(config_dir_logical)" "$1"; }
 endpoint_ca_file() { printf '%s/ca-%s.crt\n' "$(conf_dir)" "$1"; }
 ca_bundle_file() { printf '%s/ca-bundle.crt\n' "$(conf_dir)"; }
 # endpoint_key_var <name>: the environment variable that holds the key of an endpoint.
@@ -272,22 +294,22 @@ describe() {
     jq -n --arg sv "$SCRIPT_VERSION" --arg cv "$DEFAULT_VERSION" --argjson ht "$HEALTH_TIMEOUT" \
         --arg actions "$ACTIONS" --arg warn "$REGISTRATION_WARNING" --arg port "$DEFAULT_PORT" \
         --arg dbport "$DEFAULT_DB_PORT" --arg proxy "$PROXY" '{
-        schema_version: 1, name: "librechat", type: "chat-interface", script_version: $sv,
+        schema_version: 1, name: "libre-chat", type: "chat-interface", script_version: $sv,
         component_version: $cv, requires: [$proxy], provides: ["chat-ui"],
         platforms: ["debian", "ubuntu"], health_timeout: $ht,
-        service: { units: ["easy-cs-ai-librechat.service"], per_model: false, stop_on_disable: true },
+        service: { units: ["easy-cs-ai-libre-chat.service"], per_model: false, stop_on_disable: true },
         native: { command: "docker compose -f {compose_file}" },
         resources: { ram_gb: 2, disk_gb: 6.2, source: "guess", basis: "api, FerretDB and PostgreSQL measured at 694 MiB at idle on 2026-10-16 with an empty database, declared three times higher for accounts and conversations (a guess); the images take about 6.2 GB (measured)" },
         options: [
-          { name: "port", env: "EASY_CS_AI_LIBRECHAT_PORT", default: $port, secret: false, type: "integer", min: 1, max: 65535, description: "Listening port of LibreChat on the machine (nginx serves it over HTTPS)" },
-          { name: "bind", env: "EASY_CS_AI_LIBRECHAT_BIND", default: "127.0.0.1", secret: false, description: "Listening address of LibreChat" },
-          { name: "db-port", env: "EASY_CS_AI_LIBRECHAT_DB_PORT", default: $dbport, secret: false, type: "integer", min: 1, max: 65535, description: "Loopback port of the database (FerretDB)" },
-          { name: "allow-registration", env: "EASY_CS_AI_LIBRECHAT_ALLOW_REGISTRATION", default: "true", secret: false, type: "boolean",
+          { name: "port", env: "EASY_CS_AI_LIBRE_CHAT_PORT", default: $port, secret: false, type: "integer", min: 1, max: 65535, description: "Listening port of LibreChat on the machine (nginx serves it over HTTPS)" },
+          { name: "bind", env: "EASY_CS_AI_LIBRE_CHAT_BIND", default: "127.0.0.1", secret: false, description: "Listening address of LibreChat" },
+          { name: "db-port", env: "EASY_CS_AI_LIBRE_CHAT_DB_PORT", default: $dbport, secret: false, type: "integer", min: 1, max: 65535, description: "Loopback port of the database (FerretDB)" },
+          { name: "allow-registration", env: "EASY_CS_AI_LIBRE_CHAT_ALLOW_REGISTRATION", default: "true", secret: false, type: "boolean",
             description: "Whether anyone who reaches the site can create an account (true or false)",
             warn: { when: "true", message: $warn } },
-          { name: "version", env: "EASY_CS_AI_LIBRECHAT_VERSION", default: $cv, secret: false, description: "LibreChat version to install" },
-          { name: "health-timeout", env: "EASY_CS_AI_LIBRECHAT_HEALTH_TIMEOUT", default: ($ht | tostring), secret: false, type: "integer", min: 0, description: "Seconds to wait for LibreChat after start" },
-          { name: "lock-timeout", env: "EASY_CS_AI_LIBRECHAT_LOCK_TIMEOUT", default: "0", secret: false, type: "integer", min: 0, description: "Seconds to wait for a busy component lock" }
+          { name: "version", env: "EASY_CS_AI_LIBRE_CHAT_VERSION", default: $cv, secret: false, description: "LibreChat version to install" },
+          { name: "health-timeout", env: "EASY_CS_AI_LIBRE_CHAT_HEALTH_TIMEOUT", default: ($ht | tostring), secret: false, type: "integer", min: 0, description: "Seconds to wait for LibreChat after start" },
+          { name: "lock-timeout", env: "EASY_CS_AI_LIBRE_CHAT_LOCK_TIMEOUT", default: "0", secret: false, type: "integer", min: 0, description: "Seconds to wait for a busy component lock" }
         ],
         actions: ($actions | split(" ")),
         action_options: {
@@ -379,6 +401,8 @@ preflight() {
     require_root
     require_platform
     _require_jq
+    # before the ports: the old installation holds them
+    refuse_old_name
     require_component "$PROXY"
     if is_test_root; then
         return 0
@@ -439,7 +463,7 @@ endpoints_block() {
     jq -r '
       if length == 0 then empty else
         "endpoints:\n  custom:",
-        (.[] | "    - name: \"\(.name)\"\n      apiKey: \"\(if .key then "${EASY_CS_AI_KEY_" + (.name | ascii_upcase | gsub("[.-]"; "_")) + "}" else "unused" end)\"\n      baseURL: \"\(.url)\"\n      models:\n        default: [\"\(.model // .name)\"]\n        fetch: \(if .model then "false" else "true" end)\n      titleConvo: false\n      modelDisplayLabel: \"\(.name)\"")
+        (.[] | "    - name: \"\(.name)\"\n      apiKey: \"\(if .key then "${EASY_CS_AI_KEY_" + (.name | ascii_upcase | gsub("[.-]"; "_")) + "}" else "unused" end)\"\n      baseURL: \"\(.url)\"\n      models:\n        default: [\"\(.model // .name)\"]\n        fetch: \(if .model then "false" else "true" end)\n      titleConvo: true\n      titleModel: \"current_model\"\n      modelDisplayLabel: \"\(.name)\"")
       end' <<<"$1"
 }
 
@@ -512,8 +536,8 @@ render_all() {
     fi
     for pair in \
         "db.env|$(db_env_file)|0600" \
-        "librechat.env|$(env_file)|0600" \
-        "easy-cs-ai-librechat.service|$(unit_file)|0644"; do
+        "libre-chat.env|$(env_file)|0600" \
+        "easy-cs-ai-libre-chat.service|$(unit_file)|0644"; do
         rc=0
         IFS='|' read -r template dest mode <<<"$pair"
         render_template "$TEMPLATE_DIR/$template" "$dest" "$mode" root:root || rc=$?
@@ -565,7 +589,7 @@ record_state() {
         --arg proxy "$PROXY" --argjson vols "$(printf '%s\n' "${VOLUME_ENTRIES[@]}" | jq -R . | jq -sc .)" --argjson files "$files" --argjson secrets "$secrets" \
         --argjson urls "$(site_urls "$(state_read "$NAME" 2>/dev/null | jq -r '.url // empty')")" \
         --argjson default "$MAKE_DEFAULT" '{
-        name: "librechat", type: "chat-interface", version: $v, script_version: $sv, urls: $urls,
+        name: "libre-chat", type: "chat-interface", version: $v, script_version: $sv, urls: $urls,
         params: { port: $port, bind: $bind, "db-port": $dbport, "allow-registration": $reg },
         service: { unit: $unit, units: [$unit], compose_file: $cf }, requires: [$proxy],
         files: $files, data_dirs: $vols, secrets: $secrets
@@ -636,6 +660,16 @@ expose_site() {
     url="$(jq -r '.url' <<<"$out")"
     with_component_lock "$TYPE" "$NAME" install-site run_logged install-site record_site "$url"
     log_info "LibreChat is served on $url"
+}
+
+# refuse_old_name: an install made under the old component name is not migrated, and must not
+# silently get a second, empty LibreChat next to it (docs/decision-readable-names.md).
+refuse_old_name() {
+    local old=librechat
+    if state_read "$old" >/dev/null 2>&1 || pending_read "$old" >/dev/null 2>&1; then
+        die "$EXIT_PRECONDITION" "LibreChat is installed under its old name '$old': uninstall it with the previous" \
+            "package ('easy-cs-ai uninstall chat-interface $old'), then upgrade; accounts and conversations are not carried over"
+    fi
 }
 
 cmd_install() {
@@ -754,7 +788,7 @@ cmd_status() {
         rc=$EXIT_PRECONDITION
     fi
     jq -n --argjson i "$installed" --argjson r "$running" --argjson h "$healthy" --argjson v "$version" \
-        '{ schema_version: 1, name: "librechat", installed: $i, running: $r, healthy: $h, version: $v }'
+        '{ schema_version: 1, name: "libre-chat", installed: $i, running: $r, healthy: $h, version: $v }'
     return "$rc"
 }
 
@@ -859,7 +893,7 @@ rebuild_bundle() {
 write_endpoints_state() {
     local new="$1" st
     st="$(state_read "$NAME")"
-    state_write "$NAME" "$(jq --argjson e "$new" --arg conf "$(conf_dir)/" --arg sec "$(config_dir_logical)/secrets/librechat-endpoint-" \
+    state_write "$NAME" "$(jq --argjson e "$new" --arg conf "$(conf_dir)/" --arg sec "$(config_dir_logical)/secrets/libre-chat-endpoint-" \
         --arg bundle "$(ca_bundle_file)" '
         ([$e[] | select(.key) | $sec + .name + ".env"]) as $keys
         | ([$e[] | select(.ca) | $conf + "ca-" + .name + ".crt"]) as $cas
@@ -1019,6 +1053,10 @@ cmd_list_endpoints() {
 
 main() {
     parse_args "$@"
+    local -a given=("$@")
+    [[ "${given[0]:-}" != check-options ]] || given=("${given[@]:1}")
+    rename_version_option "${given[@]}"
+    check_command_line "${RENAMED[@]}"
     if wants_help; then
         usage
         return 0
@@ -1031,6 +1069,7 @@ main() {
     *" $ACTION "*) ;;
     *) die "$EXIT_USAGE" "unknown action '$ACTION' (expected: $ACTIONS)" ;;
     esac
+    ((!CHECK_ONLY)) || return 0
     if [[ "$ACTION" == describe ]]; then
         describe
         return 0

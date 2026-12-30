@@ -1,8 +1,8 @@
-# Managed by easy-cs-ai (librechat.sh), do not edit: rewritten by `install`.
+# Managed by easy-cs-ai (libre-chat.sh), do not edit: rewritten by `install`.
 # The api container shares the network of the machine, so it reaches the engines on
-# their loopback address (docs/decision-librechat-install.md, point 4). The database
+# their loopback address (docs/decision-libre-chat-install.md, point 4). The database
 # containers stay in the Compose network, FerretDB being published on the loopback only.
-name: easy-cs-ai-librechat
+name: easy-cs-ai-libre-chat
 
 services:
   api:

@@ -31,7 +31,7 @@ Procedure
          easy-cs-ai component provisioning llmfit plan MODEL@ENGINE... --json
            --component TYPE/NAME... [--target-cpu-cores N]
        with one --component per component of THAT VM (engine/ollama,
-       proxy/nginx, chat-interface/librechat...) and the engine of each model
+       proxy/nginx, chat-interface/libre-chat...) and the engine of each model
        after an @. Call it once per VM. With components and no model it
        answers for a VM that holds none ("stack", no llmfit needed): when it
        has an engine, say that the models come on top of those figures.

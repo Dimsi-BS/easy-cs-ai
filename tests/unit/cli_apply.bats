@@ -172,14 +172,14 @@ validation_error() { # <json> <expected message fragment>
 
 @test "a link to another VM is left out of the slice, so the model has no chat interface there" {
     two_vms
-    cli --dry-run apply "$CFG" --vm gpu
+    cli apply "$CFG" --vm gpu --dry-run
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"plan: add m1 to eng (chat interface: null)"* ]]
 }
 
 @test "a valid file with no side effect under --dry-run prints the plan" {
     full_config
-    cli --dry-run apply "$CFG"
+    cli apply "$CFG" --dry-run
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"plan: install engine eng --default --port 11500"* ]]
     [[ "$stderr" == *"plan: add m1 to eng (chat interface: chat)"* ]]
@@ -504,9 +504,9 @@ first_run() {
 @test "update: --json lists the statuses of the components with both versions" {
     setup_versioned
     first_run
-    FAKE_DEFAULT=2 cli --json apply "$CFG"
+    FAKE_DEFAULT=2 cli apply "$CFG" --json
     [ "$(jq -c '[.components[] | select(.component == "engine/ver") | .status, .available]' <<<"$output")" = '["unchanged","2"]' ]
-    FAKE_DEFAULT=2 cli --json apply "$CFG" --upgrade
+    FAKE_DEFAULT=2 cli apply "$CFG" --upgrade --json
     [ "$status" -eq 0 ]
     [ "$(jq -c '[.components[] | select(.component == "engine/ver") | .status, .version_before, .version]' <<<"$output")" = '["upgraded","1","2"]' ]
     [ "$(jq -r '.components[] | select(.component == "proxy/pv") | .status' <<<"$output")" = "upgraded" ]
@@ -514,7 +514,7 @@ first_run() {
 
 @test "update: a first install is reported installed" {
     setup_versioned
-    cli --json apply "$CFG"
+    cli apply "$CFG" --json
     [ "$status" -eq 0 ]
     [ "$(jq -r '.components[] | select(.component == "engine/ver") | .status' <<<"$output")" = "installed" ]
 }
@@ -524,7 +524,7 @@ first_run() {
     first_run
     [ ! -e "$PENDING/pv.json" ]
     cp "$STATE/pv.json" "$BATS_TEST_TMPDIR/pv.before"
-    FAKE_DEFAULT=2 FAKE_FAIL="pv-install" FAKE_NEW_FILE=/etc/easy-cs-ai/pv/added.conf cli --json apply "$CFG" --upgrade
+    FAKE_DEFAULT=2 FAKE_FAIL="pv-install" FAKE_NEW_FILE=/etc/easy-cs-ai/pv/added.conf cli apply "$CFG" --upgrade --json
     [ "$status" -eq 5 ]
     [ "$(jq -r .failed_step <<<"$output")" = "install proxy pv" ]
     cmp "$STATE/pv.json" "$BATS_TEST_TMPDIR/pv.before"
@@ -547,7 +547,7 @@ first_run() {
 @test "update: after a failed upgrade, status shows the component at its old version, and the result of apply does not count it upgraded" {
     setup_versioned
     first_run
-    FAKE_DEFAULT=2 FAKE_FAIL="pv-install" cli --json apply "$CFG" --upgrade
+    FAKE_DEFAULT=2 FAKE_FAIL="pv-install" cli apply "$CFG" --upgrade --json
     [ "$status" -eq 5 ]
     [ -f "$PENDING/pv.json" ]
     [ "$(jq -c '[.ok, .exit, .failed_step, .message]' <<<"$output")" = '[false,5,"install proxy pv","apply: install proxy pv failed (exit 5)"]' ]
@@ -559,7 +559,7 @@ first_run() {
     [ "$status" -eq 0 ]
     grep -Eq '^pv +proxy +1 +yes +yes +yes' <<<"$output"
     [[ "$stderr" != *"failed install pending"* ]]
-    cli --json status
+    cli status --json
     [ "$status" -eq 0 ]
     [ "$(jq -c '[.[] | [.name, .version]]' <<<"$output")" = '[["ver","2"],["pv","1"]]' ]
 }

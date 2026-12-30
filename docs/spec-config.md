@@ -43,13 +43,13 @@ The file is a **list of VMs**, each holding its components, an `engine` componen
       "name": "web",
       "components": [
         { "component": "proxy/nginx", "options": { "server-name": "ai.example.org" } },
-        { "component": "chat-interface/librechat", "name": "librechat", "options": { "allow-registration": false } }
+        { "component": "chat-interface/libre-chat", "name": "libre-chat", "options": { "allow-registration": false } }
       ]
     }
   ],
   "links": [
     { "model": { "vm_ref": "gpu", "component_ref": "ollama", "model_ref": "llama3.2:3b" },
-      "chat_interface": { "vm_ref": "web", "component_ref": "librechat" } }
+      "chat_interface": { "vm_ref": "web", "component_ref": "libre-chat" } }
   ]
 }
 ```
@@ -64,9 +64,9 @@ A single machine is a file with one VM, and its links are written like any other
   "vms": [ { "name": "vm-1", "components": [
     { "component": "provisioning/llmfit" }, { "component": "proxy/nginx" },
     { "component": "engine/ollama", "name": "ollama", "models": [ { "model": "llama3.2:3b", "name": "llama3.2:3b" } ] },
-    { "component": "chat-interface/librechat", "name": "librechat" } ] } ],
+    { "component": "chat-interface/libre-chat", "name": "libre-chat" } ] } ],
   "links": [ { "model": { "vm_ref": "vm-1", "component_ref": "ollama", "model_ref": "llama3.2:3b" },
-               "chat_interface": { "vm_ref": "vm-1", "component_ref": "librechat" } } ]
+               "chat_interface": { "vm_ref": "vm-1", "component_ref": "libre-chat" } } ]
 }
 ```
 
@@ -107,7 +107,7 @@ The size the VM must have for what the file puts on it, written by the session f
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `component` | yes | What the component is: `<type>/<implementation>`, the type being one of the contract types (`engine`, `chat-interface`, `proxy`, `provisioning`) and the implementation a shipped one (`<type>/<implementation>.sh`): `engine/ollama`, `proxy/nginx`. The same notation as the path of the script and as `--component` of `provisioning plan`. An unknown type is `unknown_type`, an implementation that is not shipped `unknown_component` |
-| `name` | no | How the component is called **in its VM**, free, chosen by the person, and needed only to be designated by a `component_ref` of a [link](#links) (see [References](#references)). Same shape as the name of a VM. Left out: the component is **unnamed**, it has no default (the implementation is not its name) and cannot be the engine or the chat interface of a link; `plan` and `config validate` show the implementation as its label. Unique in the VM when written (`duplicate_name`). The session writes the `name` of every component a link designates, the implementation (`librechat`), with no question |
+| `name` | no | How the component is called **in its VM**, free, chosen by the person, and needed only to be designated by a `component_ref` of a [link](#links) (see [References](#references)). Same shape as the name of a VM. Left out: the component is **unnamed**, it has no default (the implementation is not its name) and cannot be the engine or the chat interface of a link; `plan` and `config validate` show the implementation as its label. Unique in the VM when written (`duplicate_name`). The session writes the `name` of every component a link designates, the implementation (`libre-chat`), with no question |
 | `default` | no | Make it the default of its type, forwarded as `--default` (see [state format](spec-state-format.md#defaults)): it concerns the state of the machine only and **never decides what a reference designates**. At most one per type **on a VM** (`several_defaults`) |
 | `options` | no | Options of the script, keyed by option name **without** `--` (the `describe.options[].name`). Values are strings, numbers or booleans |
 | `models` | no | **Engines only**: the models installed on this engine, see [`models`](#models). On a component that is not of type `engine`: `models_on_non_engine` |
@@ -153,7 +153,7 @@ An optional top-level array, **the wiring**, written after the inventory (the VM
 ```json
 "links": [
   { "model": { "vm_ref": "gpu", "component_ref": "ollama", "model_ref": "llama3.2:3b" },
-    "chat_interface": { "vm_ref": "web", "component_ref": "librechat" } }
+    "chat_interface": { "vm_ref": "web", "component_ref": "libre-chat" } }
 ]
 ```
 
@@ -238,7 +238,7 @@ easy-cs-ai apply <file|-> [--vm <name>] [--prune] [--upgrade] [--dry-run]
 1. **Read and validate** (no side effect). With several VMs, the file is cut into its [slices](#slices) first and only the one selected by `--vm` goes on; a file with one VM is its own slice. `--dry-run` prints the plan after this step and exits 0.
 2. **Order** the components from `requires` (from `describe`, not hardcoded), the same computation as the default stack of [`install`](spec-cli.md#install).
 3. **Components**: for each, in that order, the CLI runs the equivalent of `install <type> <name>` with the options of the entry (and `--default` when set). Secrets are passed through their channel, never on the command line.
-4. **Models**: for each, the equivalent of [`add`](spec-cli.md#add) with the engine that holds it and the chat interface of its [link](#links) in the slice (`--no-chat-interface` when the model has no link in the slice, `--force` when set), including the fit check, the wiring and its rollback. The free `name` of a component belongs to the file: `apply` resolves a reference to the component of the slice and gives `add` its **implementation** (`librechat`, `ollama`), which is what the state of layer 1 knows, since it keeps one entry per implementation. The JSON is ahead of the behaviour here: when layer 1 handles several instances of one component, `add` will receive the `name`.
+4. **Models**: for each, the equivalent of [`add`](spec-cli.md#add) with the engine that holds it and the chat interface of its [link](#links) in the slice (`--no-chat-interface` when the model has no link in the slice, `--force` when set), including the fit check, the wiring and its rollback. The free `name` of a component belongs to the file: `apply` resolves a reference to the component of the slice and gives `add` its **implementation** (`libre-chat`, `ollama`), which is what the state of layer 1 knows, since it keeps one entry per implementation. The JSON is ahead of the behaviour here: when layer 1 handles several instances of one component, `add` will receive the `name`.
 5. **Prune** (only with `--prune`): after everything else succeeded, in reverse order, `remove` for each installed model absent from the file (of the engines listed), then `uninstall` for each component absent from the file, without `--purge`.
 
 ### Failure and resume

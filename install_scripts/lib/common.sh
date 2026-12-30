@@ -408,6 +408,74 @@ reject_keep_options() {
     fi
 }
 
+# --- What each action accepts (docs/spec-cli-options.md) ----------------------
+# A wrong option makes the command fail, before anything changes. parse_args
+# rejects the options the script does not know; the two functions below reject
+# the ones it knows but that are misplaced or have no effect on the action.
+
+# check_action_options <allowed> <args…>: <allowed> holds the options of the
+# action, --dry-run included when the action changes something; <args> is the
+# command line of the script. --verbose and --json go with every action, --help
+# and --version with none; every option goes after the action.
+check_action_options() {
+    local allowed=" $1 " action="" arg name shown
+    shift
+    check_repeated --component "$@"
+    for arg in "$@"; do
+        case "$arg" in
+        --[a-z]* | -[a-zA-Z]) ;;
+        *)
+            [[ -n "$action" ]] || action="$arg"
+            continue
+            ;;
+        esac
+        name="${arg%%=*}"
+        shown="$name"
+        [[ "$name" != --component-version ]] || shown=--version
+        case "$name" in
+        --help | --version)
+            [[ -z "$action" ]] || die "$EXIT_USAGE" "$name is given alone, without an action"
+            continue
+            ;;
+        esac
+        [[ -n "$action" ]] || die "$EXIT_USAGE" "$shown goes after the action"
+        case "$name" in
+        --verbose | --json) continue ;;
+        esac
+        if [[ "$allowed" != *" $name "* ]]; then
+            [[ "$name" != --keep-options ]] || die "$EXIT_USAGE" "--keep-options is an option of install"
+            die "$EXIT_USAGE" "$shown does not apply to $action"
+        fi
+    done
+}
+
+# check_repeated <repeatable> <args…>: an option is given once, unless it is
+# listed in <repeatable>. A second value never silently replaces the first.
+check_repeated() {
+    local repeatable=" $1 " seen=" " arg name
+    shift
+    for arg in "$@"; do
+        case "$arg" in
+        --[a-z]* | -[a-zA-Z]) ;;
+        *) continue ;;
+        esac
+        name="${arg%%=*}"
+        [[ "$repeatable" != *" $name "* ]] || continue
+        [[ "$seen" != *" $name "* ]] || die "$EXIT_USAGE" "${name/#--component-version/--version} is given more than once"
+        seen+="$name "
+    done
+}
+
+# check_positionals <max> <args…>: no more than <max> arguments after the action.
+check_positionals() {
+    local max="$1"
+    shift
+    if (($# > max)); then
+        shift "$max"
+        die "$EXIT_USAGE" "unexpected argument: $1"
+    fi
+}
+
 # reject_unknown_options <args…>: usage error (exit 2) for any leftover option.
 reject_unknown_options() {
     local arg
@@ -1103,7 +1171,7 @@ systemd_disable_now() {
     return 0
 }
 
-# --- Docker (docs/decision-librechat-install.md, point 1) ---------------------
+# --- Docker (docs/decision-libre-chat-install.md, point 1) ---------------------
 # Docker comes from its own apt repository, so the packages have the same names
 # on Debian and Ubuntu. An existing Docker with Compose v2, whatever its origin,
 # is kept. Docker is a shared system package: nothing here is recorded in the

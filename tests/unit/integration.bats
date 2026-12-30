@@ -915,7 +915,7 @@ real_setup() {
     cat >"$CFG" <<'JSON'
 {"schema_version":2,"vms":[
  {"name":"engine","components":[{"component":"proxy/nginx"},{"component":"engine/ollama","name":"ollama","models":[{"model":"m1","name":"m1","force":true}]}]},
- {"name":"web","components":[{"component":"proxy/nginx"},{"component":"chat-interface/librechat","name":"chat"}]}],
+ {"name":"web","components":[{"component":"proxy/nginx"},{"component":"chat-interface/libre-chat","name":"chat"}]}],
  "links":[{"model":{"vm_ref":"engine","component_ref":"ollama","model_ref":"m1"},"chat_interface":{"vm_ref":"web","component_ref":"chat"}}]}
 JSON
 }

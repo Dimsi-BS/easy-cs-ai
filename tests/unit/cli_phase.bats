@@ -237,7 +237,7 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
 
 @test "install --dry-run prints the plan and does nothing" {
     install_bundle
-    cli --dry-run run-phase install "$BUNDLE"
+    cli run-phase install "$BUNDLE" --dry-run
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"plan: apply the slice of gpu"* && "$stderr" == *"plan: write the link file"* ]]
     [ ! -s "$CALLS" ]
@@ -245,11 +245,11 @@ install_chat() { EASY_CS_AI_LIB="$EASY_CS_AI_HOME/lib" bash "$EASY_CS_AI_HOME/ch
 
 @test "install --json gives the steps it ran" {
     install_bundle
-    cli --json run-phase install "$BUNDLE"
+    cli run-phase install "$BUNDLE" --json
     [ "$status" -eq 0 ]
     [ "$(jq -r '.command, .ok' <<<"$output" | tr '\n' ' ')" = "run-phase true " ]
     [ "$(jq -r '[.steps[].step] | join(",")' <<<"$output")" = "apply,export-link" ]
-    FAKE_FAIL="prox-export-link" cli --json run-phase install "$BUNDLE"
+    FAKE_FAIL="prox-export-link" cli run-phase install "$BUNDLE" --json
     [ "$status" -eq 1 ]
     [ "$(jq -r '.failed_step' <<<"$output")" = "export-link" ]
 }
@@ -504,7 +504,7 @@ hand-made
     link_bundle
     link_file
     install_chat
-    cli --dry-run run-phase link "$BUNDLE" "$LINKFILE"
+    cli run-phase link "$BUNDLE" "$LINKFILE" --dry-run
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"plan: link m1 of eng"* && "$stderr" != *"secret-key"* ]]
     run ! grep -q add-endpoint "$CALLS"
@@ -570,11 +570,11 @@ JSON
     make_versioned
     versioned_bundle true
     FAKE_DEFAULT=1 cli run-phase install "$BUNDLE"
-    FAKE_DEFAULT=2 cli --json run-phase install "$BUNDLE"
+    FAKE_DEFAULT=2 cli run-phase install "$BUNDLE" --json
     [ "$status" -eq 0 ]
     [ "$(jq -c '.components' <<<"$output")" = '[{"component":"engine/ver","status":"upgraded","version_before":"1","version":"2"}]' ]
     [ "$(jq -c '[.steps[].step]' <<<"$output")" = '["apply"]' ]
-    cli --dry-run run-phase install "$BUNDLE"
+    cli run-phase install "$BUNDLE" --dry-run
     [[ "$stderr" == *"apply the slice of this VM with --upgrade"* ]]
 }
 
