@@ -38,6 +38,25 @@
 #   <int>_destroy_note                 One line: what happens to the disks.
 #   <int>_parse_option <args...>       Own option: set INT_CONSUMED to the number of arguments used
 #                                      (0 when it is not its own).
+#   <int>_usage                        Lines added to --help: its own options.
+#   <int>_precheck <plan-json>         plan, apply: the checks that need to know which VMs exist and which are
+#                                      to create, before anything is written. The argument is an array of
+#                                      {name, full_name, id|null, state, entry, resources, target_entry}. One
+#                                      verdict per line, fields separated by a tab: "ok <text>", "fail <text>"
+#                                      (the run stops; the exit code of the hook is the one to use),
+#                                      "note <text>", "warn <kind> <vm> <text>", "block <vm> <cause>" (its
+#                                      phases are blocked, exit 4), "start <vm>" (it exists and is stopped:
+#                                      apply starts it), "wait <vm>" (it runs: an address may still come).
+#   <int>_prepare <plan-json>          apply: what the creation needs, once confirmed; non-zero stops the run.
+#   <int>_start <id>                   Start a stopped VM (the "start" verdict).
+#   <int>_remains <topology>           destroy: one line per thing of the topology that outlived its VM and that
+#                                      this run would delete; nothing when there is none.
+#   <int>_destroy_remains <topology>   Delete them.
+# `<int>_find` may also print "other<TAB><name>": a resource that looks like one of the topology and is not
+# ours; it is listed and never touched.
+#
+# The integration may read, never write: INT_VERB, INT_CONFIG, INT_TARGET (path), INT_TARGET_JSON,
+# INT_TARGET_DIR, INT_TOPOLOGY, INT_PREFIX, INT_IDENTITY.
 #
 # The functions that touch the outside world are isolated: _int_generate (script),
 # _int_validate_hosts and _int_deliver (the command deliver),
@@ -47,7 +66,7 @@
 #   { command, topology, name_prefix, generation: {id, directory, action: "new"|"resume"} | null, checks: [{ok, text}],
 #     vms: [{ name, full_name, state, address, marks: {..},
 #             steps: {create, phase1, phase2}, causes: {<step>: text}, failures: [..] }],
-#     not_in_configuration: [..], warnings: [{kind, text, vm?, field?, have?, wanted?}],
+#     not_in_configuration: [..], not_ours: [names], warnings: [{kind, text, vm?, field?, have?, wanted?}],
 #     next_steps (apply only): [{id, vm_ref, script, link, text}], exit_code }
 # steps are "done", "to do", "blocked" or "failed"; phase2 is null for a VM with no link script.
 
@@ -78,7 +97,8 @@ INT_TMP=""
 INT_TARGET_JSON="" INT_CONFIG_JSON="" INT_TARGET_DIR=""
 INT_PREFIX="" INT_TOPOLOGY="" INT_VM_NAMES=() INT_LINKS='[]'
 INT_GEN_ID="" INT_GEN_DIR="" INT_GEN_NEW=0 INT_GEN_WHY="" INT_VERSION=""
-INT_VMS='[]' INT_CHECKS='[]' INT_WARNINGS='[]' INT_NOT_IN_CONFIG='[]'
+INT_VMS='[]' INT_CHECKS='[]' INT_WARNINGS='[]' INT_NOT_IN_CONFIG='[]' INT_NOT_OURS='[]'
+INT_PRECHECK="" INT_NOTES=()
 INT_CODE=0
 INT_NEXT_STEPS=""
 INT_DELIVER_JSON="" INT_DELIVER_RC=0 INT_DELIVER_MESSAGE=""
@@ -154,6 +174,7 @@ Usage: $INT_NAME <plan|apply|status|destroy> <config> --target <target-file> [op
                          (default 300, ssh.wait_s of the target; a new VM may wait up to twice)
   --dry-run --json --verbose --help
 EOF
+    if _int_fn usage; then _int_call usage; fi
 }
 
 _int_parse_args() {
@@ -472,7 +493,7 @@ _int_deliver_result() {
 
 # _int_forget_host <address> <port>: remove the line of the known_hosts of the tool.
 _int_forget_host() {
-    local file="${EASY_CS_AI_KNOWN_HOSTS:-${HOME}/.config/easy-cs-ai/known_hosts}" spec="$1"
+    local file="${EASY_CS_AI_KNOWN_HOSTS:-${XDG_CONFIG_HOME:-$HOME/.config}/easy-cs-ai/known_hosts}" spec="$1"
     [[ "$2" == 22 ]] || spec="[$1]:$2"
     [[ -f "$file" ]] || return 0
     ssh-keygen -R "$spec" -f "$file" >/dev/null 2>&1 || true
@@ -596,6 +617,7 @@ _int_read_place() {
     while IFS=$'\t' read -r kind a b c d; do
         case "$kind" in
         foreign) foreign+=("$a") ;;
+        other) INT_NOT_OURS="$(jq -c --arg n "$a" '. + [$n]' <<<"$INT_NOT_OURS")" ;;
         ours)
             vm="$a" id="$c"
             marks='{}'
@@ -654,6 +676,75 @@ _int_resolve_address() {
     if [[ -n "$addr" ]]; then _int_vm_set "$vm" '.address = $a' --arg a "$addr"; fi
 }
 
+# --- The hooks of an integration -------------------------------------------------------------
+
+# _int_plan_json: what precheck and prepare are given: every VM of the configuration.
+_int_plan_json() {
+    local vm doc='[]'
+    for vm in "${INT_VM_NAMES[@]}"; do
+        doc="$(jq -c --arg n "$vm" --argjson v "$INT_VMS" --argjson e "$(_int_entry "$vm")" \
+            --argjson r "$(_int_vm_resources "$vm")" --argjson t "$INT_TARGET_JSON" \
+            '. + [($v[] | select(.name == $n) | {name, full_name, id, state})
+                  + {entry: $e, resources: $r, target_entry: (($t.vms // {})[$n] // {})}]' <<<"$doc")"
+    done
+    printf '%s' "$doc"
+}
+
+# _int_run_precheck: fails (1) when the hook refuses the run; its other verdicts are applied to the
+# steps once they are computed (_int_apply_precheck).
+_int_run_precheck() {
+    local rc=0 kind a b c bad=0
+    INT_PRECHECK="" INT_NOTES=()
+    _int_fn precheck || return 0
+    INT_PRECHECK="$(_int_call precheck "$(_int_plan_json)")" || rc=$?
+    while IFS=$'\t' read -r kind a b c; do
+        case "$kind" in
+        ok) INT_CHECKS="$(jq -c --arg t "$a" '. + [{ok: true, text: $t}]' <<<"$INT_CHECKS")" ;;
+        fail) INT_CHECKS="$(jq -c --arg t "$a" '. + [{ok: false, text: $t}]' <<<"$INT_CHECKS")"; bad=1 ;;
+        note) INT_NOTES+=("$a") ;;
+        warn) INT_WARNINGS="$(jq -c --arg k "$a" --arg v "$b" --arg t "$c" '. + [{kind: $k, text: $t, vm: $v}]' <<<"$INT_WARNINGS")" ;;
+        esac
+    done <<<"$INT_PRECHECK"
+    ((rc == 0)) || { bad=1; _int_raise "$rc"; }
+    if ((bad)); then
+        ((INT_CODE != 0)) || _int_raise "$EXIT_PRECONDITION"
+        return 1
+    fi
+}
+
+_int_apply_precheck() {
+    local kind vm cause
+    while IFS=$'\t' read -r kind vm cause; do
+        case "$kind" in
+        start) _int_vm_set "$vm" '.steps.start = "to do" | .may_wait = true' ;;
+        wait) _int_vm_set "$vm" '.may_wait = true' ;;
+        block)
+            _int_block "$vm" phase1 "$cause"
+            if [[ "$(_int_vm_get "$vm" .link)" == true ]]; then _int_block "$vm" phase2 "$cause"; fi
+            _int_raise "$EXIT_PRECONDITION"
+            ;;
+        esac
+    done <<<"$INT_PRECHECK"
+}
+
+_int_start_vms() {
+    local vm rc
+    for vm in "${INT_VM_NAMES[@]}"; do
+        [[ "$(_int_vm_get "$vm" .steps.start)" == "to do" ]] || continue
+        log_info "starting $(_int_full_name "$vm")"
+        rc=0
+        _int_call start "$(_int_vm_get "$vm" .id)" >&2 || rc=$?
+        if ((rc != 0)); then
+            _int_fail_step "$vm" start "$rc" "the VM could not be started (exit $rc)"
+            continue
+        fi
+        _int_step "$vm" start "done"
+        _int_vm_set "$vm" '.state = "started" | .address = null'
+        # a VM that others read from must have its address even when its own phases are done
+        ((INT_CREATE_ONLY)) || _int_wait_address "$vm" || true
+    done
+}
+
 # --- The plan --------------------------------------------------------------------------------
 
 # _int_compute_steps: from the marks and the generation, what is done, to do or blocked.
@@ -669,7 +760,9 @@ _int_compute_steps() {
             [[ "$p2" == "$gen" && -n "$gen" ]] && _int_step "$vm" phase2 "done"
         fi
         # an existing VM that reports no address cannot be reached
-        if [[ -n "$exists" && -z "$(_int_vm_get "$vm" .address)" && "$(_int_vm_get "$vm" .steps.phase1)" != "done" ]]; then
+        # (unless the integration says an address may still come: the VM is to be started, or has just booted)
+        if [[ -n "$exists" && -z "$(_int_vm_get "$vm" .address)" && "$(_int_vm_get "$vm" .steps.phase1)" != "done" &&
+            "$(_int_vm_get "$vm" .may_wait)" != true ]]; then
             _int_block "$vm" phase1 "no address: the place reports none and the target gives none"
         fi
     done
@@ -706,13 +799,19 @@ _int_render() {
     _int_say "VMs:"
     while IFS= read -r row; do
         _int_say "  $row"
-    done < <(jq -r '.[] | "\(.name) (\(.full_name)): \(.state), address \(.address // "-"); create: \(.steps.create), phase 1: \(.steps.phase1), phase 2: \(.steps.phase2 // "-")"
+    done < <(jq -r '.[] | "\(.name) (\(.full_name)): \(.state), address \(.address // "-"); create: \(.steps.create)\(if .steps.start then ", start: " + .steps.start else "" end), phase 1: \(.steps.phase1), phase 2: \(.steps.phase2 // "-")"
         + ([.causes | to_entries[] | "\n      \(.key): \(.value)"] | join(""))' <<<"$INT_VMS")
     n="$(jq 'length' <<<"$INT_NOT_IN_CONFIG")"
     if ((n > 0)); then
         _int_say "Not in the configuration (ours, by their mark):"
         while IFS= read -r row; do _int_say "  $row"; done < <(jq -r '.[] | "\(.name): \(.state)"' <<<"$INT_NOT_IN_CONFIG")
     fi
+    n="$(jq 'length' <<<"$INT_NOT_OURS")"
+    if ((n > 0)); then
+        _int_say "Not ours, same name (never touched):"
+        while IFS= read -r row; do _int_say "  $row"; done < <(jq -r '.[]' <<<"$INT_NOT_OURS")
+    fi
+    for row in "${INT_NOTES[@]}"; do _int_say "Note: $row"; done
     if _int_fn notes; then
         while IFS= read -r row; do [[ -z "$row" ]] || _int_say "Note: $row"; done < <(_int_call notes "$INT_TARGET")
     fi
@@ -720,13 +819,14 @@ _int_render() {
 
 _int_json_doc() {
     jq -nc --arg cmd "$INT_VERB" --arg topo "$INT_TOPOLOGY" --arg prefix "$INT_PREFIX" --arg gid "$INT_GEN_ID" --arg gdir "$INT_GEN_DIR" --argjson new "$INT_GEN_NEW" \
-        --argjson checks "$INT_CHECKS" --argjson vms "$INT_VMS" --argjson nic "$INT_NOT_IN_CONFIG" \
+        --argjson checks "$INT_CHECKS" --argjson vms "$INT_VMS" --argjson nic "$INT_NOT_IN_CONFIG" --argjson nours "$INT_NOT_OURS" \
         --argjson warnings "$INT_WARNINGS" --argjson code "$INT_CODE" --argjson ns "${INT_NEXT_STEPS:-null}" '{
         command: $cmd, topology: $topo, name_prefix: $prefix,
         generation: (if $gid == "" then null else {id: $gid, directory: $gdir, action: (if $new == 1 then "new" else "resume" end)} end),
         checks: $checks,
         vms: [$vms[] | {name, full_name, state, address, marks, steps, causes, failures}],
         not_in_configuration: [$nic[] | {name, state, marks}],
+        not_ours: $nours,
         warnings: $warnings, exit_code: $code} + (if $ns == null then {} else {next_steps: $ns} end)'
 }
 
@@ -737,7 +837,7 @@ _int_finish() {
 
 _int_to_do() {
     # whether the plan holds anything to create or run
-    jq -e '[.[] | select(.steps.create == "to do" or .steps.phase1 == "to do" or .steps.phase2 == "to do")] | length > 0' >/dev/null <<<"$INT_VMS"
+    jq -e '[.[] | select(.steps.start == "to do" or .steps.create == "to do" or .steps.phase1 == "to do" or .steps.phase2 == "to do")] | length > 0' >/dev/null <<<"$INT_VMS"
 }
 
 _int_confirm() {
@@ -776,7 +876,9 @@ _int_prepare_plan() {
     _int_run_checks || { _int_render; _int_finish; }
     _int_validate_target_hosts
     _int_read_place
+    _int_run_precheck || { _int_render; _int_render_sizes; _int_finish; }
     _int_prepare_generation
+    _int_apply_precheck
     _int_compute_steps
     _int_check_sizes
     _int_validate_hosts_early
@@ -897,6 +999,10 @@ _int_run_phase() {
             continue
         }
         [[ "$(_int_vm_get "$vm" .steps.phase"$phase")" == "to do" ]] || continue
+        if [[ "$(_int_vm_get "$vm" .steps.start)" == failed ]]; then
+            _int_block "$vm" "phase$phase" "the VM could not be started"
+            continue
+        fi
         if [[ -z "$(_int_vm_get "$vm" .address)" ]]; then
             log_info "waiting for the address of $vm (up to ${INT_TIMEOUT}s, --timeout-s)"
             if ! _int_wait_address "$vm"; then
@@ -997,7 +1103,13 @@ cmd_apply() {
         INT_CODE=1
         _int_finish
     fi
+    if _int_fn prepare; then
+        local rc=0
+        _int_call prepare "$(_int_plan_json)" >&2 || rc=$?
+        ((rc == 0)) || _int_fail "$rc" "the preparation failed (exit $rc), no VM was created or started"
+    fi
     _int_create_vms
+    _int_start_vms
     if ((!INT_CREATE_ONLY)); then
         _int_run_phase 1
         _int_run_phase 2
@@ -1045,7 +1157,7 @@ _int_after_apply() {
     INT_NEXT_STEPS="$rest"
     _int_say ""
     _int_render
-    failed="$(jq -r '[.[] | select(.steps.create == "failed" or .steps.phase1 == "failed" or .steps.phase2 == "failed"
+    failed="$(jq -r '[.[] | select(.steps.start == "failed" or .steps.create == "failed" or .steps.phase1 == "failed" or .steps.phase2 == "failed"
         or .steps.phase1 == "blocked" or .steps.phase2 == "blocked")] | length' <<<"$INT_VMS")"
     _int_render_next_steps "$rest"
     if ((INT_CODE != 0 || failed > 0)); then
@@ -1078,7 +1190,7 @@ cmd_status() {
 # --- destroy ---------------------------------------------------------------------------------
 
 cmd_destroy() {
-    local row id vm addr port count=0 rc entry ids=() vms=() i
+    local row id vm addr port count=0 rc entry ids=() vms=() i remains=""
     _int_load_target 0
     ((INT_DRY)) || _int_lock
     _int_run_checks || { _int_render; _int_finish; }
@@ -1093,13 +1205,20 @@ cmd_destroy() {
         ids+=("$id") vms+=("$vm")
     done < <(jq -r '.[] | [.name, .id] | @tsv' <<<"$INT_NOT_IN_CONFIG")
     _int_render
-    if ((${#ids[@]} == 0)); then
+    if _int_fn remains; then remains="$(_int_call remains "$INT_TOPOLOGY")"; fi
+    if [[ -n "$remains" ]]; then
+        _int_say "Left by VMs that no longer exist, to delete:"
+        while IFS= read -r row; do _int_say "  $row"; done <<<"$remains"
+    fi
+    if ((${#ids[@]} == 0)) && [[ -z "$remains" ]]; then
         log_info "nothing of the topology '$INT_TOPOLOGY' exists: nothing to destroy"
         _int_finish
     fi
-    if _int_fn destroy_note; then _int_say "Disks: $(_int_call destroy_note)"; fi
+    if ((${#ids[@]} > 0)) && _int_fn destroy_note; then _int_say "Disks: $(_int_call destroy_note)"; fi
     if ((INT_DRY)); then _int_finish; fi
-    if ! _int_confirm "Destroy the ${#ids[@]} VM(s) above?"; then
+    local question="Destroy the ${#ids[@]} VM(s) above?"
+    [[ -z "$remains" ]] || question="Destroy the ${#ids[@]} VM(s) and delete what is listed above?"
+    if ! _int_confirm "$question"; then
         log_info "not confirmed, nothing changed"
         INT_CODE=1
         _int_finish
@@ -1125,6 +1244,11 @@ cmd_destroy() {
             _int_warn "'$vm' reports no address: remove its line from the known_hosts of the tool by hand (ssh-keygen -R <address> -f ~/.config/easy-cs-ai/known_hosts)"
         fi
     done
+    if [[ -n "$remains" ]]; then
+        rc=0
+        _int_call destroy_remains "$INT_TOPOLOGY" >&2 || rc=$?
+        ((rc == 0)) || { log_error "deleting what was left failed (exit $rc)"; _int_raise "$rc"; }
+    fi
     log_info "$count VM(s) destroyed"
     _int_finish
 }
