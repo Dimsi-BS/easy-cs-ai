@@ -40,11 +40,12 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 
 ## Command line
 
-- [ ] **Run the refusals of options on a VM** ([spec](docs/spec-cli-options.md)): implemented and unit-tested; the integration scenarios have the new position of the options and were not run since.
 
 - [ ] **`service stop engine <name>` is not refused while LibreChat or the proxy runs** ([spec](docs/spec-service-commands.md#scope) and its test plan say exit 4): the refusal follows `requires`, and no component requires an engine (LibreChat requires the proxy only, which is refused as specified). Seen on a VM on 2026-12-30 (`lifecycle.sh` step 3b asserts the behaviour as it is). To settle: the spec or the code.
 - [ ] **The vLLM instances under `service`**: the step of `vllm-gpu.sh` that stops and starts the engine and checks each instance ([test plan](docs/spec-service-commands.md#test-plan)) is not written (it needs a GPU).
 - [ ] **The line suggested for a misplaced option drops the other options** ([spec](docs/spec-cli-options.md#general-rule)): `easy-cs-ai --dry-run uninstall --all` answers `--dry-run goes after the command: easy-cs-ai uninstall --dry-run`, without `--all`; the spec shows `uninstall --all --dry-run`, and `cli_options.bats` asserts the shorter line. Seen on a VM on 2026-12-30.
+
+- [ ] **An unknown component name makes `uninstall` exit 127, not 2** (`easy-cs-ai uninstall chat-interface <unknown>` prints the right error, then `bash: : No such file or directory`). On a machine installed by `v0.1.0-rc4` or older and then upgraded, `librechat` is such a name ([decision](docs/decision-readable-names.md#installations-made-before-the-rename) says exit 2), and `uninstall --all` stops there too and removes nothing; the way out is the previous package. `status` lists that `librechat` as not running and unhealthy (exit 6) although it runs. Seen on a VM on 2026-12-30 (`rename.sh`, which fails on the exit code) and in `EASY_CS_AI_ROOT` mode.
 
 ## Components
 
@@ -55,7 +56,6 @@ The scope, the decisions and the exit criteria are in [docs/rc4.md](docs/rc4.md)
 
 ## Implemented, not verified in the real environment
 
-- [ ] **Rename of `librechat` to `libre-chat`** ([decision](docs/decision-readable-names.md)): unit-tested; no VM scenario run since, and the refusal of an installation made by `v0.1.0-rc4` or older was never met on a real one.
 - [ ] **`.deb` and `.rpm` release workflow**: the steps of `release.yml` were run by hand on 2026-12-18 (shellcheck, `package/build.sh`, `package/build-native.sh` with `nfpm` 2.47.0, `tests/packaging/packages.sh`: 33 passed), and the `.deb` was installed on clean Ubuntu 24.04 VMs by `lifecycle.sh` and `multi-vm.sh`; not run: the release workflow itself with `package/get-nfpm.sh` (it replaced `setup-go` and `go install`) and `gh release create` on a tag, the `.rpm` on a VM ([decision: packaging](docs/decision-packaging.md), `.github/workflows/release.yml`).
 - [ ] **`package/install-from-source.sh`** ([decision](docs/decision-build-from-source.md)): unit-tested with fake `curl`, `uname`, `sudo`, `apt-get` and `nfpm` (`tests/unit/install_from_source.bats`, 15 tests), `shellcheck` clean, and run for real on Ubuntu 24.04 in a Docker container, as root, from a WSL Ubuntu 24.04 (2026-12-29): `nfpm` 2.47.0 downloaded and checked, `.deb` built, installed with its dependencies, then installed again at the same version (`1 reinstalled`), `ecsai --version` answering. Not verified: the `sudo` path on a machine where the user is not root, the arm64 `nfpm` archive, and an install over an existing package that has running components.
 - [ ] **nginx certificates: Let's Encrypt itself**: `provided` and `letsencrypt` against Pebble (a test ACME server) are unit-tested and run on a VM by `certificates.sh` (65 passed, 0 failed on 2026-12-12); the staging or production ACME server, a real domain and a renewal on a real expiry date have not been run ([decision](docs/decision-nginx-certificates.md)).

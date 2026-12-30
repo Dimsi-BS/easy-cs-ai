@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted, implemented and unit-tested (not run on a VM). It replaces the "Global options" rule of [spec: CLI](spec-cli.md#command-line).
+**Status:** accepted, implemented and unit-tested; refusals run on a VM on 2026-12-30 (`lifecycle.sh` step 2b; the line suggested for a misplaced option drops the other options, [TODO.md](../TODO.md#command-line)). It replaces the "Global options" rule of [spec: CLI](spec-cli.md#command-line).
 
 ## Why
 
