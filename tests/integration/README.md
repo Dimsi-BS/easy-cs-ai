@@ -83,7 +83,7 @@ The inference engine and the web interface on **two** VMs (`ecsai-engine` and `e
 
 The web VM gets **two endpoints** to the same model of the engine VM: the one of the link script, as the next steps say, and a second one added by hand with `add-endpoint`, so that the commands typed by hand stay tested (`add-endpoint`, then `relink --endpoint`) without a third VM.
 
-With assertions (`ok` / `FAIL`, exit 1 if anything fails):
+With assertions (`ok` / `FAIL`, exit 1 if anything fails; 226 passed, 0 failed on 2026-12-30):
 
 0. one configuration names the two VMs (llmfit, nginx, Ollama and the model on the engine VM, nginx and LibreChat on the web VM) and links the web VM to the engine VM: it is valid, and its validation gives the four steps left to do (the install scripts, the network, the copy of the link file, the link script) and the warning that the address of the engine VM is not known yet;
 1. the install script (phase 1) of the engine VM, then the one of the web VM, run as root from **one generation** (`vm.sh run` generates once, the web VM `run --reuse`): each VM is healthy, nothing of the other VM is on it, the header of each script says its VM, and LibreChat comes up with no model in its list;
