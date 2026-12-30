@@ -2,9 +2,9 @@
 
 [← Back to docs](README.md)
 
-**Status:** describes `0.2.0` on 2026-12-30, and `CLI_VERSION` is `0.2.0`. The [README](../README.md) describes the release; this page says what has been built and run. [TODO.md](../TODO.md) lists the gap between what is specified and what is implemented.
+**Status:** describes the branch `0.3.0` on 2026-12-30, and `CLI_VERSION` is `0.3.0`, the version in progress (`main` is `0.2.0`, the last delivered one). The [README](../README.md) describes the release; this page says what the development branch has. [TODO.md](../TODO.md) lists the gap between what is specified and what is implemented.
 
-> **Early development.** Ollama, llmfit, nginx (self-signed certificate) and LibreChat install, run and uninstall on an Ubuntu 24.04 VM (see [tests](../tests/README.md#integration-tests-on-a-vm)), through the CLI (`status`, `install`, `uninstall`, `add`, `remove`, `apply`, `config new`, `config edit`, `script`) and the VM script generator. The vLLM script is written and unit-tested but has never run on a GPU, AnythingLLM is not integrated yet, a GPU and Let's Encrypt itself (the `provided` certificate ran on a VM, Let's Encrypt only against a test ACME server) are untested, and the `.deb`/`.rpm` packages are built and installed in clean Ubuntu 24.04 and Fedora containers (`tests/packaging`), and the GitHub release workflow has published the pre-releases `v0.1.0-rc1` to `v0.1.0-rc4`.
+> **Early development.** Ollama, llmfit, nginx (self-signed certificate) and LibreChat install, run and uninstall on an Ubuntu 24.04 VM (see [tests](../tests/README.md#integration-tests-on-a-vm)), through the CLI (`status`, `install`, `uninstall`, `add`, `remove`, `apply`, `config new`, `config edit`, `script`) and the VM script generator. The vLLM script is written and unit-tested but has never run on a GPU, AnythingLLM is not integrated yet, a GPU and Let's Encrypt itself (the `provided` certificate ran on a VM, Let's Encrypt only against a test ACME server) are untested, and the `.deb`/`.rpm` packages are built and installed in clean Ubuntu 24.04 and Fedora containers (`tests/packaging`), and the GitHub release workflow has published the pre-releases `v0.1.0-rc1` to `v0.1.0-rc4` and the release `v0.2.0`.
 
 ## Components
 
