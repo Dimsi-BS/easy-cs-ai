@@ -23,11 +23,12 @@ This directory contains design decisions and write-ups about the project, comple
 - [Decision: integration order](decision-integration-order.md) — ranking of alternative components per function (inference engine, chat interface)
 - [Decision: TLS certificates of the reverse proxy](decision-nginx-certificates.md) — self-signed by default, certificate provided by the customer, or Let's Encrypt
 - [Decision: how vLLM is installed](decision-vllm-install.md) — Python venv by default, Docker reserved (proposed)
-- [Decision: how LibreChat is installed](decision-librechat-install.md) — Docker from its own apt repository, FerretDB + PostgreSQL stack pinned by digest, web interface served by a second nginx `server`, registration open until the first account, then closed by itself (specified, not implemented yet), models reached on the loopback
-- [Spec: LibreChat options for e-mail verification and domain sign-up](spec-librechat-mail-options.md) — SMTP relay, `public-url`, `registration-domains`, the relay check and `test-mail` (proposed, not implemented)
+- [Decision: how LibreChat is installed](decision-libre-chat-install.md) — Docker from its own apt repository, FerretDB + PostgreSQL stack pinned by digest, web interface served by a second nginx `server`, registration open until the first account, then closed by itself (specified, not implemented yet), models reached on the loopback
+- [Spec: LibreChat options for e-mail verification and domain sign-up](spec-libre-chat-mail-options.md) — SMTP relay, `public-url`, `registration-domains`, the relay check and `test-mail` (proposed, not implemented)
 - [Decision: VM script generator](decision-vm-generator.md) — one interactive generator for the VM script, none for layer 1; package downloaded from a pinned source, not embedded
 - [Decision: explicit native tool commands](decision-explicit-native-commands.md) — `easy-cs-ai exec <type> <name> <command>` runs a component's own program; a word that is no action of the contract is an error, not a fallback
 - [Decision: a `component` command](decision-component-command.md) — `easy-cs-ai component <type> <name> <action>` for the commands of a component; the types are no longer commands of the root
+- [Decision: rename `libre-chat` to `libre-chat`](decision-readable-names.md) — readable names applied to the chat interface, everywhere, with no migration (accepted, implemented, not run on a VM)
 - [Spec: script contract](spec-script-contract.md) — actions, parameters, secrets, output, exit codes and idempotence rules shared by all install scripts
 - [Spec: state format](spec-state-format.md) — layout and JSON schema of `/var/lib/easy-cs-ai/`, feeding `status` and the defaults of `add`
 - [Spec: CLI](spec-cli.md) — dispatch, `status`, `install`, `uninstall`, `add` orchestration with rollback, CLI exit codes

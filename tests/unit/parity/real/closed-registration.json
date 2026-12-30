@@ -6,14 +6,14 @@
       "components": [
         { "component": "proxy/nginx", "options": { "server-name": "ai.example.org" } },
         { "component": "engine/ollama", "name": "ollama", "models": [{ "model": "llama3.2:3b", "name": "llama3.2:3b", "force": true }] },
-        { "component": "chat-interface/librechat", "name": "librechat", "options": { "allow-registration": false } }
+        { "component": "chat-interface/libre-chat", "name": "libre-chat", "options": { "allow-registration": false } }
       ]
     }
   ],
   "links": [
     {
       "model": { "vm_ref": "vm-1", "component_ref": "ollama", "model_ref": "llama3.2:3b" },
-      "chat_interface": { "vm_ref": "vm-1", "component_ref": "librechat" }
+      "chat_interface": { "vm_ref": "vm-1", "component_ref": "libre-chat" }
     }
   ]
 }

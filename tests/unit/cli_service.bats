@@ -300,11 +300,11 @@ calls() { grep -v 'is-' "$CALLS" || true; }
 }
 
 @test "the real scripts declare their units in describe" {
-    for c in engine/ollama proxy/nginx chat-interface/librechat engine/vllm provisioning/llmfit; do
+    for c in engine/ollama proxy/nginx chat-interface/libre-chat engine/vllm provisioning/llmfit; do
         run bash "$REAL/$c.sh" describe
         [ "$status" -eq 0 ]
         jq -e '.service | has("units") and has("per_model") and has("stop_on_disable")' <<<"$output" >/dev/null
     done
-    [ "$(bash "$REAL/chat-interface/librechat.sh" describe | jq -r '.service.stop_on_disable')" = true ]
+    [ "$(bash "$REAL/chat-interface/libre-chat.sh" describe | jq -r '.service.stop_on_disable')" = true ]
     [ "$(bash "$REAL/engine/vllm.sh" describe | jq -r '.service.per_model')" = true ]
 }

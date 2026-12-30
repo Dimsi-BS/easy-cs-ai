@@ -2,7 +2,7 @@
 
 [← Back to search](README.md)
 
-**Role:** candidate chat interface (alternative to [LibreChat](librechat.md)). **License:** custom "Open WebUI License" (BSD-3-based + branding clause) since v0.6.6 (April 2025). **Not OSI open source** → conflicts with the "open-source" rule unless accepted.
+**Role:** candidate chat interface (alternative to [LibreChat](libre-chat.md)). **License:** custom "Open WebUI License" (BSD-3-based + branding clause) since v0.6.6 (April 2025). **Not OSI open source** → conflicts with the "open-source" rule unless accepted.
 
 ## Benefits
 - Most popular option (124K+ GitHub stars cited); first-class [Ollama](ollama.md) and OpenAI-compatible support.

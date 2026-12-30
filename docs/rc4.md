@@ -22,7 +22,7 @@ Two reference topologies: **one engine VM and one web VM**, and **the whole stac
 | ---- | ------------------- |
 | First install | The install script of each VM installs its slice from a pinned package, is idempotent, and survives a reboot |
 | Several VMs | One engine VM linked from one web VM, with the `next_steps` of `script` and the `engine_address_unknown` warning |
-| Link between VMs | The link file of the engine VM (`proxy nginx export-link`), the link script (`run-phase link`) with the address given by the administrator (`--host`), the certificate of the engine VM, `chat-interface librechat add-endpoint` and `remove-endpoint` |
+| Link between VMs | The link file of the engine VM (`proxy nginx export-link`), the link script (`run-phase link`) with the address given by the administrator (`--host`), the certificate of the engine VM, `chat-interface libre-chat add-endpoint` and `remove-endpoint` |
 | Update | A new package, then the scripts or `apply` run again: the models, the accounts and the data are kept |
 | Maintenance | The commands of goal 2, each documented and run |
 | Documentation | One path from the README to a running several-VM stack, and one page of maintenance tasks |

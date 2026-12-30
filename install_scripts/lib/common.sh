@@ -1171,7 +1171,7 @@ systemd_disable_now() {
     return 0
 }
 
-# --- Docker (docs/decision-librechat-install.md, point 1) ---------------------
+# --- Docker (docs/decision-libre-chat-install.md, point 1) ---------------------
 # Docker comes from its own apt repository, so the packages have the same names
 # on Debian and Ubuntu. An existing Docker with Compose v2, whatever its origin,
 # is kept. Docker is a shared system package: nothing here is recorded in the

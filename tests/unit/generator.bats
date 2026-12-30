@@ -263,14 +263,14 @@ make_warning_chat() {
 
 @test "the real LibreChat script makes the generator warn about its open registration" {
     rm -f "$EASY_CS_AI_HOME/chat-interface/chat.sh"
-    cp "$REAL/chat-interface/librechat.sh" "$EASY_CS_AI_HOME/chat-interface/librechat.sh"
+    cp "$REAL/chat-interface/libre-chat.sh" "$EASY_CS_AI_HOME/chat-interface/libre-chat.sh"
     cp "$REAL/proxy/nginx.sh" "$EASY_CS_AI_HOME/proxy/nginx.sh"
     ln -s "$REAL/templates" "$EASY_CS_AI_HOME/templates"
-    echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/nginx"},{"component":"chat-interface/librechat"}]}]}' >cfg.json
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/nginx"},{"component":"chat-interface/libre-chat"}]}]}' >cfg.json
     gen cfg.json "${PKG[@]}" --output-in out </dev/null
     [ "$status" -eq 0 ]
-    [[ "$stderr" == *"librechat --allow-registration=true: registration is open: the first account created becomes the administrator"* ]]
-    echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/nginx"},{"component":"chat-interface/librechat","options":{"allow-registration":"false"}}]}]}' >cfg.json
+    [[ "$stderr" == *"libre-chat --allow-registration=true: registration is open: the first account created becomes the administrator"* ]]
+    echo '{"schema_version":2,"vms":[{"components":[{"component":"proxy/nginx"},{"component":"chat-interface/libre-chat","options":{"allow-registration":"false"}}]}]}' >cfg.json
     gen cfg.json "${PKG[@]}" --output-in out </dev/null
     [[ "$stderr" != *"registration is open"* ]]
 }

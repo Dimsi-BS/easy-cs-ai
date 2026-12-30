@@ -74,7 +74,7 @@ For a component installed before the change, the CLI **falls back** on what the 
 COMPONENT     TYPE            VERSION   DEFAULT  RUNNING  HEALTHY  MODELS         URL
 ollama        engine          0.5.7     yes      yes      yes      llama3.2:3b    http://127.0.0.1:11434
 nginx         proxy           1.24.0    yes      yes      yes      -              https://ai.example.org:8443
-librechat     chat-interface  0.8.7     yes      yes      yes      -              https://ai.example.org:8444/, http://127.0.0.1:3080
+libre-chat     chat-interface  0.8.7     yes      yes      yes      -              https://ai.example.org:8444/, http://127.0.0.1:3080
 llmfit        provisioning    0.6.2     yes      yes      yes      -              -
 ```
 
@@ -98,7 +98,7 @@ Colors: none on `URL` (the existing ones are for `RUNNING` and `HEALTHY` and rem
 ## Tests
 
 - `cli.bats` (fake components): the header with `URL` last; a component with two addresses (the `public` one first, joined by `, `), models joined by `, `, one with none (`-`), one that has no `urls` but has `endpoint.url` / `url` (the fallback), an unreadable state (`?`, no URL); `status --json`: `urls` present, ordered, `[]` for none, the existing fields untouched. The tests that read the table by position keep passing since no column moves.
-- `ollama.bats`, `vllm.bats`, `nginx.bats`, `librechat.bats`: the `urls` each script writes (loopback and bind, one per model for vLLM, name and ports for nginx, the site and the local address for LibreChat, a re-install that changes the port or the name).
+- `ollama.bats`, `vllm.bats`, `nginx.bats`, `libre-chat.bats`: the `urls` each script writes (loopback and bind, one per model for vLLM, name and ports for nginx, the site and the local address for LibreChat, a re-install that changes the port or the name).
 - `lifecycle.sh` step 5d: `status --json` has a `public` first URL for the proxy and the chat interface, which answers (the one `curl` used by the step already). Not written yet: it needs a run on a VM.
 
 ## Open questions
@@ -110,4 +110,4 @@ Every question above has its recommendation. These two are the likeliest to be c
 
 ## Implementation status
 
-Implemented: `url_scope` and `url_entry` in `lib/common.sh`; the `urls` field written by `ollama.sh`, `vllm.sh` (one per model, kept by `add-model` and `remove-model`), `nginx.sh` and `librechat.sh` (the HTTPS site once served, then the local address); the column, the fallback and `urls` of `--json` in `cmd_status`. Unit-tested in `cli.bats`, `ollama.bats`, `vllm.bats`, `nginx.bats` and `librechat.bats`. Not done: the check of `status --json` on a VM in `lifecycle.sh` step 5d.
+Implemented: `url_scope` and `url_entry` in `lib/common.sh`; the `urls` field written by `ollama.sh`, `vllm.sh` (one per model, kept by `add-model` and `remove-model`), `nginx.sh` and `libre-chat.sh` (the HTTPS site once served, then the local address); the column, the fallback and `urls` of `--json` in `cmd_status`. Unit-tested in `cli.bats`, `ollama.bats`, `vllm.bats`, `nginx.bats` and `libre-chat.bats`. Not done: the check of `status --json` on a VM in `lifecycle.sh` step 5d.

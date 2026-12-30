@@ -868,7 +868,7 @@ make_tls_proxy() {
     cli catalog --json
     run jq -r '.components[] | .name as $n | .describe.options[] | select(.type != null) | "\($n).\(.name)=\(.type)"' <<<"$output"
     for expected in ollama.port=integer ollama.health-timeout=integer nginx.port=integer nginx.site-port=integer nginx.tls=enum \
-        nginx.tls-accept-terms=boolean librechat.port=integer librechat.db-port=integer librechat.allow-registration=boolean llmfit.lock-timeout=integer; do
+        nginx.tls-accept-terms=boolean libre-chat.port=integer libre-chat.db-port=integer libre-chat.allow-registration=boolean llmfit.lock-timeout=integer; do
         [[ "$output" == *"$expected"* ]] || { echo "missing $expected"; return 1; }
     done
 }
@@ -880,9 +880,9 @@ make_tls_proxy() {
   { "component": "provisioning/llmfit" },
   { "component": "proxy/nginx", "options": { "server-name": "ai.example.org", "port": 443 } },
   { "component": "engine/ollama", "name": "ollama", "default": true, "models": [ { "model": "llama3.2:3b", "name": "llama3.2:3b" } ] },
-  { "component": "chat-interface/librechat", "name": "librechat", "options": { "allow-registration": false } } ] } ],
+  { "component": "chat-interface/libre-chat", "name": "libre-chat", "options": { "allow-registration": false } } ] } ],
   "links": [ { "model": { "vm_ref": "vm-1", "component_ref": "ollama", "model_ref": "llama3.2:3b" },
-               "chat_interface": { "vm_ref": "vm-1", "component_ref": "librechat" } } ] }
+               "chat_interface": { "vm_ref": "vm-1", "component_ref": "libre-chat" } } ] }
 JSON
     cli config validate "$CFG" --json --target fresh
     [ "$status" -eq 0 ]
@@ -900,7 +900,7 @@ JSON
     export EASY_CS_AI_HOME="$REAL"
     cli config schema
     [ "$status" -eq 0 ]
-    [ "$(jq -c '.properties.vms.items.properties.components.items.oneOf | map(.properties.component.const)' <<<"$output")" = '["provisioning/llmfit","proxy/nginx","engine/ollama","engine/vllm","chat-interface/librechat"]' ]
+    [ "$(jq -c '.properties.vms.items.properties.components.items.oneOf | map(.properties.component.const)' <<<"$output")" = '["provisioning/llmfit","proxy/nginx","engine/ollama","engine/vllm","chat-interface/libre-chat"]' ]
     [ "$(jq -c '.properties.vms.items.properties.components.items.oneOf[] | select(.properties.component.const == "proxy/nginx") | .properties.options.properties.tls.enum' <<<"$output")" = '["self-signed","provided","letsencrypt"]' ]
 }
 

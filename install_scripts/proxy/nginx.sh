@@ -1055,7 +1055,7 @@ cmd_remove_upstream() {
 # --- sites --------------------------------------------------------------------------
 # A site is a web page for browsers (the chat interface): its own `server` on its
 # own port, same certificate, no API key, so the API server keeps requiring the key
-# on every path (docs/decision-librechat-install.md, point 3).
+# on every path (docs/decision-libre-chat-install.md, point 3).
 
 check_site_url() {
     if [[ ! "${1:-}" =~ ^https?://[][A-Za-z0-9.:-]+/?$ ]]; then

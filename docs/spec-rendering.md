@@ -70,13 +70,13 @@ An answer that has no place in the configuration (the specs of the target VM at 
 ━━ VM 2 of 3 · web ───────────────────────────────────────
 
   1  proxy           nginx       --server-name=localhost
-  2  chat-interface  librechat   defaults
+  2  chat-interface  libre-chat   defaults
 
   models  none   ·   platforms  debian, ubuntu
 
-  ! librechat --allow-registration=true
+  ! libre-chat --allow-registration=true
     registration is open: the first account created becomes the administrator
-    close it with: easy-cs-ai install chat-interface librechat --allow-registration false
+    close it with: easy-cs-ai install chat-interface libre-chat --allow-registration false
 
   [a] add   [e] edit   [m] models   [l] links   [n] rename   [r] remove   [f] fix   [y] write   [q] quit   [?] help
 ```
@@ -88,9 +88,9 @@ The plain fallback of the same screen, for a log or `NO_COLOR`:
 ```text
 == VM 2 of 3: web ----------------------------------------
   1  proxy           nginx       --server-name=localhost
-  2  chat-interface  librechat   defaults
+  2  chat-interface  libre-chat   defaults
   models: none   platforms: debian, ubuntu
-  [WARN] librechat --allow-registration=true: registration is open ...
+  [WARN] libre-chat --allow-registration=true: registration is open ...
   [a] add   [e] edit   [m] models   [l] links   [n] rename   [r] remove   [f] fix   [y] write   [q] quit   [?] help
 ```
 

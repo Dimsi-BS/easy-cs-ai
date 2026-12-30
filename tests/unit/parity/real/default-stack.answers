@@ -8,7 +8,7 @@ y  # proxy
 y  # engine
   # engine: ollama
 y  # chat-interface
-  # chat-interface: librechat (requires nginx, which is selected)
+  # chat-interface: libre-chat (requires nginx, which is selected)
   # llmfit options: defaults (version, health-timeout, lock-timeout)
   # llmfit options: defaults (version, health-timeout, lock-timeout)
   # llmfit options: defaults (version, health-timeout, lock-timeout)
@@ -24,15 +24,15 @@ y  # chat-interface
   # ollama options: defaults
   # ollama options: defaults
   # ollama options: defaults
-  # librechat options: defaults (open registration warns)
-  # librechat options: defaults (open registration warns)
-  # librechat options: defaults (open registration warns)
-  # librechat options: defaults (open registration warns)
-  # librechat options: defaults (open registration warns)
-  # librechat options: defaults (open registration warns)
-  # librechat options: defaults (open registration warns)
+  # libre-chat options: defaults (open registration warns)
+  # libre-chat options: defaults (open registration warns)
+  # libre-chat options: defaults (open registration warns)
+  # libre-chat options: defaults (open registration warns)
+  # libre-chat options: defaults (open registration warns)
+  # libre-chat options: defaults (open registration warns)
+  # libre-chat options: defaults (open registration warns)
 n  # llmfit is not installed here: install it now? no
 llama3.2:3b  # models to add
 y  # confirm
   # add another VM: no (default)
-  # llama3.2:3b is shown in librechat: yes, the default
+  # llama3.2:3b is shown in libre-chat: yes, the default
