@@ -32,7 +32,7 @@ POSITIONAL=()
 TARGET_ARGS=()
 COUNT=$SUGGEST_COUNT    # suggest: how many models to list
 PLAN_CORES=""           # plan: the vCPU of the VM, reported as given
-CHAT_INTERFACE=0        # plan: a chat interface is in the stack (shorthand of --component chat-interface/librechat)
+CHAT_INTERFACE=0        # plan: a chat interface is in the stack (shorthand of --component chat-interface/libre-chat)
 PLAN_COMPONENTS=()      # plan: the components of the VM, as <type>/<name>
 
 usage() {
@@ -61,7 +61,7 @@ Options of plan:
   --component <type>/<name>
                           a component of the VM (repeatable): its declared resources join
                           the margin
-  --chat-interface        shorthand of --component chat-interface/librechat
+  --chat-interface        shorthand of --component chat-interface/libre-chat
 
 Options:
   --version <x.y.z>       llmfit version (default $DEFAULT_VERSION, EASY_CS_AI_LLMFIT_VERSION)
@@ -96,7 +96,30 @@ rename_version_option() {
     done
 }
 
+# check_command_line <args…>: what the action accepts (docs/spec-cli-options.md).
+check_command_line() {
+    local allowed="" max=0
+    case "$ACTION" in
+    install) allowed="--dry-run --default --keep-options --lock-timeout --health-timeout --component-version " ;;
+    uninstall) allowed="--dry-run --purge --force --lock-timeout" ;;
+    suggest) allowed="-n --target-ram --target-vram --target-cpu-cores" ;;
+    check) allowed="--target-ram --target-vram --target-cpu-cores" ;;
+    plan) allowed="--target-cpu-cores --component --chat-interface" ;;
+    esac
+    case "$ACTION" in
+    check | size) max=1 ;;
+    plan) max=1000 ;;
+    esac
+    check_action_options "$allowed" "$@"
+    [[ -z "$ACTION" ]] || check_positionals "$max" "${POSITIONAL[@]}"
+}
+
 parse_args() {
+    CHECK_ONLY=0
+    if [[ "${1:-}" == check-options ]]; then
+        CHECK_ONLY=1
+        shift
+    fi
     rename_version_option "$@"
     parse_common_options "${RENAMED[@]}"
     set -- "${COMMON_REST[@]}"
@@ -205,6 +228,7 @@ describe() {
         schema_version: 1, name: "llmfit", type: "provisioning", script_version: $sv,
         component_version: $cv, requires: [], provides: ["model-fit"],
         platforms: ["debian", "ubuntu"], health_timeout: $ht,
+        service: { units: [], per_model: false, stop_on_disable: false },
         native: { command: "llmfit" },
         resources: { ram_gb: 0, disk_gb: 0, source: "guess", basis: "A binary and a catalogue, no service" },
         options: [
@@ -223,7 +247,7 @@ describe() {
           plan: [
             { name: "target-cpu-cores", type: "integer", min: 1, description: "vCPU of the VM, reported as given: llmfit does not size them" },
             { name: "component", type: "string", repeatable: true, description: "A component of the VM, as <type>/<name>: its declared resources join the estimated margin" },
-            { name: "chat-interface", type: "boolean", description: "Shorthand of --component chat-interface/librechat" }
+            { name: "chat-interface", type: "boolean", description: "Shorthand of --component chat-interface/libre-chat" }
           ],
           check: [
             { name: "target-ram", type: "integer", min: 1, description: "RAM in GB of the machine to size for, instead of this one" },
@@ -688,7 +712,7 @@ cmd_plan() {
     local -a refs=() engines=() names=() meng=()
     local -A seen=()
     # The components of the VM; --chat-interface is the shorthand of one of them.
-    for ref in "${PLAN_COMPONENTS[@]}" $( ((CHAT_INTERFACE)) && printf '%s' chat-interface/librechat); do
+    for ref in "${PLAN_COMPONENTS[@]}" $( ((CHAT_INTERFACE)) && printf '%s' chat-interface/libre-chat); do
         [[ -z "${seen[$ref]:-}" ]] || continue
         seen[$ref]=1
         refs+=("$ref")
@@ -784,6 +808,10 @@ render_plan() {
 
 main() {
     parse_args "$@"
+    local -a given=("$@")
+    [[ "${given[0]:-}" != check-options ]] || given=("${given[@]:1}")
+    rename_version_option "${given[@]}"
+    check_command_line "${RENAMED[@]}"
     if wants_help; then
         usage
         return 0
@@ -796,6 +824,7 @@ main() {
     *" $ACTION "*) ;;
     *) die "$EXIT_USAGE" "unknown action '$ACTION' (expected: $ACTIONS)" ;;
     esac
+    ((!CHECK_ONLY)) || return 0
     if [[ "$ACTION" == describe ]]; then
         describe
         return 0

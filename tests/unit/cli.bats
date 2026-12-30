@@ -72,9 +72,9 @@ installed() { [ -f "$STATE/components/$1.json" ]; }
     [[ "$output" == *"Usage: easy-cs-ai"*"AI agent or program: run \`easy-cs-ai guide\` first, it tells how to use this CLI."*"easy-cs-ai"*"status"*"config"*"edit"*"validate"*"schema"*"script"*"guide "*"catalog "*"host "* ]]
     cli --version
     # the version, then the short commit hash when git (or the build stamp) gives one
-    [[ "$output" =~ ^0\.1\.0-rc4(\ \([0-9a-f]{7,}\))?$ ]]
+    [[ "$output" =~ ^0\.2\.0(\ \([0-9a-f]{7,}\))?$ ]]
     cli version
-    [[ "$output" =~ ^0\.1\.0-rc4(\ \([0-9a-f]{7,}\))?$ ]]
+    [[ "$output" =~ ^0\.2\.0(\ \([0-9a-f]{7,}\))?$ ]]
 }
 
 # help_tree <charset>: the help text drawn with that charset, whatever the locale
@@ -93,9 +93,9 @@ has() { [[ "$1" == *"$2"* ]]; }
     cli
     [ "$status" -eq 2 ]
     [ "$stderr" = "$tree" ]
-    # --json does not change it
-    cli --json help
-    [ "$output" = "$tree" ]
+    # help has no JSON form
+    cli help --json
+    [ "$status" -eq 2 ]
     has "$tree" $'easy-cs-ai\n│\n├── status '
     has "$tree" $'\n└── version'
     has "$tree" $'\n├── install '
@@ -180,7 +180,7 @@ has() { [[ "$1" == *"$2"* ]]; }
         [[ "$stderr" == *"not available with --json"* && "$stderr" == *"catalog --json"* && "$stderr" == *"status --json"* ]]
         [ -z "$output" ]
     done
-    cli --json component
+    cli component --json
     [ "$status" -eq 2 ]
     [[ "$stderr" == *"catalog --json"* ]]
 }
@@ -205,7 +205,7 @@ has() { [[ "$1" == *"$2"* ]]; }
     [ "$status" -eq 4 ]
     [[ "$stderr" == *"must run as root"* && "$stderr" == *"sudo easy-cs-ai component engine eng add-model"* ]]
     [ ! -s "$CALLS" ] || ! grep -q 'eng add-model' "$CALLS"
-    run --separate-stderr env -u EASY_CS_AI_ROOT bash "$CLI" --dry-run component engine eng add-model m1
+    run --separate-stderr env -u EASY_CS_AI_ROOT bash "$CLI" component engine eng add-model m1 --dry-run
     # the fake component ignores --dry-run and writes its state, which this user cannot: only the root check is under test
     [ "$status" -ne 4 ]
     [[ "$stderr" != *"must run as root"* ]]
@@ -325,13 +325,13 @@ with_fit_stack() {
 
 @test "install --dry-run --defaults announces the default model" {
     printf 'eng llama-test\n' >"$EASY_CS_AI_HOME/default-models.conf"
-    cli --dry-run install --defaults
+    cli install --defaults --dry-run
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"would add llama-test to eng"* ]]
 }
 
 @test "install --dry-run installs nothing" {
-    cli --dry-run install chat-interface chat --defaults
+    cli install chat-interface chat --defaults --dry-run
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"would install chat-interface chat"* ]]
     ! installed chat
@@ -358,7 +358,7 @@ with_fit_stack() {
 
 @test "status --json is an array sorted by type then name" {
     cli install --defaults
-    cli --json status
+    cli status --json
     run jq -r 'map(.name) | join(",")' <<<"$output"
     [ "$output" = "chat,eng,prox" ]
 }
@@ -370,6 +370,57 @@ with_fit_stack() {
     [ "$status" -eq 1 ]
     [[ "$stderr" == *"cannot be read"* ]]
     [[ "$output" == *"?"* ]]
+}
+
+# set_state <name> <jq filter>: change the state of a fake component
+set_state() {
+    local f="$STATE/components/$1.json"
+    jq "$2" "$f" >"$f.new" && mv "$f.new" "$f"
+}
+
+@test "status has an URL column last: the addresses of a component joined by a comma and a space" {
+    cli install --defaults
+    set_state chat '. + {urls: [{url: "https://ai.example.org:8444/", scope: "public"}, {url: "http://127.0.0.1:3080", scope: "local"}]}'
+    set_state eng '. + {urls: [{url: "http://127.0.0.1:11434", scope: "local"}], models: [{name: "a:1"}, {name: "b:2"}]}'
+    cli status
+    [ "$status" -eq 0 ]
+    [[ "${lines[0]}" == COMPONENT*MODELS*URL ]]
+    [[ "$output" == *"https://ai.example.org:8444/, http://127.0.0.1:3080"* ]]
+    [[ "$output" == *"a:1, b:2"*"http://127.0.0.1:11434"* ]]
+}
+
+@test "status prints - for a component with no address, and the table stays aligned" {
+    cli install --defaults
+    set_state eng '. + {models: [{name: "a-long-model-name:7b"}]}'
+    cli status
+    [ "$status" -eq 0 ]
+    local col
+    col="$(awk 'NR == 1 { print index($0, "URL") }' <<<"$output")"
+    while IFS= read -r line; do
+        [[ "${line:$((col - 1))}" == "-" ]] || continue
+        found=1
+    done <<<"$(tail -n +2 <<<"$output")"
+    [ "${found:-0}" -eq 1 ]
+}
+
+@test "status falls back on endpoint.url of an engine and url of a chat interface when there is no urls" {
+    cli install --defaults
+    set_state eng '. + {endpoint: {url: "http://127.0.0.1:11434"}}'
+    set_state chat '. + {url: "https://ai.example.org:8444/"}'
+    cli status --json
+    run jq -c '[.[] | {name, urls}] | map(select(.urls | length > 0))' <<<"$output"
+    [ "$output" = '[{"name":"chat","urls":[{"url":"https://ai.example.org:8444/","scope":"public"}]},{"name":"eng","urls":[{"url":"http://127.0.0.1:11434","scope":"local"}]}]' ]
+}
+
+@test "status --json has urls on every component, [] for none, and an unreadable state has none" {
+    cli install --defaults
+    set_state prox '. + {urls: [{url: "https://ai.example.org:8443", scope: "public"}]}'
+    echo '{broken' >"$STATE/components/eng.json"
+    cli status --json
+    run jq -c 'map({name, urls}) | map(select(.name == "prox" or .name == "eng" or .name == "chat"))' <<<"$output"
+    [[ "$output" == *'{"name":"chat","urls":[]}'* ]]
+    [[ "$output" == *'{"name":"eng","urls":[]}'* ]]
+    [[ "$output" == *'{"name":"prox","urls":[{"url":"https://ai.example.org:8443","scope":"public"}]}'* ]]
 }
 
 @test "status warns about a failed install left as a manifest" {
@@ -430,7 +481,7 @@ with_fit_stack() {
 
 @test "uninstall --all --dry-run lists the order and removes nothing" {
     cli install --defaults
-    cli --dry-run uninstall --all
+    cli uninstall --all --dry-run
     [ "$status" -eq 0 ]
     [[ "$stderr" == "[INFO] plan: uninstall chat-interface chat"* ]]
     installed eng
@@ -484,7 +535,7 @@ with_fit_stack() {
 }
 
 @test "global options are forwarded to the script" {
-    cli --verbose install engine eng
+    cli install engine eng --verbose
     grep -q 'eng install --verbose' "$CALLS"
 }
 
@@ -508,10 +559,10 @@ with_fit_stack() {
 
 @test "exec shows the resolved command with --verbose and plans it with --dry-run" {
     cli install engine eng
-    cli --verbose exec engine eng hello
+    cli exec --verbose engine eng hello
     [ "$output" = "hello" ]
     [[ "$stderr" == *"exec: FAKE_HOST=127.0.0.1:1234 echo hello"* ]]
-    cli --dry-run exec engine eng hello
+    cli exec --dry-run engine eng hello
     [ "$status" -eq 0 ]
     [ -z "$output" ]
     [[ "$stderr" == *"plan: exec FAKE_HOST=127.0.0.1:1234 echo hello"* ]]
@@ -532,7 +583,7 @@ with_fit_stack() {
     [ "$status" -eq 4 ]
     [[ "$stderr" == *"not installed"* ]]
     cli install engine eng
-    cli --json exec engine eng hello
+    cli exec --json engine eng hello
     [ "$status" -eq 2 ]
     sed -i 's/command: "echo"/command: "no-such-program"/' "$EASY_CS_AI_HOME/engine/eng.sh"
     cli exec engine eng hello
@@ -607,38 +658,38 @@ FAKE
 
 @test "install --json carries the options an install again resets in warnings, and none on a first install or with --keep-options" {
     make_fake_options
-    cli --json install engine eng3 --port 4000
+    cli install engine eng3 --port 4000 --json
     [ "$status" -eq 0 ]
     [ "$(jq -c '.warnings' <<<"$output")" = "[]" ]
-    cli --json install engine eng3
+    cli install engine eng3 --json
     [ "$status" -eq 0 ]
     [ "$(jq -c '.warnings' <<<"$output")" = '[{"code":"option_reset","component":"eng3","option":"port","old":"4000","new":"3000"}]' ]
     [[ "$stderr" == *"[WARN] eng3: port was 4000 and goes back to its default 3000"* ]]
     [ "$(jq -r '.params.port' "$STATE/components/eng3.json")" = 3000 ]
     cli install engine eng3 --port 4000
-    cli --json install engine eng3 --keep-options
+    cli install engine eng3 --keep-options --json
     [ "$status" -eq 0 ]
     [ "$(jq -c '.warnings' <<<"$output")" = "[]" ]
     [ "$(jq -r '.params.port' "$STATE/components/eng3.json")" = 4000 ]
-    cli --json install engine eng3 --port 4000
+    cli install engine eng3 --port 4000 --json
     [ "$(jq -c '.warnings' <<<"$output")" = "[]" ]
 }
 
 @test "install --dry-run shows the warning of the options it would reset, changes nothing, and warns of nothing on a first install" {
     make_fake_options
-    cli --dry-run install engine eng3
+    cli install engine eng3 --dry-run
     [ "$status" -eq 0 ]
     [[ "$stderr" != *"WARN"* ]]
     cli install engine eng3 --port 4000
-    cli --dry-run install engine eng3
+    cli install engine eng3 --dry-run
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"would install engine eng3"* ]]
     [[ "$stderr" == *"[WARN] eng3: port was 4000 and goes back to its default 3000"* ]]
     [[ "$stderr" == *"use --keep-options to keep the recorded options, or repeat --port 4000"* ]]
     [ "$(jq -r '.params.port' "$STATE/components/eng3.json")" = 4000 ]
-    cli --dry-run install engine eng3 --keep-options
+    cli install engine eng3 --keep-options --dry-run
     [[ "$stderr" != *"WARN"* ]]
-    cli --dry-run --json install engine eng3
+    cli install engine eng3 --dry-run --json
     [ "$status" -eq 0 ]
     [ "$(jq -r '.dry_run' <<<"$output")" = true ]
     [ "$(jq -c '.warnings | map([.code, .option, .old, .new])' <<<"$output")" = '[["option_reset","port","4000","3000"]]' ]

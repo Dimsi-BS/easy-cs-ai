@@ -37,7 +37,7 @@ ollama() { run --separate-stderr bash "$SCRIPT" "$@"; }
     ollama --help
     [ "$status" -eq 0 ]
     [[ "$output" == *"Usage: ollama.sh"* ]]
-    ollama install --version
+    ollama --version
     [ "$status" -eq 0 ]
     [ "$output" = "0.1.0" ]
 }
@@ -128,6 +128,14 @@ ollama() { run --separate-stderr bash "$SCRIPT" "$@"; }
     grep -q 'OLLAMA_HOST=0.0.0.0:11500' "$SYS/etc/systemd/system/ollama.service"
     [ "$(jq -r .params.port "$STATE/components/ollama.json")" = "11500" ]
     [ "$(jq -r .endpoint.url "$STATE/components/ollama.json")" = "http://127.0.0.1:11500" ]
+}
+
+@test "install records its address in urls: local, and the loopback for a wildcard bind" {
+    ollama install --port 11500 --bind 0.0.0.0
+    [ "$status" -eq 0 ]
+    [ "$(jq -c .urls "$STATE/components/ollama.json")" = '[{"url":"http://127.0.0.1:11500","scope":"local"}]' ]
+    ollama install --port 11500 --bind 192.168.1.20
+    [ "$(jq -c .urls "$STATE/components/ollama.json")" = '[{"url":"http://192.168.1.20:11500","scope":"public"}]' ]
 }
 
 @test "installing again with one option leaves the others at their default: the options to keep are given again" {
@@ -249,10 +257,10 @@ ollama() { run --separate-stderr bash "$SCRIPT" "$@"; }
 
 @test "uninstall is refused while another component requires ollama, unless --force" {
     ollama install
-    bash -c "source '${BATS_TEST_DIRNAME}/../../install_scripts/lib/common.sh'; state_write librechat '{\"name\":\"librechat\",\"type\":\"chat-interface\",\"requires\":[\"ollama\"]}'"
+    bash -c "source '${BATS_TEST_DIRNAME}/../../install_scripts/lib/common.sh'; state_write libre-chat '{\"name\":\"libre-chat\",\"type\":\"chat-interface\",\"requires\":[\"ollama\"]}'"
     ollama uninstall
     [ "$status" -eq 4 ]
-    [[ "$stderr" == *"librechat requires ollama"* ]]
+    [[ "$stderr" == *"libre-chat requires ollama"* ]]
     [ -f "$STATE/components/ollama.json" ]
     ollama uninstall --force
     [ "$status" -eq 0 ]
@@ -337,7 +345,7 @@ wire_model() {
 
 @test "installing again at another address warns when a model is wired to the old one, and still exits 0" {
     ollama install --port 11500
-    wire_model llama3.2:3b nginx librechat
+    wire_model llama3.2:3b nginx libre-chat
     ollama install --port 11600
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"[WARN] ollama: the address changes from http://127.0.0.1:11500 to http://127.0.0.1:11600, and llama3.2:3b is wired to the old one"* ]]
@@ -363,7 +371,7 @@ wire_model() {
     wire_model unused "" ""
     ollama install --port 11700
     [[ "$stderr" != *"is wired"* ]]
-    wire_model m1 nginx librechat
+    wire_model m1 nginx libre-chat
     ollama install --port 11700
     [[ "$stderr" != *"is wired"* ]]
     ollama install --port 11700 --bind 0.0.0.0

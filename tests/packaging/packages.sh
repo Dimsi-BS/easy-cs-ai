@@ -4,15 +4,13 @@
 #
 #   packages.sh [--keep]
 #
-# Needs bash, curl, jq, tar, sha256sum. nfpm is taken from $ECSAI_NFPM, the PATH or the cache,
-# else downloaded (pinned version, checked against the checksums of the same release). Docker is
+# Needs bash, curl, jq, tar, sha256sum. nfpm comes from package/get-nfpm.sh (the PATH, the cache, else
+# the released binary, checked against the checksums of the same release). Docker is
 # used to install the .deb on Ubuntu and the .rpm on Fedora; without it those steps are skipped.
 # Exit 0 when every check passes. Leaves nothing behind, except the nfpm cache, unless --keep.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-CACHE="${ECSAI_PKG_CACHE:-$HOME/.cache/easy-cs-ai-pkg}"
-NFPM_VERSION="${ECSAI_NFPM_VERSION:-2.47.0}"
 DEB_IMAGE="${ECSAI_DEB_IMAGE:-ubuntu:24.04}"
 RPM_IMAGE="${ECSAI_RPM_IMAGE:-fedora:latest}"
 KEEP=0
@@ -68,28 +66,6 @@ for tool in curl jq tar sha256sum; do
 done
 [[ -n "$VERSION" ]] || die "cannot read CLI_VERSION from package/bin/easy-cs-ai"
 
-# --- nfpm ----------------------------------------------------------------------------------
-
-find_nfpm() {
-    if [[ -n "${ECSAI_NFPM:-}" ]]; then
-        printf '%s\n' "$ECSAI_NFPM"
-    elif command -v nfpm >/dev/null 2>&1; then
-        command -v nfpm
-    elif [[ -x "$CACHE/nfpm-$NFPM_VERSION/nfpm" ]]; then
-        printf '%s\n' "$CACHE/nfpm-$NFPM_VERSION/nfpm"
-    else
-        local base="https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION"
-        local archive="nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" dir="$CACHE/nfpm-$NFPM_VERSION"
-        mkdir -p "$dir" || return 1
-        printf 'downloading nfpm %s\n' "$NFPM_VERSION" >&2
-        curl -fsSL -o "$dir/$archive" "$base/$archive" || return 1
-        curl -fsSL -o "$dir/checksums.txt" "$base/checksums.txt" || return 1
-        (cd "$dir" && grep " $archive\$" checksums.txt | sha256sum -c - >&2) || { rm -rf "$dir"; return 1; }
-        tar xzf "$dir/$archive" -C "$dir" nfpm || return 1
-        printf '%s\n' "$dir/nfpm"
-    fi
-}
-
 # --- the tarball -----------------------------------------------------------------------------
 
 step "tarball"
@@ -111,8 +87,8 @@ expect "the extracted short name reports the version" "$VERSION" "$("$TREE/bin/e
 
 # --- the deb and the rpm ---------------------------------------------------------------------
 
-step "deb and rpm (nfpm $NFPM_VERSION)"
-NFPM="$(find_nfpm)" || die "cannot get nfpm (set ECSAI_NFPM to a binary, or check the network)"
+step "deb and rpm"
+NFPM="$(bash "$ROOT/package/get-nfpm.sh")" || die "cannot get nfpm (set ECSAI_NFPM to a binary, or check the network)"
 "$ROOT/package/build-native.sh" --nfpm "$NFPM" --output "$DIST" >"$WORK/nfpm.log" 2>&1 || { cat "$WORK/nfpm.log" >&2; die "package/build-native.sh failed"; }
 check "the deb has the name the generated scripts download" test -f "$DIST/$DEB"
 check "the rpm has the name the generated scripts download" test -f "$DIST/$RPM"

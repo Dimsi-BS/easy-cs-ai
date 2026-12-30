@@ -2,7 +2,7 @@
 
 [← Back to search](README.md)
 
-**Role:** candidate chat interface (alternative to [LibreChat](librechat.md)). **License:** MIT (Mintplex Labs).
+**Role:** candidate chat interface (alternative to [LibreChat](libre-chat.md)). **License:** MIT (Mintplex Labs).
 
 ## Benefits
 - Light: Docker deployment needs ~2 GB RAM, 2 cores, 5 GB storage with external model services.

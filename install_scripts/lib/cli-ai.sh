@@ -614,10 +614,6 @@ cmd_guide() {
 # --- result documents of the changing commands ----------------------------------------
 
 # record_step <label> <exit>: append to the steps file of a run with a result document.
-# PLAN_ONLY is 1 when the arguments of install or uninstall hold --dry-run, which the
-# components handle themselves: the document then holds the plan they print.
-PLAN_ONLY=0
-
 record_step() {
     [[ -z "${EASY_CS_AI_STEPS_FILE:-}" ]] || printf '%s\t%s%s\n' "$1" "$2" "${3:+$'\t'$3}" >>"$EASY_CS_AI_STEPS_FILE"
 }
@@ -637,7 +633,7 @@ run_with_result() {
     set +e
     { ("$@") 2>&1 >/dev/null | tee "$errf" >&2; rc=${PIPESTATUS[0]}; }
     set -e
-    if ((DRY || PLAN_ONLY)); then
+    if ((DRY)); then
         doc="$(jq -Rnc --argjson sv "$AI_SCHEMA_VERSION" --arg c "$command" --argjson exit "$rc" --slurpfile warns "$warns" '
             [inputs | select(test("^\\[INFO\\] (plan|dry run): ")) | sub("^\\[INFO\\] (plan: |dry run: )"; "") | {step: .}] as $p
             | {schema_version: $sv, command: $c, dry_run: true, ok: ($exit == 0), exit: $exit, plan: $p, warnings: $warns}' <"$errf")"

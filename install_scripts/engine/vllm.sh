@@ -85,7 +85,29 @@ rename_version_option() {
     done
 }
 
+# check_command_line <args…>: what the action accepts (docs/spec-cli-options.md).
+check_command_line() {
+    local allowed="" max=0
+    case "$ACTION" in
+    install) allowed="--dry-run --default --keep-options --lock-timeout --health-timeout --component-version --method --bind --base-port" ;;
+    uninstall) allowed="--dry-run --purge --force --lock-timeout" ;;
+    add-model) allowed="--dry-run --lock-timeout --health-timeout --gpu-memory-percent --max-model-len" ;;
+    remove-model) allowed="--dry-run --lock-timeout" ;;
+    esac
+    case "$ACTION" in
+    add-model) max=1 ;;
+    remove-model) max=1 ;;
+    esac
+    check_action_options "$allowed" "$@"
+    [[ -z "$ACTION" ]] || check_positionals "$max" "${POSITIONAL[@]}"
+}
+
 parse_args() {
+    CHECK_ONLY=0
+    if [[ "${1:-}" == check-options ]]; then
+        CHECK_ONLY=1
+        shift
+    fi
     rename_version_option "$@"
     parse_common_options "${RENAMED[@]}"
     set -- "${COMMON_REST[@]}"
@@ -189,6 +211,15 @@ client_host() {
     esac
 }
 
+# models_urls: from a JSON array of { name, port } on stdin, the `urls` of the state: one local address
+# per model, since each instance has a port of its own (an engine with no model has none).
+models_urls() {
+    local name port
+    while IFS=$'\t' read -r name port; do
+        url_entry "http://$(client_host "$BIND"):$port" "$name"
+    done < <(jq -r '.[] | [.name, .port] | @tsv') | jq -sc .
+}
+
 # adopt_recorded_params: for actions on an installed engine, use the parameters
 # recorded at install unless the caller gave others.
 adopt_recorded_params() {
@@ -210,6 +241,7 @@ describe() {
         schema_version: 1, name: "vllm", type: "engine", script_version: $sv,
         component_version: $cv, requires: [], provides: ["openai-api"],
         platforms: ["debian", "ubuntu"], health_timeout: $ht,
+        service: { units: [], per_model: true, stop_on_disable: false },
         resources: { ram_gb: 4, disk_gb: 15, per_model: true, gpu: { utilization: 0.9, fixed_gb: 2 }, source: "guess", basis: "One process per model that holds the model in the GPU and some host memory; the disk is the Python environment with PyTorch and CUDA, several GB, to measure" },
         options: [
           { name: "method", env: "EASY_CS_AI_VLLM_METHOD", default: "venv", secret: false, type: "enum", values: ["venv", "docker"], description: "How vLLM is installed (docker is not implemented yet)" },
@@ -565,7 +597,7 @@ write_env_file() {
 }
 
 do_add_model() {
-    local model="$1" instance unit port percent asked other json
+    local model="$1" instance unit port percent asked other json urls
     instance="$(instance_of "$model")"
     unit="vllm@$instance.service"
     json="$(state_read "$NAME")"
@@ -593,9 +625,10 @@ do_add_model() {
         rm -f "$(root_path "$ENV_DIR/$instance.env")"
         exit "$EXIT_VERIFY"
     fi
+    urls="$(jq -c --arg m "$model" --argjson p "$port" '[(.models // [])[] | { name, port }] + [{ name: $m, port: $p }]' <<<"$json" | models_urls)"
     state_write "$NAME" "$(jq --arg m "$model" --arg d "$(_state_now)" --arg u "$unit" --argjson p "$port" \
-        --argjson g "$percent" --arg l "$MAX_MODEL_LEN" '{
-        name: .name, type: .type,
+        --argjson g "$percent" --arg l "$MAX_MODEL_LEN" --argjson urls "$urls" '{
+        name: .name, type: .type, urls: $urls,
         models: ((.models // []) + [{
             name: $m, added_at: $d, exposed_via: null, linked_to: [], unit: $u, port: $p,
             options: ({ "gpu-memory-percent": $g } + (if $l == "" then {} else { "max-model-len": ($l | tonumber) } end))
@@ -616,13 +649,14 @@ cmd_add_model() {
 }
 
 do_remove_model() {
-    local model="$1" json unit
+    local model="$1" json unit urls
     json="$(state_read "$NAME")"
     unit="$(jq -r --arg m "$model" '(.models // [])[] | select(.name == $m) | .unit' <<<"$json")"
     [[ -n "$unit" ]] || die "$EXIT_PRECONDITION" "model $model is not served by $NAME"
     systemd_disable_now "$unit"
     rm -f "$(root_path "$ENV_DIR/$(instance_of "$model").env")"
-    state_write "$NAME" "$(jq --arg m "$model" '{ name: .name, type: .type, models: ((.models // []) | map(select(.name != $m))) }' <<<"$json")"
+    urls="$(jq -c --arg m "$model" '[(.models // [])[] | select(.name != $m) | { name, port }]' <<<"$json" | models_urls)"
+    state_write "$NAME" "$(jq --arg m "$model" --argjson urls "$urls" '{ name: .name, type: .type, urls: $urls, models: ((.models // []) | map(select(.name != $m))) }' <<<"$json")"
     log_info "model $model is removed (its files stay in $DATA_DIR until uninstall --purge)"
 }
 
@@ -641,6 +675,10 @@ cmd_remove_model() {
 
 main() {
     parse_args "$@"
+    local -a given=("$@")
+    [[ "${given[0]:-}" != check-options ]] || given=("${given[@]:1}")
+    rename_version_option "${given[@]}"
+    check_command_line "${RENAMED[@]}"
     if wants_help; then
         usage
         return 0
@@ -653,6 +691,7 @@ main() {
     *" $ACTION "*) ;;
     *) die "$EXIT_USAGE" "unknown action '$ACTION' (expected: $ACTIONS)" ;;
     esac
+    ((!CHECK_ONLY)) || return 0
     if [[ "$ACTION" == describe ]]; then
         describe
         return 0

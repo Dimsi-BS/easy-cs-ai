@@ -54,6 +54,7 @@ EOF
 }
 
 parse_args() {
+    check_repeated "" "$@"
     [[ $# -gt 0 ]] || {
         usage >&2
         exit "$EXIT_USAGE"

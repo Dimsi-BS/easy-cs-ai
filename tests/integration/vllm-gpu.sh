@@ -104,7 +104,7 @@ wait_health() {
     return 1
 }
 
-all_healthy() { out 'sudo easy-cs-ai --json status' | jq -e 'length == 4 and all(.[]; .healthy == true)' >/dev/null; }
+all_healthy() { out 'sudo easy-cs-ai status --json' | jq -e 'length == 4 and all(.[]; .healthy == true)' >/dev/null; }
 vllm_status() { out 'sudo easy-cs-ai component engine vllm status'; }
 gpu_apps() { out 'nvidia-smi --query-compute-apps=pid --format=csv,noheader | wc -l'; }
 
@@ -122,7 +122,7 @@ wait_reboot() {
 leftovers() {
     out 'echo "state $(ls /var/lib/easy-cs-ai/components 2>/dev/null | wc -l) $(ls /var/lib/easy-cs-ai/pending 2>/dev/null | wc -l)
 files $(sudo find /etc/easy-cs-ai -type f 2>/dev/null | wc -l)
-units $(ls /etc/systemd/system | grep -cE "vllm|librechat")
+units $(ls /etc/systemd/system | grep -cE "vllm|libre-chat")
 venv $(ls -d /opt/vllm 2>/dev/null | wc -l) $(ls -d /var/lib/vllm 2>/dev/null | wc -l) $(id vllm >/dev/null 2>&1 && echo user || echo none)
 nginx $(ls /etc/nginx/conf.d | wc -l) $(ls -d /etc/nginx/easy-cs-ai 2>/dev/null | wc -l)
 docker $(sudo docker ps -a -q 2>/dev/null | wc -l) $(sudo docker volume ls -q 2>/dev/null | wc -l) $(sudo docker images -q 2>/dev/null | wc -l)
@@ -164,10 +164,10 @@ cat >"$CONFIG" <<EOF
     { "component": "provisioning/llmfit" },
     { "component": "proxy/nginx", "options": { "server-name": "localhost" } },
     { "component": "engine/vllm", "name": "vllm", "models": [ { "model": "$MODEL", "name": "$MODEL" } ] },
-    { "component": "chat-interface/librechat", "name": "librechat" }
+    { "component": "chat-interface/libre-chat", "name": "libre-chat" }
   ] } ],
   "links": [ { "model": { "vm_ref": "vm-1", "component_ref": "vllm", "model_ref": "$MODEL" },
-               "chat_interface": { "vm_ref": "vm-1", "component_ref": "librechat" } } ]
+               "chat_interface": { "vm_ref": "vm-1", "component_ref": "libre-chat" } } ]
 }
 EOF
 
@@ -183,7 +183,7 @@ expect "vLLM is healthy with one instance" true "$(vllm_status | jq '.healthy an
 expect "the instance is $UNIT, active" active "$(out "systemctl is-active $UNIT")"
 expect "it runs as the vllm user" vllm "$(out "ps -o user= -p \$(systemctl show -p MainPID --value $UNIT) | tr -d ' '")"
 expect "the instance is recorded with its port, its wiring and no component-level endpoint" \
-    '[8001,"nginx",["librechat"],null]' \
+    '[8001,"nginx",["libre-chat"],null]' \
     "$(out "sudo jq -c '[.models[0].port, .models[0].exposed_via, .models[0].linked_to, .endpoint]' /var/lib/easy-cs-ai/components/vllm.json")"
 check "the model is on the GPU (a compute process is listed by nvidia-smi)" test "$(gpu_apps)" -ge 1
 expect "the instance answers /health" 200 "$(out "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8001/health")"

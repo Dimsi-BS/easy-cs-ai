@@ -83,7 +83,31 @@ EOF
 
 # --- Options ------------------------------------------------------------------
 
+# check_command_line <args…>: what the action accepts (docs/spec-cli-options.md).
+check_command_line() {
+    local allowed="" max=0
+    case "$ACTION" in
+    install) allowed="--dry-run --default --keep-options --lock-timeout --health-timeout --component-version --port --bind --site-port --server-name --tls --tls-cert --tls-email --tls-accept-terms --tls-key-file --api-key-file" ;;
+    uninstall) allowed="--dry-run --purge --force --lock-timeout" ;;
+    add-upstream | remove-upstream | add-site | remove-site) allowed="--dry-run --lock-timeout --health-timeout" ;;
+    show-certificate) allowed="--names" ;;
+    rotate-key) allowed="--dry-run --lock-timeout --health-timeout --api-key-file" ;;
+    export-link) allowed="--dry-run --lock-timeout --vm --scripts --links --refresh" ;;
+    esac
+    case "$ACTION" in
+    add-upstream | add-site) max=2 ;;
+    remove-upstream | remove-site | export-link) max=1 ;;
+    esac
+    check_action_options "$allowed" "$@"
+    [[ -z "$ACTION" ]] || check_positionals "$max" "${POSITIONAL[@]}"
+}
+
 parse_args() {
+    CHECK_ONLY=0
+    if [[ "${1:-}" == check-options ]]; then
+        CHECK_ONLY=1
+        shift
+    fi
     parse_common_options "$@"
     set -- "${COMMON_REST[@]}"
     if [[ $# -eq 0 ]]; then
@@ -273,6 +297,13 @@ public_url() {
     printf 'https://%s%s/%s/v1\n' "$SERVER_NAME" "$port" "$1"
 }
 
+# api_url: the address of the proxy itself, the base under which each model is served.
+api_url() {
+    local port=""
+    [[ "$PORT" == 443 ]] || port=":$PORT"
+    printf 'https://%s%s\n' "$SERVER_NAME" "$port"
+}
+
 # site_url: the public URL of a web site, which has its own port.
 site_url() { printf 'https://%s:%s/\n' "$SERVER_NAME" "$SITE_PORT"; }
 
@@ -299,6 +330,7 @@ describe() {
         schema_version: 1, name: "nginx", type: "proxy", script_version: $sv,
         component_version: "distribution package", requires: [], provides: ["https", "api-key"],
         platforms: ["debian", "ubuntu"], health_timeout: $ht,
+        service: { units: ["nginx.service"], per_model: false, stop_on_disable: false },
         native: { command: "nginx" },
         resources: { ram_gb: 0, disk_gb: 0, source: "guess", basis: "Small beside the rest, to measure" },
         options: [
@@ -715,12 +747,12 @@ record_state() {
         --arg sn "$SERVER_NAME" --arg tls "$TLS" --arg unit "$UNIT" --arg cert "$(cert_path)" \
         --arg email "$(get_option "$NAME" tls-email)" \
         --arg apikey "$(secret_file)" --arg tlskey "$(tls_key_file)" --argjson files "$files" \
-        --argjson before "$secrets_before" --argjson default "$MAKE_DEFAULT" '{
+        --argjson before "$secrets_before" --argjson urls "[$(url_entry "$(api_url)")]" --argjson default "$MAKE_DEFAULT" '{
         name: "nginx", type: "proxy", version: $v, script_version: $sv,
         params: ({ port: $port, bind: $bind, "site-port": $sport, "server-name": $sn, tls: $tls }
           + (if $tls == "letsencrypt" and $email != "" then { "tls-email": $email } else {} end)),
         listen: { address: $bind, port: ($port | tonumber), site_port: ($sport | tonumber), tls: $tls, certificate: $cert },
-        service: { unit: $unit }, requires: [], files: $files, data_dirs: [],
+        urls: $urls, service: { unit: $unit, units: [$unit] }, requires: [], files: $files, data_dirs: [],
         secrets: ((($before - [$apikey, $tlskey]) + [$apikey] + (if $tls == "letsencrypt" then [] else [$tlskey] end)) | unique)
       } + (if $default == 1 then { default: true } else {} end)')"
     if ! state_read "$NAME" >/dev/null 2>&1; then
@@ -1023,7 +1055,7 @@ cmd_remove_upstream() {
 # --- sites --------------------------------------------------------------------------
 # A site is a web page for browsers (the chat interface): its own `server` on its
 # own port, same certificate, no API key, so the API server keeps requiring the key
-# on every path (docs/decision-librechat-install.md, point 3).
+# on every path (docs/decision-libre-chat-install.md, point 3).
 
 check_site_url() {
     if [[ ! "${1:-}" =~ ^https?://[][A-Za-z0-9.:-]+/?$ ]]; then
@@ -1411,6 +1443,9 @@ cmd_export_link() {
 
 main() {
     parse_args "$@"
+    local -a given=("$@")
+    [[ "${given[0]:-}" != check-options ]] || given=("${given[@]:1}")
+    check_command_line "${given[@]}"
     if wants_help; then
         usage
         return 0
@@ -1423,6 +1458,7 @@ main() {
     *" $ACTION "*) ;;
     *) die "$EXIT_USAGE" "unknown action '$ACTION' (expected: $ACTIONS)" ;;
     esac
+    ((!CHECK_ONLY)) || return 0
     if [[ "$ACTION" == describe ]]; then
         describe
         return 0

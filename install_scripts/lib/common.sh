@@ -408,6 +408,74 @@ reject_keep_options() {
     fi
 }
 
+# --- What each action accepts (docs/spec-cli-options.md) ----------------------
+# A wrong option makes the command fail, before anything changes. parse_args
+# rejects the options the script does not know; the two functions below reject
+# the ones it knows but that are misplaced or have no effect on the action.
+
+# check_action_options <allowed> <args…>: <allowed> holds the options of the
+# action, --dry-run included when the action changes something; <args> is the
+# command line of the script. --verbose and --json go with every action, --help
+# and --version with none; every option goes after the action.
+check_action_options() {
+    local allowed=" $1 " action="" arg name shown
+    shift
+    check_repeated --component "$@"
+    for arg in "$@"; do
+        case "$arg" in
+        --[a-z]* | -[a-zA-Z]) ;;
+        *)
+            [[ -n "$action" ]] || action="$arg"
+            continue
+            ;;
+        esac
+        name="${arg%%=*}"
+        shown="$name"
+        [[ "$name" != --component-version ]] || shown=--version
+        case "$name" in
+        --help | --version)
+            [[ -z "$action" ]] || die "$EXIT_USAGE" "$name is given alone, without an action"
+            continue
+            ;;
+        esac
+        [[ -n "$action" ]] || die "$EXIT_USAGE" "$shown goes after the action"
+        case "$name" in
+        --verbose | --json) continue ;;
+        esac
+        if [[ "$allowed" != *" $name "* ]]; then
+            [[ "$name" != --keep-options ]] || die "$EXIT_USAGE" "--keep-options is an option of install"
+            die "$EXIT_USAGE" "$shown does not apply to $action"
+        fi
+    done
+}
+
+# check_repeated <repeatable> <args…>: an option is given once, unless it is
+# listed in <repeatable>. A second value never silently replaces the first.
+check_repeated() {
+    local repeatable=" $1 " seen=" " arg name
+    shift
+    for arg in "$@"; do
+        case "$arg" in
+        --[a-z]* | -[a-zA-Z]) ;;
+        *) continue ;;
+        esac
+        name="${arg%%=*}"
+        [[ "$repeatable" != *" $name "* ]] || continue
+        [[ "$seen" != *" $name "* ]] || die "$EXIT_USAGE" "${name/#--component-version/--version} is given more than once"
+        seen+="$name "
+    done
+}
+
+# check_positionals <max> <args…>: no more than <max> arguments after the action.
+check_positionals() {
+    local max="$1"
+    shift
+    if (($# > max)); then
+        shift "$max"
+        die "$EXIT_USAGE" "unexpected argument: $1"
+    fi
+}
+
 # reject_unknown_options <args…>: usage error (exit 2) for any leftover option.
 reject_unknown_options() {
     local arg
@@ -579,6 +647,27 @@ _require_jq() {
 
 # _state_now: current time, ISO 8601 UTC.
 _state_now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+# url_scope <url>: `local` for an address on the loopback of this machine, `public` for any other
+# (a name or an address another machine can reach): the `scope` of the `urls` of the state.
+url_scope() {
+    local host="${1#*://}"
+    host="${host%%/*}"
+    case "$host" in
+    \[*) host="${host%%]*}]" ;;
+    *) host="${host%%:*}" ;;
+    esac
+    case "$host" in
+    localhost | 127.* | "[::1]") printf 'local\n' ;;
+    *) printf 'public\n' ;;
+    esac
+}
+
+# url_entry <url> [<model>]: one item of the `urls` of the state, as a compact JSON object.
+url_entry() {
+    jq -nc --arg u "$1" --arg s "$(url_scope "$1")" --arg m "${2:-}" \
+        '{ url: $u, scope: $s } + (if $m == "" then {} else { model: $m } end)'
+}
 
 # _state_check_name <name>: component names are plain words, never a path.
 _state_check_name() {
@@ -1082,7 +1171,7 @@ systemd_disable_now() {
     return 0
 }
 
-# --- Docker (docs/decision-librechat-install.md, point 1) ---------------------
+# --- Docker (docs/decision-libre-chat-install.md, point 1) ---------------------
 # Docker comes from its own apt repository, so the packages have the same names
 # on Debian and Ubuntu. An existing Docker with Compose v2, whatever its origin,
 # is kept. Docker is a shared system package: nothing here is recorded in the

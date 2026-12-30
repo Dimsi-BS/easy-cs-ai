@@ -16,7 +16,7 @@
 
 ## Integration notes
 - Streaming responses must not be buffered by the proxy (see nginx notes).
-- Must be reachable from the LibreChat host ([LibreChat](librechat.md)).
+- Must be reachable from the LibreChat host ([LibreChat](libre-chat.md)).
 
 ## Install script notes
 - Installed from the release archive `ollama-linux-<arch>.tar.zst` (about 1.4 GB, GPU libraries included, needs `zstd`) unpacked under `/usr/local`, not through the upstream `install.sh`, so the version and sha256 are pinned by the project.

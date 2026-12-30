@@ -29,7 +29,7 @@ Out of scope: the interface of the generator behind `config` and `script`, see [
 ## Command line
 
 ```text
-easy-cs-ai [global options] <command> [arguments…]
+easy-cs-ai <command> [arguments…] [options]
 ```
 
 | Command | Effect |
@@ -54,7 +54,7 @@ easy-cs-ai [global options] <command> [arguments…]
 | `component <type> <name> <action> [arguments…]` | Component command: an action of the contract, forwarded to the script |
 
 - `<type>` is one of `engine`, `chat-interface`, `proxy`, `provisioning` (the contract types). `install` accepts all four, since `proxy` and `provisioning` are required by other commands (see [Dependencies](#dependencies)). The types are values of the commands, never commands: see [the decision](decision-component-command.md).
-- **Global options**, accepted before the command: `--help`, `--version`, `--verbose`, `--dry-run`, `--json`. After the command, `status`, `add`, `remove`, `apply`, `config`, `catalog`, `host`, `guide`, `run-phase` and `relink` accept the last three too; for `install` and `uninstall`, `--json` is the CLI's and `--dry-run` goes to the components, which print their own plan; after a component command they are forwarded as they are, since the scripts accept the same ones, and `script` accepts the last three itself (`--json`, `--dry-run`, `--verbose`; `config` takes `--dry-run` and `--verbose`, a session being interactive, `--json` is refused); after `exec` they belong to the tool, so they go **before** `exec`.
+- **Options go after the command**, and a wrong one makes the command fail: see [spec: options of the command line](spec-cli-options.md), which says what each command accepts. Before the command, only `--help` and `--version`, alone.
 - **General commands and component commands are kept apart.** A component is always addressed by its type followed by its name (`engine ollama`), never by its name alone, and its own commands go through `component`. The first word of the command line is therefore always a general command (`status`, `install`, `uninstall`, `exec`, `component`, `add`, `remove`, `apply`, `config`, `script`, `catalog`, `host`, `guide`, `help`, `version`): this set is the only reserved one. A component type is never the first word, so a new type (or a new component) takes no word of the root, and a new command cannot clash with a type or a component.
 - **Readable names: words are separated by hyphens.** Every option, command, type and component name is lowercase words joined by hyphens (`--chat-interface`, `--keep-link-files`, `--server-name`), never run together (`--chatinterface`, `--keeplinkfiles`) and never in camel case or with underscores. This also holds for the environment variables' option names (`EASY_CS_AI_…` is the same name in capitals with underscores) and for the options of the scripts and of the generated VM script. It only concerns **our** names: the options of a tool we call (`virt-install --osinfo`, `ollama`, `docker`) are the tool's and are written as it defines them.
 - **The old form is gone.** `easy-cs-ai <type> <name> <action>` and `easy-cs-ai <type>` (without `component`) are no longer commands: the first word is an unknown command (exit 2), whose hint says `component` when it is a type (`unknown command 'engine'`, `try: easy-cs-ai component engine …`).
@@ -64,7 +64,7 @@ easy-cs-ai [global options] <command> [arguments…]
 
 The command line has two kinds of words (the general commands, then `component` and what follows it), and a flat list hides it. The help text therefore shows **every command in one tree**, drawn with box-drawing characters, so that the whole interface is seen at once, and the same text is what the bare root command prints.
 
-- **Where.** `easy-cs-ai --help`, `easy-cs-ai help` (stdout, exit 0) and `easy-cs-ai` with nothing else (stderr, exit 2 as today, since a command is missing). Same text in the three cases; it replaces the flat `Commands:` list. `--json` does not change it (a human rendering with no JSON form, like the lists of `component`); `catalog --json` stays the program's way to discover what exists.
+- **Where.** `easy-cs-ai --help`, `easy-cs-ai help` (stdout, exit 0) and `easy-cs-ai` with nothing else (stderr, exit 2 as today, since a command is missing). Same text in the three cases; it replaces the flat `Commands:` list. `--json` is refused on `help` (a human rendering with no JSON form, like the lists of `component`); `catalog --json` stays the program's way to discover what exists.
 - **Box-drawing characters, not dashes.** Branches are `├──`, `└──` and `│`. A run of dashes would be read as an option (`--all`, `--json`), and the tree is full of options; the characters made for drawing trees cannot be mistaken for anything typed on a command line. The tree has no color of its own (the colors of [Output](#output) concern the logs and `status`).
 - **ASCII fallback, chosen by the locale.** The characters are used when the locale is UTF-8 (`LC_ALL`, else `LC_CTYPE`, else `LANG`, contains `UTF-8` or `utf8`, in any case), whether or not the output is a terminal. Otherwise (`LANG=C`, a bare console) the tree is drawn with `|`, `+-` and `` `- ``, with the same shape, so the help never shows broken characters. `EASY_CS_AI_CHARSET=unicode|ascii` overrides the detection, as `EASY_CS_AI_COLOR` does for colors.
 - **Shape.** The text opens with the usage line (the global options, `<command>`) and the sentence for an AI agent (`easy-cs-ai guide` first); the tree follows, its root being `easy-cs-ai`. Each command is a node with a one-line description on the right, in one column. A command with several forms has them as leaves, with their options; the last child of a node is the one that ends the branch (`└──`). The tree follows the nesting of the command line: `component <type> <name> <action>` is three levels under `component`, `config schema` and `config validate` are two under `config`. A line that would pass 100 columns carries no description: the options are the part that cannot be guessed.
@@ -72,7 +72,7 @@ The command line has two kinds of words (the general commands, then `component` 
 - **After the tree**, the line on `--json`, as today, then a line saying that `ecsai` is the short name of `easy-cs-ai` (the same program, see [packaging](decision-packaging.md)). The commands for an AI agent (`guide`, `catalog`, `host`, `config`) are branches of the tree like the others; the way to use them is the `guide`.
 
 ```text
-Usage: easy-cs-ai [--verbose] [--dry-run] [--json] <command> [arguments]
+Usage: easy-cs-ai <command> [arguments] [--verbose] [--dry-run] [--json]
 
 AI agent or program: run `easy-cs-ai guide` first, it tells how to use this CLI.
 
@@ -105,7 +105,7 @@ easy-cs-ai
 │   ├── engine
 │   │   └── ollama <action> [arguments]
 │   └── chat-interface
-│       └── librechat <action> [arguments]
+│       └── libre-chat <action> [arguments]
 ├── exec <type> <name> <command> [arguments]       the component's own program
 ├── guide                                          how to use this CLI (AI agent, program)
 ├── catalog                                        what can be installed
@@ -135,7 +135,7 @@ The CLI resolves names against the scripts actually shipped (`<libdir>/<type>/<n
 | `component` | the same for every type, under the heading of the type (`engine`, `chat-interface`, `proxy`, `provisioning`) |
 
 - `install` and `uninstall` add the CLI-level steps described below (dependencies, `--default`); everything else after the component name is forwarded untouched. The script is the judge of its own options (unknown option → exit 2 from the script).
-- A component command forwards stdout, stderr and exit code as they are. Type-specific actions that change the component's own models or endpoints (`component engine ollama add-model`, `component chat-interface librechat add-endpoint`) are available this way for expert use, but do **not** do the wiring that `add` does.
+- A component command forwards stdout, stderr and exit code as they are. Type-specific actions that change the component's own models or endpoints (`component engine ollama add-model`, `component chat-interface libre-chat add-endpoint`) are available this way for expert use, but do **not** do the wiring that `add` does.
 - `easy-cs-ai component <type> <name> --help` shows the script's help, generated from its `describe`; with no action at all it is the same.
 - `component` with an unknown type or component is a usage error (exit 2) that lists the valid ones, as `install` does. The listing with no component name reads `describe` only and needs no root. It is a human rendering with **no JSON form**: `--json` on `component` or `component <type>` is a usage error (exit 2) whose message points to `catalog --json` (what exists: components, actions and options, see [spec: capabilities](spec-capabilities.md)) and to `status --json` (what is installed), as `exec` refuses `--json` because its output is not the CLI's. On `component <type> <name> <action>`, `--json` is forwarded to the script, which prints its own JSON ([spec: rendering](spec-rendering.md#for-a-program---json)).
 - `component <type> <name> <action>` is valid only if the action is listed in `actions` of the component's `describe` (see the [contract](spec-script-contract.md#describe)), or is an option such as `--help`. The CLI keeps no list of actions of its own for this, so an action added to a script needs no CLI change, like a new component. Any other word is a usage error (exit 2) that lists the actions of the component and points to `exec`: it is never taken for a command of the component's program, see [Native tool commands](#native-tool-commands).
@@ -151,21 +151,21 @@ The CLI resolves names against the scripts actually shipped (`<libdir>/<type>/<n
   | --- | --- |
   | `exec engine ollama run llama3.2:3b` | `OLLAMA_HOST=127.0.0.1:11434 ollama run llama3.2:3b` |
   | `exec engine ollama ps` | `OLLAMA_HOST=127.0.0.1:11434 ollama ps` |
-  | `exec chat-interface librechat logs -f` | `docker compose -f <compose_file> logs -f` |
+  | `exec chat-interface libre-chat logs -f` | `docker compose -f <compose_file> logs -f` |
   | `exec proxy nginx -t` | `nginx -t` (no context to add) |
   | `exec provisioning llmfit system` | `llmfit system` (no context to add) |
 
-  The address, port and file above are those recorded in the state of the installation; `127.0.0.1:11434` is the default. Arguments, streams, TTY and exit code are the tool's own (it is `exec`'d, nothing is parsed or filtered). The CLI does not check root here: the tool decides. Everything after `<name>` belongs to the tool, so the global options of the CLI go **before** the command (`easy-cs-ai --dry-run exec engine ollama ps`).
+  The address, port and file above are those recorded in the state of the installation; `127.0.0.1:11434` is the default. Arguments, streams, TTY and exit code are the tool's own (it is `exec`'d, nothing is parsed or filtered). The CLI does not check root here: the tool decides. Everything after `<name>` belongs to the tool, so the options of the CLI go between `exec` and the type (`easy-cs-ai exec --dry-run engine ollama ps`).
 - **Explicit, never guessed.** The verb comes first, as for `install` and `uninstall`, and `component <type> <name> <action>` is only ever an action of the contract. A word that is not one is a usage error that points to `exec`, it no longer falls through to the tool. Otherwise a contract action added later would silently take over the same name of the tool, and a typo would reach the tool instead of being reported. The old forms `<type> <name> <tool command>` and `<type> <name> -- <tool command>` (and the form with no `component`, see [Command line](#command-line)) are gone, `--` included: it was the explicit form of this.
 - **What runs is shown, not implied.** The name of a component is not always the name of its program (a Docker Compose component has none of its own), so the CLI states the resolved command, on stderr, never on stdout, which belongs to the tool: `--verbose` logs `exec: OLLAMA_HOST=127.0.0.1:11434 ollama ps` before running it, and `--dry-run` logs `plan: exec OLLAMA_HOST=127.0.0.1:11434 ollama ps`, with the variables it would export, and runs nothing, as the plans of `install` and `uninstall` do.
 - **The context is the environment, nothing more.** The CLI only prepares what the tool needs to talk to the instance the project installed: it exports the variables listed in `describe.native.env` (e.g. `OLLAMA_HOST`), built from the `params` recorded in the state. The component must therefore be installed (exit 4 otherwise). Without `exec`, running `ollama ps` by hand reaches the default address, which is another instance, or none, as soon as the install used another `--bind` or `--port`.
-- Components without a program of their own (Docker Compose-based chat interfaces) declare `native.command` as `docker compose -f <compose_file>` (from the state `service`), so `exec chat-interface librechat logs -f` is `docker compose -f … logs -f`, and `exec chat-interface librechat exec api npm run create-user` runs Compose's own `exec`. A component with nothing to run natively leaves `native` out, and `exec` on it is a usage error.
-- **Refusals.** Exit 2 (usage): no command, no component name, an unknown type or component, a component that declares no `native`, and `--json` before `exec` (the output is the tool's, it is not turned into JSON). Exit 4 (precondition): the component is not installed, or its program is not found on the machine (checked before running, instead of the shell's 127). Otherwise the exit code is the tool's own.
+- Components without a program of their own (Docker Compose-based chat interfaces) declare `native.command` as `docker compose -f <compose_file>` (from the state `service`), so `exec chat-interface libre-chat logs -f` is `docker compose -f … logs -f`, and `exec chat-interface libre-chat exec api npm run create-user` runs Compose's own `exec`. A component with nothing to run natively leaves `native` out, and `exec` on it is a usage error.
+- **Refusals.** Exit 2 (usage): no command, no component name, an unknown type or component, a component that declares no `native`, and `--json` on `exec` (the output is the tool's, it is not turned into JSON). Exit 4 (precondition): the component is not installed, or its program is not found on the machine (checked before running, instead of the shell's 127). Otherwise the exit code is the tool's own.
 - The type-specific actions of the contract are themselves **thin wrappers** over native commands (`list-models` reads the engine's API, as `ollama list` is a table, `remove-model` runs `ollama rm`, `provisioning suggest` runs `llmfit recommend --json`). They exist only to add the convention-mandated parts: JSON on stdout, state update, journal, a size-aware wait. See the [contract](spec-script-contract.md#wrapping-native-tools).
 
 ### Privileges
 
-`install`, `uninstall`, `add`, `remove`, `apply` (except with `--dry-run`) and the changing component actions require root. The CLI checks it first and fails with exit 4 and a message suggesting `sudo`; it never re-executes itself through `sudo`. `status`, `--help`, `describe` and the read-only actions run unprivileged (the state is world-readable, see [state format](spec-state-format.md#layout)).
+`install`, `uninstall`, `add`, `remove`, `apply` (except with `--dry-run`), `service start|stop|enable|disable` (except with `--dry-run`) and the changing component actions require root. `service status` does not. The CLI checks it first and fails with exit 4 and a message suggesting `sudo`; it never re-executes itself through `sudo`. `status`, `--help`, `describe` and the read-only actions run unprivileged (the state is world-readable, see [state format](spec-state-format.md#layout)).
 
 `exec` is not checked for root: the tool decides. It is also outside the state, the lock and the journal: a model pulled or removed with `exec engine ollama pull` / `rm` is unknown to `status` and `apply`, as with the expert actions of [Dispatch](#dispatch) that do not do the wiring of `add`. It is for expert use, and an agent never runs it on its own initiative (see [spec: machine interface](spec-journey.md#what-a-program-never-does-on-its-own)).
 
@@ -178,11 +178,12 @@ Implemented: [the tree of commands](#the-tree-of-commands) in the help text and 
 Reads every `components/*.json`, then calls `<script> status` for each (live probe, in order, each limited to 15 s: a timeout is reported as not healthy). Output as in [state format](spec-state-format.md#what-status-combines):
 
 ```text
-COMPONENT     TYPE            VERSION   DEFAULT  RUNNING  HEALTHY  MODELS
-ollama        engine          0.5.7     yes      yes      yes      llama3.2:3b
+COMPONENT     TYPE            VERSION   DEFAULT  RUNNING  HEALTHY  MODELS       URL
+ollama        engine          0.5.7     yes      yes      yes      llama3.2:3b  http://127.0.0.1:11434
 ```
 
-- `--json` prints one array of objects instead: `name`, `type`, `version`, `default`, `models` (an array of names) from the state, and `running`, `healthy` from the script's `status` JSON. Sorted by type, then name. Other fields are not repeated: the state files are readable by anyone.
+`URL` lists the addresses of the component (the one a user reaches first, then the local one), joined by `, `, `-` when there is none; see [spec: the `URL` column](spec-status-url.md). The models of `MODELS` are joined by `, ` as well.
+- `--json` prints one array of objects instead: `name`, `type`, `version`, `default`, `models` (an array of names) and `urls` (an array of `{ url, scope }`, `public` first, `[]` for none) from the state, and `running`, `healthy` from the script's `status` JSON. Sorted by type, then name. Other fields are not repeated: the state files are readable by anyone.
 - A component whose state file cannot be read (unknown higher `schema_version`, invalid JSON) is shown with `VERSION` and flags as `?`, and an `ERROR` line on stderr names the file. It is never hidden.
 - A pending manifest without state (failed install) is not listed as a component: one `WARN` line on stderr names it and the `uninstall` command that cleans it. It does not change the exit code.
 - Nothing installed prints the header and a hint (`easy-cs-ai install engine ollama`) on stderr.
@@ -236,8 +237,8 @@ An engine with no model leaves the first contact with the product empty (and the
 The scripts only *check* `requires`, they never install another component (see the contract). Resolving is the CLI's job:
 
 - Requirements are read from `<script> describe` (`requires`, a list of component **names or types**).
-- A missing requirement **fails with exit 4** and a message giving the exact command to run (`nginx is required by librechat: easy-cs-ai install proxy nginx`).
-- With `--defaults`, a missing requirement is installed first with its default options, announced on stderr (`[INFO] installing nginx (required by librechat)`). If the requirement is a type, the rank 1 component of that type is chosen.
+- A missing requirement **fails with exit 4** and a message giving the exact command to run (`nginx is required by libre-chat: easy-cs-ai install proxy nginx`).
+- With `--defaults`, a missing requirement is installed first with its default options, announced on stderr (`[INFO] installing nginx (required by libre-chat)`). If the requirement is a type, the rank 1 component of that type is chosen.
 - `--dry-run` prints the whole chain and installs nothing.
 
 ## `uninstall`
@@ -301,7 +302,7 @@ easy-cs-ai add <model> [--engine <name>] [--chat-interface <name>] [--no-chat-in
 
 - **Step 1**: a negative verdict stops the command with exit 4 and the reason from llmfit; `--force` bypasses the check, with a `WARN`. With `--force`, llmfit is not needed at all, so it is not counted among the missing components. The check is also skipped when the model is already in the engine.
 - **Step 3**: on a resume where the model is already exposed, the step is skipped, so a rollback never removes an upstream that existed (step 4 no longer needs the URL it prints). An engine that records no `endpoint` (one instance per model) is treated as not `protected`, so its models go through the proxy. `<upstream>` is `<engine>-<model slug>` (lowercase, characters outside `[a-z0-9.-]` replaced by `-`), so models of two engines never collide. `<url>` is the model's internal URL: the engine `endpoint.url`, or, for an engine with one instance per model, `http://127.0.0.1:<port>` from the model's entry.
-- **Step 4**: `<name>` is the same slug, `--model <model>` is the model being added, and `<url>` is the **internal** OpenAI base URL of the engine, whether or not the model went through the proxy: the engine `endpoint.openai_base_url`, or, for an engine with one instance per model, `http://127.0.0.1:<port>/v1` from the model's entry. The chat interface runs on the same machine, so the link needs neither HTTPS nor an API key; the proxy is for clients outside the machine (see [decision: LibreChat install](decision-librechat-install.md#4-reaching-the-models-from-the-container)). Steps 3 and 4 are independent.
+- **Step 4**: `<name>` is the same slug, `--model <model>` is the model being added, and `<url>` is the **internal** OpenAI base URL of the engine, whether or not the model went through the proxy: the engine `endpoint.openai_base_url`, or, for an engine with one instance per model, `http://127.0.0.1:<port>/v1` from the model's entry. The chat interface runs on the same machine, so the link needs neither HTTPS nor an API key; the proxy is for clients outside the machine (see [decision: LibreChat install](decision-libre-chat-install.md#4-reaching-the-models-from-the-container)). Steps 3 and 4 are independent.
 - **Step 5** is the one place where the CLI writes a component's state: `exposed_via` and `linked_to` describe a relation between components, which no single script knows. It uses the `lib/common.sh` state helpers (lock, atomic write, `jq empty`), following the [writing rules](spec-state-format.md#writing-rules), and preserves unknown fields.
 - The CLI holds **no lock** across the steps: each script takes its own component lock for its action, and the state helpers take the state lock for the write only (see [Locking](spec-script-contract.md#locking)). A step that finds its component busy fails with exit 4 and triggers the rollback as any failure. Two concurrent `add` of different models are fine; two of the same model converge thanks to the idempotence of the steps.
 

@@ -115,8 +115,8 @@ Without `--json`, the problems and the plan in human form (the lines `apply --dr
     {
       "path": "$.vms[1].components[1]",
       "vm_ref": "web",
-      "component_ref": "librechat",
-      "component": "chat-interface/librechat",
+      "component_ref": "libre-chat",
+      "component": "chat-interface/libre-chat",
       "option": "allow-registration",
       "value": "true",
       "message": "Registration is open: the first account becomes the administrator…"
@@ -140,7 +140,7 @@ Without `--json`, the problems and the plan in human form (the lines `apply --dr
     ],
     "links": [
       { "model": { "vm_ref": "gpu", "component_ref": "ollama", "model_ref": "llama3.2:3b", "component": "engine/ollama" },
-        "chat_interface": { "vm_ref": "web", "component_ref": "librechat", "component": "chat-interface/librechat" } }
+        "chat_interface": { "vm_ref": "web", "component_ref": "libre-chat", "component": "chat-interface/libre-chat" } }
     ]
   },
   "next_steps": [ { "id": "run-install", "vm_ref": null, "script": { "phase": 1, "kind": "install" }, "link": null, "text": "Run each script as root on its VM, the engine VMs first." }, "…" ]
@@ -201,7 +201,7 @@ Without `--json`, the problems and the plan in human form (the lines `apply --dr
 - With `--dry-run`, these commands print their **plan** as the document: `{ "schema_version": 1, "command": "...", "dry_run": true, "plan": [ { "step": "…" } ] }`; for `apply` it is the `config validate` document.
 - `steps` are the actions run on the components (what `run_script` ran, labelled `<action> <type> <name>`, e.g. `add-upstream proxy nginx`), recorded as they run. A failure that happens outside a component action (a missing requirement of `add`) names, for `apply`, the step of the file that failed (`add m1`) in `failed_step`.
 - The dry-run plan is made of the plan lines of the CLI and of the components (`plan: …`, `dry run: …`). `--dry-run` given **after** `install` or `uninstall` is the components' own (they print their own plan); given before the command, or after the other commands, it is the CLI's.
-- `warnings` is the list of the warnings the run raised, **always present** (`[]` when none), in the order they were raised, with the same `WARN` lines on stderr: each entry has a `code` and the data of the case. Three codes today, all closed-list: `model_linked_elsewhere` (`remove`, `engine`, `model`, `endpoints`: `[{ "endpoint", "vm", "component" }]`, from the link files of this VM, [spec](spec-maintenance-commands.md#the-guard-in-remove)) and `option_reset` (`install`, one per option that goes back to its default: `component`, `option`, `old`, `new`, never a secret, [decision](decision-reinstall-options.md)) and `engine_address_changed` (`install engine ollama`, when the address a client uses changes while a model is exposed or linked: `component`, `old`, `new`, `models`: `[{ "model", "exposed_via", "linked_to" }]`, [maintenance](maintenance.md#change-the-options-of-a-component)). They never change `ok` or `exit`. The plan of `--dry-run` carries them too: `easy-cs-ai --dry-run install` asks the script of a component that is already installed for its own warnings (the script does not install anything), and shows only those; the rest of its plan stays the CLI's.
+- `warnings` is the list of the warnings the run raised, **always present** (`[]` when none), in the order they were raised, with the same `WARN` lines on stderr: each entry has a `code` and the data of the case. Three codes today, all closed-list: `model_linked_elsewhere` (`remove`, `engine`, `model`, `endpoints`: `[{ "endpoint", "vm", "component" }]`, from the link files of this VM, [spec](spec-maintenance-commands.md#the-guard-in-remove)) and `option_reset` (`install`, one per option that goes back to its default: `component`, `option`, `old`, `new`, never a secret, [decision](decision-reinstall-options.md)) and `engine_address_changed` (`install engine ollama`, when the address a client uses changes while a model is exposed or linked: `component`, `old`, `new`, `models`: `[{ "model", "exposed_via", "linked_to" }]`, [maintenance](maintenance.md#change-the-options-of-a-component)). They never change `ok` or `exit`. The plan of `--dry-run` carries them too: `easy-cs-ai install … --dry-run` asks the script of a component that is already installed for its own warnings (the script does not install anything), and shows only those; the rest of its plan stays the CLI's.
 - Interruption (130, 143) prints the same document with `ok: false`.
 - Not changed: a component action keeps the JSON of the script (`status`, `list-models`…), and `status --json` stays as specified.
 
