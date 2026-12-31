@@ -38,7 +38,13 @@ _kvm_image_args() {
 }
 
 # _kvm_in <name> <list>: existence is tested by listing; `pool-list --name` pads its names with spaces
-_kvm_in() { grep -qxF -- "$1" <<<"$(sed 's/[[:space:]]*$//' <<<"$2")"; }
+_kvm_in() {
+    local line
+    while read -r line; do # read trims the padding
+        [[ "$line" != "$1" ]] || return 0
+    done <<<"$2"
+    return 1
+}
 
 kvm_usage() {
     printf '  --delete-disks         destroy: delete the disks and seeds too (kept by default)\n'
