@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# A fake virsh for tests/unit/integration_kvm.bats: the hypervisor is the folder KVM_FAKE
+# (domains/<name>/, pools/<pool>/<volume>, nets/<name>/). Every call is logged in KVM_LOG.
+# Like the real one it answers 1 to every failure, and only its message tells them apart.
+[[ "$1" == -c ]] && shift 2
+printf 'virsh %s\n' "$*" >>"$KVM_LOG"
+cmd="$1"
+shift
+die() { echo "error: $*" >&2; exit 1; }
+dom() { [[ -d "$KVM_FAKE/domains/$1" ]] || die "failed to get domain '$1'"; printf '%s' "$KVM_FAKE/domains/$1"; }
+net() { [[ -d "$KVM_FAKE/nets/$1" ]] || die "Network not found: $1"; printf '%s' "$KVM_FAKE/nets/$1"; }
+opt() { # <name> <args...>
+    local name="$1"
+    shift
+    while [[ $# -gt 0 ]]; do
+        [[ "$1" != "$name" ]] || { printf '%s' "$2"; return; }
+        shift
+    done
+}
+case "$cmd" in
+list)
+    [[ -z "${KVM_UNREACHABLE:-}" ]] || die "failed to connect to the hypervisor"
+    for d in "$KVM_FAKE"/domains/*/; do
+        [[ -d "$d" ]] || continue
+        if [[ " $* " == *" --all "* ]] || [[ "$(cat "$d/state")" == running ]]; then basename "$d"; fi
+    done
+    ;;
+pool-list) # as the real one does, the names are padded with spaces
+    for p in "$KVM_FAKE"/pools/*/; do printf ' %-20s\n' "$(basename "$p")" | sed 's/^ //'; done ;;
+pool-info) printf 'Name:           x\nState:          running\nAvailable:      %s\n' "$((${KVM_POOL_FREE_GB:-1000} * 1073741824))" ;;
+nodeinfo) printf 'CPU model:           x86_64\nMemory size:         %s KiB\n' "$((${KVM_HOST_MB:-65536} * 1024))" ;;
+net-list) ls "$KVM_FAKE/nets" ;;
+net-info) d="$(net "$1")" || exit 1; printf 'Name:           %s\nActive:         %s\n' "$1" "$(cat "$d/active" 2>/dev/null || echo yes)" ;;
+net-dumpxml) d="$(net "$1")" || exit 1; cat "$d/xml" ;;
+net-define)
+    name="$(sed -n 's:.*<name>\(.*\)</name>.*:\1:p' "$1")"
+    mkdir -p "$KVM_FAKE/nets/$name"
+    cp "$1" "$KVM_FAKE/nets/$name/xml"
+    echo no >"$KVM_FAKE/nets/$name/active"
+    ;;
+net-start) d="$(net "$1")" || exit 1; echo yes >"$d/active" ;;
+net-autostart) net "$1" >/dev/null ;;
+domstate) d="$(dom "$1")" || exit 1; cat "$d/state" ;;
+dominfo)
+    d="$(dom "$1")" || exit 1
+    printf 'Name:           %s\nCPU(s):         %s\nMax memory:     %s KiB\n' "$1" "$(cat "$d/vcpus")" "$(($(cat "$d/memory") * 1024))"
+    ;;
+domifaddr)
+    d="$(dom "$1")" || exit 1
+    printf ' Name       MAC address          Protocol     Address\n-------------------------------------------------------------\n'
+    if [[ "$(opt --source "$@")" == lease && "$(cat "$d/state")" == running && -f "$d/address" ]]; then
+        printf ' vnet0      52:54:00:00:00:01    ipv4         %s/24\n' "$(cat "$d/address")"
+    fi
+    ;;
+metadata)
+    d="$(dom "$1")" || exit 1
+    [[ -z "${KVM_METADATA_FAIL:-}" ]] || die "internal error: the connection is closed"
+    if [[ " $* " == *" --set "* ]]; then
+        [[ -z "${KVM_FAIL_MARK:-}" ]] || die "cannot write metadata"
+        printf '%s\n' "$(opt --set "$@")" >"$d/metadata"
+    else
+        [[ -f "$d/metadata" ]] || die "metadata not found: Requested metadata element is not present"
+        cat "$d/metadata"
+    fi
+    ;;
+vol-list)
+    printf ' Name                 Path\n------------------------------------------\n'
+    for v in "$KVM_FAKE/pools/$1"/*; do
+        [[ -f "$v" ]] && printf ' %s   %s\n' "$(basename "$v")" "$v"
+    done
+    exit 0
+    ;;
+vol-create-as)
+    [[ ! -e "$KVM_FAKE/pools/$1/$2" ]] || die "storage volume '$2' exists already"
+    size="$3"
+    case "$size" in
+    *G) size=$((${size%G} * 1073741824)) ;;
+    *B) size=${size%B} ;;
+    esac
+    printf '%s\n' "$size" >"$KVM_FAKE/pools/$1/$2"
+    ;;
+vol-upload) [[ -z "${KVM_FAIL_UPLOAD:-}" || "$1" != *"$KVM_FAIL_UPLOAD"* ]] || die "cannot upload"
+    [[ -f "$(opt --pool "$@")" || -f "$KVM_FAKE/pools/$(opt --pool "$@")/$1" ]] || die "Storage volume not found"
+    ;;
+vol-info) v="$(opt --bytes "$@")"; f="$KVM_FAKE/pools/$(opt --pool "$@")/$v"; [[ -f "$f" ]] || die "Storage volume not found"
+    printf 'Name:           %s\nType:           file\nCapacity:       %s\nAllocation:     0\n' "$v" "$(cat "$f")" ;;
+vol-path) f="$KVM_FAKE/pools/$(opt --pool "$@")/$1"; [[ -f "$f" ]] || die "Storage volume not found"; printf '%s\n' "$f" ;;
+vol-delete) f="$KVM_FAKE/pools/$(opt --pool "$@")/$1"; [[ -f "$f" ]] || die "Storage volume not found"; rm "$f" ;;
+domblklist)
+    d="$(dom "$1")" || exit 1
+    printf ' Type   Device   Target   Source\n------------------------------------------------\n'
+    while read -r src; do printf ' volume   disk   vda   %s\n' "$src"; done <"$d/disks"
+    ;;
+start) d="$(dom "$1")" || exit 1; echo running >"$d/state" ;;
+shutdown | destroy) d="$(dom "$1")" || exit 1; echo 'shut off' >"$d/state" ;;
+undefine) d="$(dom "$1")" || exit 1; rm -rf "$d" ;;
+autostart) d="$(dom "$1")" || exit 1; touch "$d/autostart" ;;
+*) die "unknown command $cmd" ;;
+esac

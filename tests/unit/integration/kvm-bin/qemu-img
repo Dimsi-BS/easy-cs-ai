@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+printf 'qemu-img %s\n' "$*" >>"$KVM_LOG"
+[[ "$1" != info ]] || printf '{"virtual-size": %s}\n' "$((${KVM_IMAGE_GB:-3} * 1073741824))"

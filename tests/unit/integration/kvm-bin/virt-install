@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+printf 'virt-install %s\n' "$*" >>"$KVM_LOG"
+[[ "$*" == "--osinfo list" ]] && { printf 'ubuntu22.04, ubuntujammy\nubuntu24.04, ubuntunoble\n'; exit 0; }
+disks=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+    --name) name="$2"; shift ;;
+    --memory) memory="$2"; shift ;;
+    --vcpus) vcpus="$2"; shift ;;
+    --disk) v="${2#vol=}"; disks+=("$KVM_FAKE/pools/${v%%,*}"); shift ;;
+    esac
+    shift
+done
+d="$KVM_FAKE/domains/$name"
+mkdir -p "$d"
+echo running >"$d/state"
+echo "$memory" >"$d/memory"
+echo "$vcpus" >"$d/vcpus"
+printf '%s\n' "${disks[@]}" >"$d/disks"
+echo "192.168.122.$(($(find "$KVM_FAKE/domains" -mindepth 1 -maxdepth 1 | wc -l) + 9))" >"$d/address"
+[[ -z "${KVM_FAIL_INSTALL:-}" || "$name" != *"$KVM_FAIL_INSTALL" ]] || { echo "ERROR: install failed" >&2; exit 1; }

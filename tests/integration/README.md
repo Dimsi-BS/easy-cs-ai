@@ -39,6 +39,14 @@ Settings, by environment variable: `ECSAI_VM_DIR` (work directory, default `~/.c
 
 The network is separate from libvirt's `default` one and numbered (`192.168.151.0/24`, then 152…): a bridge that survives a restart of `libvirtd` makes libvirt refuse the same address, and `vm.sh` then moves to the next number by itself. A network that exists already (shared through `ECSAI_VM_NETWORK`, or made by an earlier run) is started as it is defined: `run` serves the package from the address libvirt gives it (the `<ip address>` of `virsh net-dumpxml`), never from the number of the last network made (`net-number` in the work directory), and stops with a message when the package is not served at the URL the VM uses, or when `run --reuse` finds scripts that name another address than the network has now (it was made again: run without `--reuse`). Run on 2026-12-11 (`multi-vm.sh`): the network `ecsai-net` was started as defined and the scripts named its address, `192.168.157.1`; the message of a network made again was provoked on a VM on 2026-12-18: the network of a VM was destroyed and defined again at another address (192.168.159.1, then 192.168.177.1), `run --reuse` stopped with exit 1 naming both addresses and `run` without `--reuse` installed.
 
+## The scenario: `kvm.sh`
+
+```text
+bash tests/integration/kvm.sh [--keep]
+```
+
+`easy-cs-ai integration kvm` end to end on the hypervisor where it runs ([spec](../../docs/spec-kvm.md)), without `vm.sh`: it makes a NAT network of its own (`ecsai-kvm`, `192.168.170.0/24`), serves on it the package built from this working tree, and creates an engine VM and a web VM (`ecsai-kvmtest-*`, about 7 GB of memory). It touches nothing else and refuses to start when a domain of its names exists. It needs also `gpgv` and an active storage pool `default`. Settings: `ECSAI_KVM_TEST_DIR` (default `~/.cache/easy-cs-ai-kvm`), `ECSAI_KVM_TEST_NETWORK`, `ECSAI_KVM_TEST_SUBNET` (first three numbers), `ECSAI_KVM_TEST_PORT`, `ECSAI_TEST_MODEL`.
+
 ## The scenario: `lifecycle.sh`
 
 ```text

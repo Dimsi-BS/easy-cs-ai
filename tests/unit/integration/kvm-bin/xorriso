@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# the seed: the files that go in it are kept aside, for the tests to read
+printf 'xorriso %s\n' "$*" >>"$KVM_LOG"
+out="" prev=""
+for a in "$@"; do [[ "$prev" != -o ]] || out="$a"; prev="$a"; done
+n="$(sed -n 's/^hostname: //p' user-data)"
+mkdir -p "$KVM_FAKE/seeds/$n"
+cp user-data meta-data network-config "$KVM_FAKE/seeds/$n/"
+printf 'iso\n' >"$out"
