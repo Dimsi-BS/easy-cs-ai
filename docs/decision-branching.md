@@ -19,7 +19,7 @@
 ## Consequences
 
 - [AGENTS.md](../AGENTS.md) names the integration branch as the base of branches and the target of pull requests, and the checks after a merge compare with it.
-- [TODO.md](../TODO.md), the `Status` of the specs and the [roadmap](status.md#roadmap) live in `<version>` and reach `main` at the delivery: `main` is never ahead of what was delivered.
+- [TODO](../TODO/README.md), the `Status` of the specs and the [roadmap](status.md#roadmap) live in `<version>` and reach `main` at the delivery: `main` is never ahead of what was delivered.
 - The README read on `main` describes the delivered version, not the one being prepared.
 - A merged `<version>` is deleted after the delivery, like any merged branch.
 

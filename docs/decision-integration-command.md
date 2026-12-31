@@ -29,7 +29,7 @@ The specifications made each integration a **word of the root**: `easy-cs-ai clo
 ## Consequences
 
 - **The commands change in the specifications only.** The common library (`integration_main <integration> <verb> <args>`) keeps its interface: the dispatcher of `integration` is the one that calls it.
-- **The dispatcher and the help are written** (done): the `integration` node in [the tree of commands](spec-cli.md#the-tree-of-commands), the list of integrations read from the files shipped, and the refusals below. They are in [TODO](../TODO.md#delivery-shared-by-the-cloudstack-and-kvm-integrations).
+- **The dispatcher and the help are written** (done): the `integration` node in [the tree of commands](spec-cli.md#the-tree-of-commands), the list of integrations read from the files shipped, and the refusals below. They are in [TODO](../TODO/integration-deliver-phases.md).
 - **A longer command** than `kvm apply`. The commands people type every day are not affected.
 - **Two words for what a person may call the same thing**: `integration` here, and "integration" for the tests that run on a VM (`tests/integration/`), which are not commands of the CLI.
 
