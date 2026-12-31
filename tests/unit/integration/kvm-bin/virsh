@@ -25,7 +25,8 @@ list)
         if [[ " $* " == *" --all "* ]] || [[ "$(cat "$d/state")" == running ]]; then basename "$d"; fi
     done
     ;;
-pool-list) ls "$KVM_FAKE/pools" ;;
+pool-list) # as the real one does, the names are padded with spaces
+    for p in "$KVM_FAKE"/pools/*/; do printf ' %-20s\n' "$(basename "$p")" | sed 's/^ //'; done ;;
 pool-info) printf 'Name:           x\nState:          running\nAvailable:      %s\n' "$((${KVM_POOL_FREE_GB:-1000} * 1073741824))" ;;
 nodeinfo) printf 'CPU model:           x86_64\nMemory size:         %s KiB\n' "$((${KVM_HOST_MB:-65536} * 1024))" ;;
 net-list) ls "$KVM_FAKE/nets" ;;

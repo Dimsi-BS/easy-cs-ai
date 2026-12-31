@@ -37,8 +37,8 @@ _kvm_image_args() {
     [[ -z "$path" ]] || KVM_IMG[2]="$(_int_expand_path "$path" "$INT_TARGET_DIR")"
 }
 
-# _kvm_listed <list-command...> -- <name>: existence is tested by listing
-_kvm_in() { grep -qxF -- "$1" <<<"$2"; }
+# _kvm_in <name> <list>: existence is tested by listing; `pool-list --name` pads its names with spaces
+_kvm_in() { grep -qxF -- "$1" <<<"$(sed 's/[[:space:]]*$//' <<<"$2")"; }
 
 kvm_usage() {
     printf '  --delete-disks         destroy: delete the disks and seeds too (kept by default)\n'
