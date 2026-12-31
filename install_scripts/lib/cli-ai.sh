@@ -253,6 +253,12 @@ def comp_schema:
            items: {type: "object", required: ["components"], additionalProperties: false,
                    properties: {
                      name: name_schema("the name of the VM, needed to be designated (a link) and when the file has several VMs"),
+                     resources: {type: "object", additionalProperties: false,
+                                 description: "what the VM needs, an estimate read by the integrations that create the VM (never by the scripts): the recommended VM of the session, or written by hand",
+                                 properties: {vcpus: {type: "integer", minimum: 1, description: "virtual CPUs"},
+                                              memory_mb: {type: "integer", minimum: 1, description: "RAM, in MB"},
+                                              disk_gb: {type: "integer", minimum: 1, description: "virtual size of the root disk, in GB"},
+                                              gpu_memory_gb: {type: "integer", minimum: 1, description: "GPU memory, in GB"}}},
                      components: {type: "array", minItems: 1,
                                   description: "the components installed on the VM: one per implementation for now, at most one default per type, unique names; the install order comes from requires",
                                   items: {properties: {component: {enum: $kinds}}, oneOf: [$cat.components[] | comp_schema]}}}}},

@@ -4,10 +4,28 @@
     {
       "name": "vm-1",
       "components": [
-        { "component": "provisioning/llmfit" },
-        { "component": "proxy/prox" },
-        { "component": "engine/ollama", "models": [{ "model": "m1" }, { "model": "m2" }] }
-      ]
+        {
+          "component": "provisioning/llmfit"
+        },
+        {
+          "component": "proxy/prox"
+        },
+        {
+          "component": "engine/ollama",
+          "models": [
+            {
+              "model": "m1"
+            },
+            {
+              "model": "m2"
+            }
+          ]
+        }
+      ],
+      "resources": {
+        "memory_mb": 11264,
+        "disk_gb": 23
+      }
     }
   ]
 }

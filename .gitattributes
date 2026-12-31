@@ -2,3 +2,6 @@
 # read by the CLI and the templates rendered into system files all run on Linux, where a stray CR
 # breaks a shebang or sticks to the last field of a line.
 * text=auto eol=lf
+
+# The keyring shipped in the package is binary: no end-of-line or encoding conversion.
+*.gpg binary

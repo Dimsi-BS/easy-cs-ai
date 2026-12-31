@@ -12,4 +12,5 @@ m  # order: models first
 m1, m2  # models to add
 y  # m1, m2 need a proxy: add prox? yes
 y  # confirm
+  # which VM: the default, CPU only with the default quantisation
   # add another VM: no (default)

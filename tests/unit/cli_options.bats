@@ -130,3 +130,12 @@ refused() {
     [ "$status" -eq 0 ]
     [ "$(find "$EASY_CS_AI_ROOT" -type f ! -path '*/log/*' -exec sha256sum {} + | sort)" = "$before" ]
 }
+
+@test "deliver and integration follow the same rule" {
+    refused "--dry-run goes after the command" --dry-run deliver stack.json
+    refused "--hosts is given more than once" deliver stack.json --hosts a --hosts b
+    refused "unknown argument: --nimporte" deliver stack.json --nimporte
+    refused "--dry-run does not apply to the list of integrations" integration --dry-run
+    # --only is made to be repeated: the refusal is about the missing hosts document
+    refused "deliver needs --hosts" deliver stack.json --only a --only b
+}

@@ -262,6 +262,8 @@ The [next steps](#the-next-steps-as-objects) become short instructions that name
 
 ## Next steps
 
+After an integration `apply`, the steps `deliver` did are dropped and only those left are printed ([spec: integration commands](spec-integration-commands.md#commands)).
+
 > With the [follow-up scripts](#follow-up-scripts), steps 2 and 4 below are no longer typed: step 2 is done by the install script of the engine VM (it writes the link file), step 4 is the running of the link script with the file copied to the chat-interface VM, and the commands, the re-run of `install proxy nginx` included, are inside the scripts. Step 1 (run the scripts) and step 3 (let the VMs reach one another: the cloud's, no VM script can do it) stay. **Implemented:** `next_steps` are [objects](#the-next-steps-as-objects) and the list is `run-install`, `allow-network`, `copy-link-file`, `run-link`; the commands of the text below (`show-key`, `list-upstreams`, `add-endpoint`, the re-run of `install proxy`) are historical and are no longer printed.
 
 For a **valid** file the validation computes the list of what remains for the administrator, which **always holds at least step 1** (the scripts are still to be run); the steps about a link are added when the file has **at least one steps link** (a link whose chat interface is on another VM than the engine of its model, see [Validation](#validation)) (see [Where they are computed](#where-they-are-computed)). After the scripts are written, `script` prints it on stderr (not asked to confirm), and with `--json` it is the array `next_steps`. One rule for every number of VMs and of links, with no text of its own for two VMs:

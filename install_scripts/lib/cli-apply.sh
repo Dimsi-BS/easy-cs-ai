@@ -52,7 +52,7 @@ readonly APPLY_VMCOUNT_JQ='. as $cfg | '"$APPLY_COMMON_JQ"' vmlist | length'
 # shellcheck disable=SC2016
 readonly APPLY_SLICE_JQ='. as $cfg | '"$APPLY_COMMON_JQ"'
   (first(vmlist[] | select($vm == "" or .vname == $vm)) // null) as $x
-  | {schema_version: $cfg.schema_version, vms: (if $x == null then [] else [$x.vm] end)}
+  | {schema_version: $cfg.schema_version, vms: (if $x == null then [] else [$x.vm | del(.resources)] end)}
   + (if $x == null or $x.vname == null then {}
      else ([($cfg.links // [])[]? | select(type == "object" and .model.vm_ref == $x.vname and .chat_interface.vm_ref == $x.vname)]
            | if length == 0 then {} else {links: .} end) end)'
@@ -172,7 +172,16 @@ def comp_errs($vi; $vname; $p; $c):
 def vm_errs: ($cfg.vms | to_entries[]) | .key as $i | .value as $v | "$.vms[\($i)]" as $p
   | (if ($v | type) == "object" and ($v.name | type) == "string" then $v.name else null end) as $vname
   | if ($v | type) != "object" then e($p; "wrong_type"; "an object is expected") else
-      ($v | only_keys(["name", "components"]; $p)),
+      ($v | only_keys(["name", "components", "resources"]; $p)),
+      (if ($v | has("resources")) then
+         (if ($v.resources | type) != "object" then e("\($p).resources"; "wrong_type"; "an object is expected")
+          else ($v.resources | only_keys(["vcpus", "memory_mb", "disk_gb", "gpu_memory_gb"]; "\($p).resources")),
+               ($v.resources | to_entries[] | select(.key | IN("vcpus", "memory_mb", "disk_gb", "gpu_memory_gb"))
+                | if (.value | type) != "number" or .value != (.value | floor) then e("\($p).resources.\(.key)"; "wrong_type"; "a positive integer is expected")
+                  elif .value < 1 then e("\($p).resources.\(.key)"; "invalid_value"; "a positive integer is expected")
+                  else empty end)
+          end)
+       else empty end),
       (if ($v | has("name")) then
          (if ($v.name | type) != "string" then e("\($p).name"; "wrong_type"; "a string is expected")
           elif ($v.name | vm_ok | not) then e("\($p).name"; "invalid_value"; "lowercase letters, digits and dashes, starting with a letter, are expected")

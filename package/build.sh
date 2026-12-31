@@ -46,6 +46,8 @@ ln -s easy-cs-ai "$stage/bin/ecsai"
 cp -a "$root/install_scripts/." "$stage/lib/easy-cs-ai/"
 mkdir -p "$stage/lib/easy-cs-ai/vm_script"
 cp -a "$root/vm_script/." "$stage/lib/easy-cs-ai/vm_script/"
+# The keyring of the signature of the cloud image sums (vm_script/lib/image.sh looks for it next to vm_script/).
+cp "$root/package/ubuntu-cloudimage-keyring.gpg" "$stage/lib/easy-cs-ai/"
 find "$stage" -name 'README.md' -delete
 # Same modes whatever the checkout (a Windows or WSL one makes everything 0775): 0755 directories,
 # 0644 files, then the executables below.

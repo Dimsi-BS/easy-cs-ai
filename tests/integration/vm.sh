@@ -2,7 +2,7 @@
 # A throw-away Ubuntu VM under libvirt/KVM to run the install scripts for real, see
 # tests/integration/README.md.
 #
-#   vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] [--reuse] [--update <version> [--upgrade] | --previous] | link <config.json> --vm <name> [--host <vm>=<host>]... <link-file>... | destroy [--all | --net]
+#   vm.sh create | start | stop | status | ssh [command] | run <config.json> [--vm <name>] [--reuse] [--update <version> [--upgrade] | --previous] [--generate-only] | serve | address | link <config.json> --vm <name> [--host <vm>=<host>]... <link-file>... | destroy [--all | --net]
 #
 # create    downloads the cloud image of ECSAI_VM_DISTRO (checked against the published sums), makes a NAT
 #           network of its own and the VM, and waits until it answers over SSH
@@ -16,6 +16,10 @@
 #           the installed package is not removed, the script itself decides; the generation it replaces is kept
 #           as previous-generation. --previous runs the install script of that previous generation again, on the
 #           machine as it is (no build, no download): the no-downgrade rule makes it stop
+#           --generate-only stops once the package is built and the scripts generated ($ECSAI_VM_DIR/last-generation):
+#           nothing is run on the VM, `easy-cs-ai deliver` does it
+# serve     serves the package of the last generation over HTTP, in the foreground, until killed
+# address   the IPv4 address of the VM
 # ECSAI_VM_PACKAGE_FORMAT=deb  runs the same with the .deb the release workflow builds (nfpm) instead of the tarball (default)
 # link      runs the link script (phase 2) of --vm from the last generation on this VM, with the
 #           link files read from the machine that runs this command (they are copied, then removed)
@@ -84,7 +88,7 @@ export LIBVIRT_DEFAULT_URI="${LIBVIRT_DEFAULT_URI:-qemu:///system}"
 log() { printf '[vm] %s\n' "$*" >&2; }
 die() { printf '[vm] ERROR: %s\n' "$*" >&2; exit 1; }
 
-usage() { sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 need() {
     local missing=() c
@@ -332,6 +336,25 @@ EOF
     wait_ssh 300
 }
 
+# serve: the package of the last generation, at the URL its scripts hold, until this process is killed
+cmd_serve() {
+    local gw
+    not_remote serve
+    need_libvirt
+    need python3
+    [[ -d "$WORK/dist" ]] || die "serve: no package built yet ('$0 run <config.json> --generate-only')"
+    gw="$(gateway)"
+    cd "$WORK/dist" && exec python3 -m http.server "$HTTP_PORT" --bind "$gw" >/dev/null 2>&1
+}
+
+cmd_address() {
+    local ip
+    [[ -n "$REMOTE" ]] || need_libvirt
+    ip="$(vm_ip)"
+    [[ -n "$ip" ]] || die "no address for the VM $NAME: is it running?"
+    printf '%s\n' "$ip"
+}
+
 cmd_start() {
     if [[ -n "$REMOTE" ]]; then
         wait_ssh 60
@@ -420,7 +443,7 @@ build_package() {
 # $WORK/last-generation. A configuration that names several VMs gives one script per VM: --vm picks the
 # one of this VM. Returns the exit code of the script.
 cmd_run() {
-    local config="${1:-}" which="" fmt pkg name version dist script gen folder gw http_pid="" rc=0 end reuse=0 arg update="" upgrade=0 previous=0 src i embedded
+    local config="${1:-}" which="" fmt pkg name version dist script gen folder gw http_pid="" rc=0 end reuse=0 arg update="" upgrade=0 previous=0 generate=0 src i embedded
     shift || true
     while [[ $# -gt 0 ]]; do
         arg="$1"
@@ -431,12 +454,14 @@ cmd_run() {
         --update) update="${1:-}"; shift || true; [[ -n "$update" ]] || die "--update needs a version" ;;
         --upgrade) upgrade=1 ;;
         --previous) previous=1 ;;
+        --generate-only) generate=1 ;;
         *) die "usage: $0 run <config.json> [--vm <name>] [--reuse] [--update <version> [--upgrade] | --previous]" ;;
         esac
     done
     [[ -r "$config" ]] || die "usage: $0 run <config.json> [--vm <name>] [--reuse] [--update <version> [--upgrade] | --previous]"
     ((!upgrade)) || [[ -n "$update" ]] || die "--upgrade goes with --update <version>"
     ((!previous)) || [[ -z "$update" ]] || die "--previous and --update exclude each other"
+    ((!generate)) || { ((!reuse && !previous)) && [[ -z "$update" && -z "$REMOTE" ]]; } || die "--generate-only takes no --reuse, --update or --previous, and no ECSAI_VM_REMOTE"
     local package_url
     if [[ -n "$REMOTE" ]]; then
         need python3 sha256sum ssh scp jq
@@ -507,6 +532,7 @@ cmd_run() {
         mv "$folder" "$WORK/last-generation"
         printf '%s\n' "$version" >"$WORK/last-generation/.pinned-version"
     fi
+    ((!generate)) || return 0
     folder="$WORK/last-generation"
     ((!previous)) || folder="$WORK/previous-generation"
     if jq -e '(.vms | length) > 1' "$config" >/dev/null; then
@@ -617,6 +643,8 @@ main() {
     status) cmd_status "$@" ;;
     ssh) vm_ssh "$@" ;;
     run) cmd_run "$@" ;;
+    serve) cmd_serve "$@" ;;
+    address) cmd_address "$@" ;;
     link) cmd_link "$@" ;;
     destroy) cmd_destroy "$@" ;;
     help | --help | -h) usage ;;

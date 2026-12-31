@@ -299,6 +299,40 @@ problems() {
 # one VM, unnamed, with these components
 v() { printf '{"schema_version":2,"vms":[{"components":%s}]}' "$1"; }
 
+# one VM with these resources, written as a JSON object
+res() { printf '{"schema_version":2,"vms":[{"resources":%s,"components":[{"component":"engine/eng"}]}]}' "$1"; }
+
+@test "resources: a VM may carry its size, each field a positive integer" {
+    run problems "$(res '{"vcpus":4,"memory_mb":16384,"disk_gb":60,"gpu_memory_gb":8}')"
+    [ -z "$output" ]
+    run problems "$(res '{}')"
+    [ -z "$output" ]
+    run problems "$(res '{"memory_mb":8192}')"
+    [ -z "$output" ]
+}
+
+@test "resources: wrong_type, invalid_value and unknown_key, at the path of the field" {
+    run problems "$(res '[1]')"
+    [ "$output" = '$.vms[0].resources wrong_type' ]
+    run problems "$(res '{"vcpus":"4"}')"
+    [ "$output" = '$.vms[0].resources.vcpus wrong_type' ]
+    run problems "$(res '{"memory_mb":1.5}')"
+    [ "$output" = '$.vms[0].resources.memory_mb wrong_type' ]
+    run problems "$(res '{"disk_gb":0}')"
+    [ "$output" = '$.vms[0].resources.disk_gb invalid_value' ]
+    run problems "$(res '{"gpu_memory_gb":-2}')"
+    [ "$output" = '$.vms[0].resources.gpu_memory_gb invalid_value' ]
+    run problems "$(res '{"ram":8}')"
+    [ "$output" = '$.vms[0].resources.ram unknown_key' ]
+}
+
+@test "resources: the slice of a VM does not carry them" {
+    run bash -c 'source "$1/lib/common.sh"; source "$1/lib/cli-apply.sh"; apply_slice "$2" a' _ "$REAL" \
+        '{"schema_version":2,"vms":[{"name":"a","resources":{"vcpus":2},"components":[{"component":"engine/eng"}]}]}'
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '.vms[0] | keys' <<<"$output")" = '["components","name"]' ]
+}
+
 @test "codes: structure" {
     run problems '{"schema_version":2,"vms":[],"bogus":1}'
     [ "$output" = '$.bogus unknown_key' ]
@@ -690,6 +724,11 @@ make_tls_proxy() {
 
 # --- config schema -------------------------------------------------------------------------
 
+@test "config schema describes the resources of a VM" {
+    cli config schema
+    [ "$(jq -c '.properties.vms.items.properties.resources | [.additionalProperties, (.properties | keys)]' <<<"$output")" = '[false,["disk_gb","gpu_memory_gb","memory_mb","vcpus"]]' ]
+}
+
 @test "config schema is one JSON Schema, generated from the catalog" {
     cli config schema
     [ "$status" -eq 0 ]
@@ -735,11 +774,13 @@ make_tls_proxy() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"catalog --json"*"host --json"*"config schema"*"config validate"*"apply FILE --json"* ]]
     [[ "$output" == *"Never"* || "$output" == *"Never run"* ]]
-    [ "$(wc -l <<<"$output")" -lt 80 ]
+    [ "$(wc -l <<<"$output")" -lt 90 ]
     # the two orders of the model choice are a step of their own, with what an agent needs to read the answers
     [[ "$output" == *" 3. Choose the models. There are TWO ORDERS"* ]]
     [[ "$output" == *"HARDWARE FIRST"*"provisioning llmfit suggest --json"*"check MODEL"* ]]
     [[ "$output" == *"MODELS FIRST"*"provisioning llmfit plan MODEL@ENGINE... --json"*"--component TYPE/NAME"*"quantisations.best"*"margin_gb"*"unsized"*"ESTIMATE"* ]]
+    # the recommended VM is written as the "resources" of the VM, copied from the plan, never computed
+    [[ "$output" == *'"resources"'*"memory_mb = ram_no_gpu.total_mb"*"disk_gb = disk.total_gb"*"gpu_memory_gb = gpu_memory.total_gb"*"vcpus only if the user gave cores"* ]]
     [[ "$output" == *" 9. Never run"* ]]
     [[ "$output" != "{"* ]]
     cli guide now

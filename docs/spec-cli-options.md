@@ -40,14 +40,15 @@ This breaks `easy-cs-ai --dry-run <command>` and `easy-cs-ai --json <command>`. 
 
 | Command | `--dry-run` | `--json` |
 | --- | --- | --- |
-| `install`, `uninstall`, `add`, `remove`, `apply`, `script`, `run-phase`, `relink` | yes | yes |
+| `install`, `uninstall`, `add`, `remove`, `apply`, `script`, `deliver`, `run-phase`, `relink` | yes | yes |
+| `integration <name> plan`, `apply`, `status`, `destroy` ([spec](spec-integration-commands.md)) | yes | yes |
 | `service start`, `stop`, `enable`, `disable` | yes | yes |
 | `component … <action>` that changes the component | yes | yes |
 | `component … <action>` that only reads | no | yes |
 | `status`, `service status`, `catalog`, `host`, `guide`, `config validate`, `config schema` | no | yes |
 | `config new`, `config edit` | yes | no |
 | `exec` | yes | no |
-| `component`, `component <type>`, `help`, `version` | no | no |
+| `component`, `component <type>`, `integration` (the list), `help`, `version` | no | no |
 
 ## Options of each command
 
@@ -63,6 +64,8 @@ Only what is listed is accepted, plus the general options above.
 | `apply <file>` | `--vm`, `--prune`, `--upgrade` |
 | `service …` | as [spec: service commands](spec-service-commands.md), already enforced |
 | `script <file>` | `--output-in`, `--output-as`, `--package-url`, `--package-version`, `--package-format`, `--package-sha256`, `--package-file`, `--upgrade` |
+| `deliver <file>` | `--hosts`, `--generation`, `--phase`, `--only`, `--timeout-s`, `--yes` (`-y`), `--upgrade`, `--package-url`, `--package-version`, `--package-format`, `--package-sha256`, `--package-file` |
+| `integration <name> <verb> <file>` | `--target`, `--yes`, `--create-only`, `--timeout-s`, and the options the integration adds, as [its spec](spec-integration-commands.md#commands) says |
 | `config validate` | `--target`, `--vm` |
 | `run-phase`, `relink` | as [spec: CLI](spec-cli.md#run-phase) and [spec: maintenance commands](spec-maintenance-commands.md) |
 | `component … <action>` | the options of that action: `action_options` of `describe`, or the usage of the action in the [script contract](spec-script-contract.md) |
@@ -70,7 +73,7 @@ Only what is listed is accepted, plus the general options above.
 - An option of an action is refused on another action: `install … --purge` and `status --port 1` are errors.
 - `uninstall … --purge` stays valid on a component that keeps no data (`llmfit`): it asks to delete all data, and there is none.
 - A missing value is a usage error, as today.
-- **An option is given once.** A repetition is refused, even with the same value, unless the option is made to be repeated: `--component` of `provisioning llmfit plan` (declared `repeatable` in `describe`), `--host` of `relink` and `run-phase link` (one per engine VM) and `--endpoint` of `relink` (one per endpoint).
+- **An option is given once.** A repetition is refused, even with the same value, unless the option is made to be repeated: `--component` of `provisioning llmfit plan` (declared `repeatable` in `describe`), `--host` of `relink` and `run-phase link` (one per engine VM), `--endpoint` of `relink` (one per endpoint) and `--only` of `deliver` (one per VM).
 
 ## Tests
 
