@@ -1,0 +1,5 @@
+# KVM: the image
+
+Connecting the shared library of the integrations (`vm_script/lib/integration.sh`, [spec](../docs/spec-integration-commands.md)): written and unit-tested against a fake integration and a fake `easy-cs-ai deliver`/`script` (`tests/unit/integration.bats`); `kvm` and `cloudstack` build on it. Checked against the real `script` and `deliver --dry-run` (no VM), not against real phases. The command `easy-cs-ai integration` calls `integration_main` (the dispatcher is done, no real integration is shipped yet).
+
+**KVM: the image: the library is written (`vm_script/lib/image.sh`, unit-tested with a fake `gpgv` and `curl`, [spec](../docs/spec-kvm.md#the-image)), not yet called**: `kvm` has to call `image_status` in `plan` and `image_ensure` in `apply`, say *not tested* when `image_untested` succeeds, and **refuse a VM with `resources.gpu_memory_gb` (exit 2)**, which this layer does not see. `vm.sh` keeps its own download and sum check (no signature; Debian publishes SHA-512): moving it onto the library is open. The real `gpgv` against the real `SHA256SUMS` was checked by hand on 2026-12-18, not by a test.

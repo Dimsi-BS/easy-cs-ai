@@ -1,0 +1,3 @@
+# KVM, later versions
+
+**KVM, later versions** ([spec: KVM](../docs/spec-kvm.md)): (a) disks as **backing files** of the cached image instead of full copies, as an option of the target, once checked on a real hypervisor (the full copy was chosen because libvirt deletes a base volume that other disks depend on without a word; the cost is the disk space and the copy time of each VM); (b) **read the host key of a new VM** from its console at its first boot to fill `host_key_fingerprint`, so that the first connection is not on trust on first use (see [the target file](../docs/spec-integration-commands.md#the-target-file), which says neither integration fills it).

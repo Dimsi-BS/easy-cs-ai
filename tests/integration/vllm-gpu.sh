@@ -14,7 +14,7 @@
 #
 # STATUS: written, NOT RUN. No machine with a GPU was available when it was written: expect to correct it the
 # first time (a timing, a message, a package of the cloud image). Run it, then correct this header, the README,
-# docs/decision-vllm-install.md (the measurements it prints) and TODO.md.
+# docs/decision-vllm-install.md (the measurements it prints) and TODO/.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

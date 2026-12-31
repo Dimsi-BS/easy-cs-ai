@@ -5,8 +5,8 @@ These instructions are for every AI agent and every contributor, whatever the to
 ## Context
 
 - **Read [README.md](README.md) first**, then [docs/README.md](docs/README.md) for the specs and decisions.
-- **[TODO.md](TODO.md) lists the gap between what is specified and what is implemented.** Specs often describe more than the code does: before assuming a feature exists because a spec describes it, check the `Status` of the spec and [TODO.md](TODO.md).
-- **Keep [TODO.md](TODO.md) up to date in the same change**: add a line when you specify something you do not implement, remove it when you implement it (and update the spec's `Status` and the [roadmap](docs/status.md#roadmap)).
+- **[TODO/](TODO/README.md) holds the gap between what is specified and what is implemented**, one file per entry. Specs often describe more than the code does: before assuming a feature exists because a spec describes it, check the `Status` of the spec and the entries of `TODO/`.
+- **Keep `TODO/` up to date in the same change** ([how](TODO/README.md)): add a file when you specify something you do not implement, delete it when you implement it (and update the spec's `Status` and the [roadmap](docs/status.md#roadmap)).
 
 ## Specification before implementation
 
@@ -30,8 +30,8 @@ Versions follow [Semantic Versioning](https://semver.org), in the initial develo
 - A fix of a delivered version goes on `hotfix/<version>`, created from the tag, and is merged back into `<version>`.
 - Open the pull request on the first push, as a draft while the work is not ready. The developer decides when it is merged.
 - Once the pull request exists, the name of the working session (the agent or contributor session tied to the branch) must start with the pull request number, for example `#57 Short description`. Rename the session right after opening the pull request.
-- Do not stack unrelated changes on a branch: a fix that does not need the current context gets its own branch and pull request, or a line in [TODO.md](TODO.md).
-- When you notice something relevant that is outside the current pull request (a defect, a gap, a missing check), you can propose to the developer to record it as a line in [TODO.md](TODO.md); if they agree, add the line yourself in the current change, and do not fix it there.
+- Do not stack unrelated changes on a branch: a fix that does not need the current context gets its own branch and pull request, or an entry in [TODO/](TODO/README.md).
+- When you notice something relevant that is outside the current pull request (a defect, a gap, a missing check), you can propose to the developer to record it as an entry in [TODO/](TODO/README.md); if they agree, add the file yourself in the current change, and do not fix it there.
 - A branch checked out in a worktree must live outside the tracked files: use `.worktrees/<name>` (ignored by `.gitignore`).
 
 ## After a merge

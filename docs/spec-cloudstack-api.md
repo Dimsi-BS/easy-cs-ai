@@ -164,7 +164,7 @@ Done on 2026-12-05 from the ACS 4.22 documentation (the earlier reading of 2026-
 
 - The [configuration of version 2](spec-config.md) and `script` (the scripts of a generation, per VM, with the folder per generation): implemented.
 - `run-phase`, the link file and the link script ([spec: several VMs](spec-multi-vm.md#follow-up-scripts)): implemented; they are delivered as they are. The link script's `--host` and its checks are what the transfer relies on.
-- [The commands of an integration](spec-integration-commands.md) (to write first, [TODO](../TODO.md)) and [`deliver`](spec-deliver.md).
+- [The commands of an integration](spec-integration-commands.md) (to write first, [TODO](../TODO/README.md)) and [`deliver`](spec-deliver.md).
 - The [tags](spec-cloudstack.md#tags) and the idea of a topology of the page spec.
 - No change to the install scripts, to `nginx.sh` or to the status document.
 

@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted (approved by the developer), **implemented**: `package/install-from-source.sh` and `package/get-nfpm.sh`, covered by [tests/unit/install_from_source.bats](../tests/unit/install_from_source.bats). Run on Ubuntu 24.04 (a container, as root), not yet on a machine with `sudo`: see [TODO](../TODO.md#implemented-not-verified-in-the-real-environment).
+**Status:** accepted (approved by the developer), **implemented**: `package/install-from-source.sh` and `package/get-nfpm.sh`, covered by [tests/unit/install_from_source.bats](../tests/unit/install_from_source.bats). Run on Ubuntu 24.04 (a container, as root), not yet on a machine with `sudo`: see [TODO](../TODO/verify-install-from-source.md).
 
 ## Question
 
@@ -28,7 +28,7 @@ The nfpm release ships `nfpm_<v>_Linux_x86_64.tar.gz` and `nfpm_<v>_Linux_arm64.
 - order of lookup unchanged: `$ECSAI_NFPM`, `nfpm` in the `PATH`, the cache, then the download checked against `checksums.txt` of the same release (`sha256sum -c`; the sigstore signature is not verified, as today);
 - called by the three users: `install-from-source.sh`, `tests/packaging/packages.sh` (replacing its own `find_nfpm`), and `release.yml`.
 
-**Consequence for the release workflow**: `setup-go` and `go install …@v2.47.0` become `package/get-nfpm.sh`. The released binary is used **in every case** (release, packaging tests, build from the sources): one tool, one version, checked against the `checksums.txt` of its release, instead of a release that compiles nfpm while the tests use the binary. It is also simpler and faster, and it removes the "`go install` of `nfpm`, not run" item of [TODO](../TODO.md#implemented-not-verified-in-the-real-environment). Compiling nfpm ourselves would add no guarantee: `go install` depends on the same GitHub repository and checks nothing more.
+**Consequence for the release workflow**: `setup-go` and `go install …@v2.47.0` become `package/get-nfpm.sh`. The released binary is used **in every case** (release, packaging tests, build from the sources): one tool, one version, checked against the `checksums.txt` of its release, instead of a release that compiles nfpm while the tests use the binary. It is also simpler and faster, and it removes the "`go install` of `nfpm`, not run" item of [TODO](../TODO/verify-release-workflow.md). Compiling nfpm ourselves would add no guarantee: `go install` depends on the same GitHub repository and checks nothing more.
 
 ### 3. Where things go, and root
 

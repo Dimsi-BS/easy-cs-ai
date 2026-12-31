@@ -31,4 +31,4 @@ If the new package is already installed, `status` shows `librechat` as not runni
 
 ## Not run in the real environment
 
-Ubuntu 24.04 on CPU only has been run. A GPU, Let's Encrypt itself, the `.rpm` on a VM and Debian have not. See the [status](status.md) and [TODO.md](../TODO.md).
+Ubuntu 24.04 on CPU only has been run. A GPU, Let's Encrypt itself, the `.rpm` on a VM and Debian have not. See the [status](status.md) and [TODO](../TODO/README.md).

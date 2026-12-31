@@ -6,9 +6,9 @@
 
 **Read this first.**
 
-- **Run on a VM:** the tasks below were run on libvirt VMs (Ubuntu 24.04, CPU only, under WSL2) on 2026-12-11 by `lifecycle.sh` (one VM) and `multi-vm.sh` (an engine VM and a web VM): the last column of [the table](#where-each-task-is-covered) says which task by which step. What the scenarios do not exercise is named in the *Test* line of the task and in [TODO.md](../TODO.md). rc4 is tagged only when [its exit criteria](rc4.md#exit-criteria) hold.
+- **Run on a VM:** the tasks below were run on libvirt VMs (Ubuntu 24.04, CPU only, under WSL2) on 2026-12-11 by `lifecycle.sh` (one VM) and `multi-vm.sh` (an engine VM and a web VM): the last column of [the table](#where-each-task-is-covered) says which task by which step. What the scenarios do not exercise is named in the *Test* line of the task and in [TODO](../TODO/README.md). rc4 is tagged only when [its exit criteria](rc4.md#exit-criteria) hold.
 - **Test.** *bats* is a unit test with fake components (`tests/unit`), *scenario* is a step of `tests/integration` (run on VMs, see [the tests](../tests/integration/README.md)). **Not tested** means that no test covers the command: it is documented, and is removed from this page or tested before the tag.
-- **What is not here.** A task that needs a behaviour that does not exist yet is described by what the commands do today and points to its line in [TODO.md](../TODO.md#maintenance-by-hand-gaps). Nothing on this page is a procedure made of files edited by hand.
+- **What is not here.** A task that needs a behaviour that does not exist yet is described by what the commands do today and points to its entry in [TODO](../TODO/README.md). Nothing on this page is a procedure made of files edited by hand.
 
 Two things to know before any task:
 
@@ -127,7 +127,7 @@ easy-cs-ai install chat-interface libre-chat --keep-options --allow-registration
 ```
 
 - **State left:** nobody can create an account any more; the accounts that exist are kept. Only the API container is recreated, not the database nor the web interface. `--keep-options` keeps the other options you set at install (`--port`…); without it they go back to their default, see above. `--allow-registration true` opens it again.
-- Registration is open after a first install: the first account created becomes the administrator. It does not close by itself yet ([TODO](../TODO.md#components)).
+- Registration is open after a first install: the first account created becomes the administrator. It does not close by itself yet ([TODO](../TODO/librechat-close-registration.md)).
 - **Test:** bats (`libre-chat.bats`), scenario (`lifecycle.sh`, step 4).
 
 ## Stop, start, and the automatic start

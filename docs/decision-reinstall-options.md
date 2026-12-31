@@ -2,7 +2,7 @@
 
 [← Back to docs](README.md)
 
-**Status:** accepted (option **C**, approved by the developer, 2026-12-05), **implemented** for `ollama`, `vllm`, `nginx`, `libre-chat` and `llmfit` (`options_reset_begin` / `options_reset_end` in `install_scripts/lib/common.sh`, tests in each `*.bats`). The `warnings` entry of `--json` (`option_reset`, in the result document of the CLI, [spec](spec-capabilities.md#result-of-the-changing-commands)) and the warnings shown by `easy-cs-ai install … --dry-run` are implemented too. The `lifecycle.sh` scenario change (step 4: LibreChat moved off its default ports, then the registration closed with `--keep-options`) is written, **not run on a VM**. See [TODO](../TODO.md#maintenance-by-hand-gaps).
+**Status:** accepted (option **C**, approved by the developer, 2026-12-05), **implemented** for `ollama`, `vllm`, `nginx`, `libre-chat` and `llmfit` (`options_reset_begin` / `options_reset_end` in `install_scripts/lib/common.sh`, tests in each `*.bats`). The `warnings` entry of `--json` (`option_reset`, in the result document of the CLI, [spec](spec-capabilities.md#result-of-the-changing-commands)) and the warnings shown by `easy-cs-ai install … --dry-run` are implemented too. The `lifecycle.sh` scenario change (step 4: LibreChat moved off its default ports, then the registration closed with `--keep-options`) is written, **not run on a VM**. See [TODO](../TODO/README.md).
 
 ## Question
 
@@ -50,7 +50,7 @@ Keep the default of A, because the file must be what describes a stack, and that
 - `resolve_options` of each component (`ollama.sh`, `libre-chat.sh`, `nginx.sh`, `vllm.sh`, `llmfit`): the comparison with `.params` of the state for the warning, and `--keep-options` using the same `adopt_recorded_params` that the other actions already have (**no new mechanism**: the function exists in each component).
 - The `describe` of each component (the option `keep-options`), [spec: script contract](spec-script-contract.md#parameters) (a common option of `install`), [spec: CLI](spec-cli.md#install) (forwarded as it is).
 - Tests, in each of `ollama.bats`, `libre-chat.bats`, `nginx.bats` (and `vllm.bats`): the warning for an option that returns to its default, none when it is repeated or unchanged, none on a first install, `--dry-run` and `--json`, `--keep-options` keeps the recorded values, an option given wins, an environment value counts as given, the secrets and the models are kept in both, `apply` does not accept the flag. Scenario: `lifecycle.sh` step 4 (LibreChat) changes the registration with `--keep-options` and checks the port.
-- [maintenance](maintenance.md): the two "Installing again" sentences change from a rule to what the flag does; [TODO](../TODO.md#maintenance-by-hand-gaps) loses the line.
+- [maintenance](maintenance.md): the two "Installing again" sentences change from a rule to what the flag does; [TODO](../TODO/README.md) loses the line.
 
 ## Open questions
 
