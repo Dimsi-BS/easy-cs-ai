@@ -1,0 +1,3 @@
+# `package/install-from-source.sh`
+
+**`package/install-from-source.sh`** ([decision](../docs/decision-build-from-source.md)): unit-tested with fake `curl`, `uname`, `sudo`, `apt-get` and `nfpm` (`tests/unit/install_from_source.bats`, 15 tests), `shellcheck` clean, and run for real on Ubuntu 24.04 in a Docker container, as root, from a WSL Ubuntu 24.04 (2026-12-29): `nfpm` 2.47.0 downloaded and checked, `.deb` built, installed with its dependencies, then installed again at the same version (`1 reinstalled`), `ecsai --version` answering. Not verified: the `sudo` path on a machine where the user is not root, the arm64 `nfpm` archive, and an install over an existing package that has running components.

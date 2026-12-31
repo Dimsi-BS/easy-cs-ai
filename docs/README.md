@@ -13,6 +13,7 @@ This directory contains design decisions and write-ups about the project, comple
 - [Release notes of 0.2.0](release-notes-0.2.0.md) — what changes, how to upgrade, what has not been run
 - [Release candidate 4](rc4.md) — what is stabilized for a local AI on several VMs (first install by scripts, maintenance by hand), the work left and the exit criteria (proposed)
 - [Decision: branches and delivery](decision-branching.md) — `main` is what is delivered, each version has its own integration branch, `hotfix/<version>` corrects a delivered version (proposed)
+- [Decision: one file per TODO entry](decision-todo.md) — `TODO/<name>.md` instead of one `TODO.md`, so that concurrent branches do not conflict (accepted, implemented)
 - [Maintenance by hand](maintenance.md) — task by task, the command and the state it leaves: see what runs, models, options, API key, link, registration, update (to specify), remove, wipe; what is tested and run (proposed, rc4)
 - [Spec: the commands of maintenance that are missing](spec-maintenance-commands.md) — `show-certificate`, `rotate-key`, `export-link --refresh`, `relink` (accepted; moving a model is out of rc4; `show-certificate`, `rotate-key`, `export-link --refresh` and `relink` implemented)
 - [Decision: installing again and the options it does not repeat](decision-reinstall-options.md) — keep the reset, warn about it, add `--keep-options` (accepted, implemented)

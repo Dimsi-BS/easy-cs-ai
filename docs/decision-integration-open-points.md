@@ -2,11 +2,11 @@
 
 [← Back to docs](README.md)
 
-**Status:** the three points **accepted** (developer, 2026-12-18) and written in the specs. **Implemented in the library** (`vm_script/lib/integration.sh`: the size comparison and the optional hook `_size`, the `warnings` objects, `--timeout-s`, the `next_steps` of `apply`) **and in `deliver`** (`--timeout-s`), unit-tested with the fake integration. **Left**: the hook `_size` of `kvm` and `cloudstack`, and `--job-timeout-s` / `job_timeout_s` of `cloudstack`, which are not written ([TODO.md](../TODO.md)).
+**Status:** the three points **accepted** (developer, 2026-12-18) and written in the specs. **Implemented in the library** (`vm_script/lib/integration.sh`: the size comparison and the optional hook `_size`, the `warnings` objects, `--timeout-s`, the `next_steps` of `apply`) **and in `deliver`** (`--timeout-s`), unit-tested with the fake integration. **Left**: the hook `_size` of `kvm` and `cloudstack`, and `--job-timeout-s` / `job_timeout_s` of `cloudstack`, which are not written ([TODO](../TODO/integration-size-hooks-and-timeouts.md)).
 
 ## Context
 
-The shared library of the integrations (`vm_script/lib/integration.sh`, [spec](spec-integration-commands.md)) is written and unit-tested against a fake integration. [TODO.md](../TODO.md) leaves three points to decide before `kvm` and `cloudstack` are written on it: the warning when a VM is smaller than the recommended size, the `--timeout`, and what `apply` prints at its end. For each: the problem, the options, what each costs, and a recommendation.
+The shared library of the integrations (`vm_script/lib/integration.sh`, [spec](spec-integration-commands.md)) is written and unit-tested against a fake integration. The [TODO](../TODO/README.md) left three points to decide before `kvm` and `cloudstack` are written on it: the warning when a VM is smaller than the recommended size, the `--timeout`, and what `apply` prints at its end. For each: the problem, the options, what each costs, and a recommendation.
 
 ## 1. The warning when a VM is smaller than its `resources`
 
